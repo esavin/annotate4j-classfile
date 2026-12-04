@@ -18,7 +18,7 @@
     <dependencies>
         <dependency>
             <groupId>annotate4j</groupId>
-            <artifactId>core</artifactId>
+            <artifactId>annotate4j-core</artifactId>
             <version>1.0</version>
         </dependency>
 
