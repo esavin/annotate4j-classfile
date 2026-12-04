@@ -48,7 +48,22 @@ public class EntrySizeSupportLoader extends InputStreamLoader {
         long l = 0;
         int dec = 0;
         while (l < containerSize) {
-            Object o = readContainerEntry(clazz, f);
+            long elementStart = streamPosition();
+            Object o;
+            try {
+                o = readContainerEntry(clazz, f);
+            } catch (FieldReadException fre) {
+                if (Long.MAX_VALUE == containerSize && isEndOfStream(fre)) {
+                    // until-EOF container (issue 14): an EOF exactly between two elements is
+                    // the normal termination; an EOF after the element has consumed bytes
+                    // means the stream is truncated
+                    if (isTruncatedElement(elementStart, fre)) {
+                        throw truncatedStreamException(f, l, fre);
+                    }
+                    break;
+                }
+                throw fre;
+            }
             if (o == null) {
                 l++;
                 dec++;

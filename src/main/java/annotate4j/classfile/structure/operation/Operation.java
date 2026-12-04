@@ -206,7 +206,7 @@ public class Operation implements HasInheritor<Operation> {
         m.put((byte) 183, InvokespecialOperation.class);
         m.put((byte) 184, InvokestaticOperation.class);
         m.put((byte) 185, InvokeinterfaceOperation.class);
-        m.put((byte) 186, XxxUnusedXxxOperation.class);
+        m.put((byte) 186, InvokeDynamicOperation.class);
         m.put((byte) 187, NewOperation.class);
         m.put((byte) 188, NewarrayOperation.class);
         m.put((byte) 189, AnewarrayOperation.class);

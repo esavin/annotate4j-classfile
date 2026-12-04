@@ -1,5 +1,6 @@
 package annotate4j.classfile.structure.operation;
 
+import annotate4j.core.bin.annotation.ContainerSize;
 import annotate4j.core.bin.annotation.FieldOrder;
 import annotate4j.core.bin.annotation.Inject;
 
@@ -18,6 +19,7 @@ public class OperationList {
     }
 
     @FieldOrder(index = 1)
+    @ContainerSize(untilEof = true)
     @Inject(fieldName = "code")
     List<Operation> operations;
 

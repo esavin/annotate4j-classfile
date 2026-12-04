@@ -42,8 +42,13 @@ public class TableswitchOperation extends Operation {
         this.paddingBytes = paddingBytes;
     }
 
+    /**
+     * The number of padding bytes between the opcode and the default value: the default
+     * value must start at an offset that is a multiple of 4 from the start of the code
+     * array, so the padding is 0 to 3 bytes — 0 when the position is already aligned.
+     */
     public int getPadding() {
-        return 4 - OperationList.getCodePosition() % 4;
+        return (4 - OperationList.getCodePosition() % 4) % 4;
     }
 
     public int getJumpOffsetsCount() {
@@ -55,6 +60,7 @@ public class TableswitchOperation extends Operation {
     }
 
     public void setDefaultValue(int defaultValue) {
+        OperationList.setCodePosition(OperationList.getCodePosition() + 4);
         this.defaultValue = defaultValue;
     }
 
@@ -63,6 +69,7 @@ public class TableswitchOperation extends Operation {
     }
 
     public void setLowValue(int lowValue) {
+        OperationList.setCodePosition(OperationList.getCodePosition() + 4);
         this.lowValue = lowValue;
     }
 
@@ -71,6 +78,7 @@ public class TableswitchOperation extends Operation {
     }
 
     public void setHighValue(int highValue) {
+        OperationList.setCodePosition(OperationList.getCodePosition() + 4);
         this.highValue = highValue;
     }
 
