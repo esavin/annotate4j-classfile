@@ -5,7 +5,7 @@ import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.worker.PrintMethodSignatureWorker;
 import annotate4j.core.DumpBuilder;
 import annotate4j.core.Loader;
-import annotate4j.core.bin.dump.OutputStreamBuilder;
+import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import annotate4j.core.bin.exceptions.FieldReadException;
 import annotate4j.core.worker.Worker;
@@ -36,7 +36,7 @@ public class ClassHandler {
         classFile = (ClassFile) worker.doWork(classFile);
         try {
             fos = new FileOutputStream(f);
-            DumpBuilder dBuilder = new OutputStreamBuilder(fos);
+            DumpBuilder dBuilder = new EntrySizeDumpBuilder(fos);
             dBuilder.dump(classFile);
         } finally {
             if (fos != null) {

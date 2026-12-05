@@ -1,5 +1,6 @@
 package annotate4j.classfile;
 
+import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.classfile.loader.EntrySizeSupportLoader;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.core.DumpBuilder;
@@ -31,6 +32,8 @@ public class ClassFileDescriptor implements StructureDescriptor {
 
     @Override
     public DumpBuilder getDumpBuilder(OutputStream outputStream) {
-        return null;
+        // the constant pool carries null placeholders for the second position of a
+        // long/double entry: the standard builder rejects them, this one skips them
+        return new EntrySizeDumpBuilder(outputStream);
     }
 }

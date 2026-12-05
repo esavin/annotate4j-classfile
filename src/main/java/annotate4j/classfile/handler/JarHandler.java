@@ -3,7 +3,7 @@ package annotate4j.classfile.handler;
 import annotate4j.classfile.loader.EntrySizeSupportLoader;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.core.DumpBuilder;
-import annotate4j.core.bin.dump.OutputStreamBuilder;
+import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import annotate4j.core.bin.exceptions.FieldReadException;
 import annotate4j.core.worker.Worker;
@@ -64,7 +64,7 @@ public class JarHandler {
                         }
                     }
 
-                    DumpBuilder dBuilder = new OutputStreamBuilder(zos);
+                    DumpBuilder dBuilder = new EntrySizeDumpBuilder(zos);
                     dBuilder.dump(classFile);
                 } else if (!newEntry.isDirectory()) {
                     writeContent(f.getInputStream(newEntry), zos);
