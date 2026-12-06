@@ -296,13 +296,26 @@ public class ClassFileVersionTest {
         return (Boolean) call(version, "defines", since);
     }
 
-    /** Calls the method of the given name that takes {@code arguments}, found by name and arity. */
+    /**
+     * Calls the method of the given name that takes {@code arguments}: found by name and by
+     * the types of the arguments, so that an overload for another type is not picked.
+     */
     private static Object call(Object target, String method, Object... arguments) throws Exception {
         for (Method candidate : target.getClass().getMethods()) {
-            if (candidate.getName().equals(method) && candidate.getParameterCount() == arguments.length) {
+            if (candidate.getName().equals(method) && candidate.getParameterCount() == arguments.length
+                    && takes(candidate.getParameterTypes(), arguments)) {
                 return candidate.invoke(target, arguments);
             }
         }
         throw new NoSuchMethodException(target.getClass().getName() + "." + method);
+    }
+
+    private static boolean takes(Class<?>[] types, Object[] arguments) {
+        for (int i = 0; i < types.length; i++) {
+            if (arguments[i] != null && !types[i].isInstance(arguments[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 }
