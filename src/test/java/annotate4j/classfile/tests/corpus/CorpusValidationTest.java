@@ -3,6 +3,7 @@ package annotate4j.classfile.tests.corpus;
 import annotate4j.classfile.ClassFileFixtures;
 import annotate4j.classfile.tests.corpus.Corpus.CorpusFile;
 import annotate4j.classfile.validation.Violation;
+import annotate4j.core.bin.exceptions.FieldReadException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -23,21 +24,35 @@ public class CorpusValidationTest {
     public void noRuleReportsAnErrorOnAnyCorpusFile() throws Exception {
         List<String> errors = new ArrayList<String>();
         List<String> warnings = new ArrayList<String>();
-        int files = 0;
+        List<CorpusFile> corpus = Corpus.files();
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {
-            for (CorpusFile file : Corpus.files()) {
-                files++;
-                for (Violation violation : ClassFileFixtures.validate(file.bytes())) {
+            // the loads run in parallel: every file has its own loader and validator
+            corpus.parallelStream().forEach(file -> {
+                List<Violation> violations;
+                try {
+                    violations = ClassFileFixtures.validate(file.bytes());
+                } catch (FieldReadException e) {
+                    synchronized (errors) {
+                        errors.add(file.describe() + ": the file does not load: " + e.getMessage());
+                    }
+                    return;
+                }
+                for (Violation violation : violations) {
                     String line = file.describe() + ": " + violation.ruleId() + " " + violation.location()
                             + ": " + violation.message();
-                    if (violation.severity() == Violation.Severity.ERROR) {
-                        errors.add(line);
-                    } else {
-                        warnings.add(line);
+                    synchronized (errors) {
+                        if (violation.severity() == Violation.Severity.ERROR) {
+                            errors.add(line);
+                        } else {
+                            warnings.add(line);
+                        }
                     }
                 }
-            }
+            });
         }
+        int files = corpus.size();
+        errors.sort(null);
+        warnings.sort(null);
         System.out.println("[corpus] the validator checked " + files + " files: " + errors.size()
                 + " errors, " + warnings.size() + " warnings");
         for (String warning : warnings) {

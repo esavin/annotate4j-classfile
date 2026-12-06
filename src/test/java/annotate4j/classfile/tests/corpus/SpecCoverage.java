@@ -38,7 +38,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * The specification coverage of the corpus (plan task 4.2, {@code SpecCoverageTest}):
@@ -56,24 +55,25 @@ final class SpecCoverage {
         private int count;
         private String example;
 
-        void add(String file) {
+        synchronized void add(String file) {
             if (count == 0) {
                 example = file;
             }
             count++;
         }
 
-        int count() {
+        synchronized int count() {
             return count;
         }
 
-        String example() {
+        synchronized String example() {
             return example;
         }
     }
 
     /** The constant pool tags of table 4.4-B; tag 2 is unassigned. */
-    static final Set<Integer> CONSTANT_POOL_TAGS = Set.of(1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20);
+    static final Set<Integer> CONSTANT_POOL_TAGS = new java.util.TreeSet<Integer>(
+            Set.of(1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20));
 
     /**
      * The predefined attributes of table 4.7-B and the locations table 4.7-C defines
@@ -103,20 +103,20 @@ final class SpecCoverage {
         locations.put("RuntimeInvisibleParameterAnnotations", "method");
         locations.put("AnnotationDefault", "method");
         locations.put("MethodParameters", "method");
-        locations.put("Synthetic", "class field method");
-        locations.put("Deprecated", "class field method");
-        locations.put("Signature", "class field method record component");
-        locations.put("RuntimeVisibleAnnotations", "class field method record component");
-        locations.put("RuntimeInvisibleAnnotations", "class field method record component");
+        locations.put("Synthetic", "class;field;method");
+        locations.put("Deprecated", "class;field;method");
+        locations.put("Signature", "class;field;method;record component");
+        locations.put("RuntimeVisibleAnnotations", "class;field;method;record component");
+        locations.put("RuntimeInvisibleAnnotations", "class;field;method;record component");
         locations.put("LineNumberTable", "code");
         locations.put("LocalVariableTable", "code");
         locations.put("LocalVariableTypeTable", "code");
         locations.put("StackMapTable", "code");
-        locations.put("RuntimeVisibleTypeAnnotations", "class field method code record component");
-        locations.put("RuntimeInvisibleTypeAnnotations", "class field method code record component");
+        locations.put("RuntimeVisibleTypeAnnotations", "class;field;method;code;record component");
+        locations.put("RuntimeInvisibleTypeAnnotations", "class;field;method;code;record component");
         Set<String> pairs = new java.util.TreeSet<String>();
         locations.forEach((name, sites) -> {
-            for (String site : sites.split(" ")) {
+            for (String site : sites.split(";")) {
                 pairs.add(name + " @ " + site);
             }
         });
@@ -129,30 +129,35 @@ final class SpecCoverage {
             "append_frame", "full_frame");
 
     /** The nine verification type tags of table 4.7.4-B. */
-    static final Set<Integer> VERIFICATION_TYPES = Set.of(0, 1, 2, 3, 4, 5, 6, 7, 8);
+    static final Set<Integer> VERIFICATION_TYPES = new java.util.TreeSet<Integer>(Set.of(0, 1, 2, 3, 4, 5, 6, 7, 8));
 
     /** The 22 {@code target_type} values of table 4.7.20-A. */
-    static final Set<Integer> TARGET_TYPES = Set.of(0x00, 0x01, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
-            0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B);
+    static final Set<Integer> TARGET_TYPES = new java.util.TreeSet<Integer>(Set.of(0x00, 0x01, 0x10, 0x11, 0x12,
+            0x13, 0x14, 0x15, 0x16, 0x17, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B));
 
     /** The 13 {@code element_value} tags of section 4.7.16.1. */
-    static final Set<Character> ELEMENT_VALUE_TAGS = Set.of('B', 'C', 'D', 'F', 'I', 'J', 'S', 'Z', 's', 'e', 'c',
-            '[', '@');
+    static final Set<Character> ELEMENT_VALUE_TAGS = new java.util.LinkedHashSet<Character>(
+            List.of('B', 'C', 'D', 'F', 'I', 'J', 'S', 'Z', 's', 'e', 'c', '[', '@'));
 
-    private final Map<Integer, Cell> constantPoolTags = new TreeMap<Integer, Cell>();
-    private final Map<String, Cell> attributes = new TreeMap<String, Cell>();
-    private final Map<String, Cell> frameKinds = new TreeMap<String, Cell>();
-    private final Map<Integer, Cell> verificationTypes = new TreeMap<Integer, Cell>();
-    private final Map<Integer, Cell> targetTypes = new TreeMap<Integer, Cell>();
-    private final Map<Character, Cell> elementValueTags = new TreeMap<Character, Cell>();
+    private final Map<Integer, Cell> constantPoolTags = new java.util.concurrent.ConcurrentHashMap<Integer, Cell>();
+    private final Map<String, Cell> attributes = new java.util.concurrent.ConcurrentHashMap<String, Cell>();
+    private final Map<String, Cell> frameKinds = new java.util.concurrent.ConcurrentHashMap<String, Cell>();
+    private final Map<Integer, Cell> verificationTypes = new java.util.concurrent.ConcurrentHashMap<Integer, Cell>();
+    private final Map<Integer, Cell> targetTypes = new java.util.concurrent.ConcurrentHashMap<Integer, Cell>();
+    private final Map<Character, Cell> elementValueTags = new java.util.concurrent.ConcurrentHashMap<Character, Cell>();
 
     /** Walks every file of the corpus and collects the coverage. */
     static SpecCoverage over(List<CorpusFile> files) throws IOException, FieldReadException {
         SpecCoverage coverage = new SpecCoverage();
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {
-            for (CorpusFile file : files) {
-                coverage.walk(ClassFileFixtures.load(file.bytes()), file.describe());
-            }
+            // the loads run in parallel; the cells of the coverage are thread-safe
+            files.parallelStream().forEach(file -> {
+                try {
+                    coverage.walk(ClassFileFixtures.load(file.bytes()), file.describe());
+                } catch (FieldReadException e) {
+                    throw new IllegalStateException("a corpus file must load: " + file.describe(), e);
+                }
+            });
         }
         return coverage;
     }

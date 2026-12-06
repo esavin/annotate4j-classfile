@@ -38,18 +38,25 @@ public class RoundTripTest {
         List<CorpusFile> files;
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             files = source.files();
-            for (CorpusFile file : files) {
+            // the loads run in parallel: the corpus holds thousands of files and a load
+            // is the expensive part of the suite; every file has its own loader
+            files.parallelStream().forEach(file -> {
                 try {
                     ClassFile loaded = ClassFileFixtures.load(file.bytes());
                     byte[] dumped = dump(loaded);
                     if (!java.util.Arrays.equals(file.bytes(), dumped)) {
-                        failures.add(file.describe() + ": the dump differs at " + describeDifference(file.bytes(), dumped));
+                        synchronized (failures) {
+                            failures.add(file.describe() + ": the dump differs at " + describeDifference(file.bytes(), dumped));
+                        }
                     }
                 } catch (Throwable t) {
-                    failures.add(file.describe() + ": " + t.getClass().getName() + ": " + t.getMessage());
+                    synchronized (failures) {
+                        failures.add(file.describe() + ": " + t.getClass().getName() + ": " + t.getMessage());
+                    }
                 }
-            }
+            });
         }
+        failures.sort(null);
         System.out.println("[corpus] " + source.name() + ": " + files.size() + " files, "
                 + failures.size() + " failures");
         Assert.assertTrue(failures.isEmpty(),

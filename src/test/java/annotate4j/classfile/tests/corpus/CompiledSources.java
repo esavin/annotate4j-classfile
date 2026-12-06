@@ -371,7 +371,7 @@ final class CompiledSources {
             @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) @interface TA { }
             @Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.CLASS) @interface TB { }
 
-            public class TypeUse8<@TA T extends @TA Number> extends @TA Object {
+            public class TypeUse8<@TA T extends @TA Number> extends @TA Object implements java.io.@TB Serializable {
 
                 @TA String field;
 
@@ -379,6 +379,7 @@ final class CompiledSources {
 
                 <@TB U extends @TB Number> @TA String method(@TA String parameter) throws @TA Exception {
                     @TA String local = parameter;
+                    @TB String invisibleLocal = local;
                     try (@TA StringReader reader = new @TA StringReader(local)) {
                         reader.read();
                     } catch (@TA Exception e) {
@@ -396,7 +397,7 @@ final class CompiledSources {
                     Function<String, Integer> byName = @TA String::length;
                     Supplier<List<String>> byIdentifier = Collections::<@TA String>emptyList;
                     Object invoked = this.<@TA String>generic("x");
-                    return local + created + genericCreated + genericConstructorReference + constructor
+                    return local + invisibleLocal + created + genericCreated + genericConstructorReference + constructor
                             + genericConstructor + byName + byIdentifier + invoked;
                 }
 
