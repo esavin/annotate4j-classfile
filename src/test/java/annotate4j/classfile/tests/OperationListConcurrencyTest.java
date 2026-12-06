@@ -10,7 +10,6 @@ import annotate4j.classfile.structure.operation.LookupswitchOperation;
 import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.classfile.structure.operation.OperationList;
 import annotate4j.classfile.structure.operation.TableswitchOperation;
-import annotate4j.core.bin.loader.InputStreamLoader;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -34,8 +33,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * The instruction list of a {@code Code} attribute is a derived representation:
@@ -80,16 +77,9 @@ public class OperationListConcurrencyTest {
 
     @Test(timeOut = 180000)
     public void testEightThreadsReadTheSameInstructionLists() throws Exception {
-        // core logs a WARNING for every nested instance that has no setter for an injected
-        // variable (plan task 5.2): thousands of lines per JDK class, each formatted with a
-        // timestamp, which would take longer than the loads themselves
-        Logger loaderLog = Logger.getLogger(InputStreamLoader.class.getName());
-        Level loaderLogLevel = loaderLog.getLevel();
-        loaderLog.setLevel(Level.SEVERE);
-        try {
+        // the injection warnings of core (plan task 5.2) would take longer than the loads themselves
+        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
             checkConcurrentLoads();
-        } finally {
-            loaderLog.setLevel(loaderLogLevel);
         }
     }
 

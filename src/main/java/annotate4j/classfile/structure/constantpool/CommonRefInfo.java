@@ -31,8 +31,8 @@ public class CommonRefInfo extends ConstantPoolItem {
 
     @Override
     public String toString() {
-        String className = getConstantPoolList().get(classIndex - 1).toString();
-        NameAndTypeInfo nameAndTypeInfo = (NameAndTypeInfo) getConstantPoolList().get(nameAndTypeIndex - 1);
+        String className = getConstantPoolEntry(classIndex).toString();
+        NameAndTypeInfo nameAndTypeInfo = (NameAndTypeInfo) getConstantPoolEntry(nameAndTypeIndex);
         return className + "  " + nameAndTypeInfo.toString();
     }
 }

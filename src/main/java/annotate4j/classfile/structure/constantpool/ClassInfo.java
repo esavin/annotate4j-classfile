@@ -20,6 +20,6 @@ public class ClassInfo extends ConstantPoolItem {
 
     @Override
     public String toString() {
-        return ((Utf8Info) getConstantPoolList().get(nameIndex-1)).getBytesStr();
+        return ((Utf8Info) getConstantPoolEntry(nameIndex)).getBytesStr();
     }
 }

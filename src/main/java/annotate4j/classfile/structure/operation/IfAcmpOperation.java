@@ -16,7 +16,7 @@ public class IfAcmpOperation extends Operation {
             case (165):
             return "if_acmpeq";
             case (166):
-                return "if_icmpne";
+                return "if_acmpne";
         }
         throw new RuntimeException("Wrong opcode for if operation: " + getOpcode());
     }

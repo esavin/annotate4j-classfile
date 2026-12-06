@@ -15,11 +15,15 @@ import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author Eugene Savin
  */
 public class Field implements HasDescriptorIndex, HasAttributeList {
+
+    private final static Logger log = Logger.getLogger(Field.class.getName());
 
     private final static Map<Short, String> fieldAccessPropertiesMap;
     private final static Map<String, String> primitiveTypes;
@@ -129,7 +133,8 @@ public class Field implements HasDescriptorIndex, HasAttributeList {
         try {
             type = (Type) loader.load();
         } catch (FieldReadException e) {
-            e.printStackTrace();
+            log.log(Level.FINE, "The field descriptor " + descriptor
+                    + " could not be parsed: " + e.getMessage());
         }
         if (type != null){
             return type.getTypeName();

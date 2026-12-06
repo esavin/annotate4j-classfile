@@ -25,6 +25,6 @@ public class GetstaticOperation extends Operation {
 
     @Override
     public String toString() {
-        return super.toString() + " " + getConstantPoolList().get(index - 1).toString();
+        return super.toString() + " " + getConstantPoolEntry(index).toString();
     }
 }

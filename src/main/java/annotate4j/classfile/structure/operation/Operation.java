@@ -291,23 +291,28 @@ public class Operation implements HasInheritor<Operation> {
         return m.values();
     }
 
+    /**
+     * The constant pool entry with the given index. A pool index operand is an unsigned
+     * 16-bit value (JVMS §6.5) that the model stores in a signed {@code short}, so the index
+     * is masked before it addresses the pool: from 32768 on it is negative as a {@code short}.
+     */
     public ConstantPoolItem getConstantPoolEntry(short index) {
-        return getConstantPoolList().get(index - 1);
+        return getConstantPoolList().get((index & 0xFFFF) - 1);
     }
 
     public String getCommonSignature(short index) {
         CommonRefInfo commonInfo = (CommonRefInfo) getConstantPoolEntry(index);
-        NameAndTypeInfo nameAndTypeInfo = (NameAndTypeInfo) getConstantPoolList().get(commonInfo.getNameAndTypeIndex() - 1);
+        NameAndTypeInfo nameAndTypeInfo = (NameAndTypeInfo) getConstantPoolList().get((commonInfo.getNameAndTypeIndex() & 0xFFFF) - 1);
 
-        Utf8Info name = (Utf8Info) getConstantPoolList().get(nameAndTypeInfo.getNameIndex() - 1);
-        Utf8Info descritpion = (Utf8Info) getConstantPoolList().get(nameAndTypeInfo.getDescriptorIndex() - 1);
+        Utf8Info name = (Utf8Info) getConstantPoolList().get((nameAndTypeInfo.getNameIndex() & 0xFFFF) - 1);
+        Utf8Info descritpion = (Utf8Info) getConstantPoolList().get((nameAndTypeInfo.getDescriptorIndex() & 0xFFFF) - 1);
         return name.getBytesStr() + " " + descritpion.getBytesStr();
 
     }
 
     public String getClassName(short index) {
         ClassInfo ci = (ClassInfo) getConstantPoolEntry(index);
-        Utf8Info u = (Utf8Info) getConstantPoolList().get(ci.getNameIndex() - 1);
+        Utf8Info u = (Utf8Info) getConstantPoolList().get((ci.getNameIndex() & 0xFFFF) - 1);
         return u.getBytesStr().replaceAll("/", ".");
     }
 
