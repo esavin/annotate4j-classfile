@@ -13,10 +13,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -213,6 +215,224 @@ public final class ClassFileFixtures {
             }
         }
         return offset;
+    }
+
+    /**
+     * A class file under construction, for structures no compiler writes into a plain
+     * class: the constant pool entry by entry and the attributes of the class by name and
+     * body. The class is {@code sample.Sample}, public and super, without interfaces,
+     * fields and methods.
+     */
+    public static final class ClassFileBuilder {
+
+        private final List<byte[]> entries = new ArrayList<byte[]>();
+        private final List<byte[]> attributes = new ArrayList<byte[]>();
+        private final int thisClass;
+        private final int superClass;
+        private int accessFlags = 0x0021;
+        private int wideConstants;
+
+        public ClassFileBuilder() {
+            thisClass = classEntry(utf8("sample/Sample"));
+            superClass = classEntry(utf8("java/lang/Object"));
+        }
+
+        /**
+         * A raw constant pool entry, from its tag byte on.
+         *
+         * @param bytes the entry as the file keeps it
+         * @return the index of the entry in the pool, from 1
+         */
+        public int entry(byte[] bytes) {
+            entries.add(bytes);
+            return entries.size() + wideConstants;
+        }
+
+        /** A {@code CONSTANT_Utf8_info} entry: the value in ISO-8859-1. */
+        public int utf8(String value) {
+            byte[] bytes = value.getBytes(StandardCharsets.ISO_8859_1);
+            return entry(bytes(data -> {
+                data.writeByte(1);
+                data.writeShort(bytes.length);
+                data.write(bytes);
+            }));
+        }
+
+        /** A {@code CONSTANT_Integer_info} (tag 3) or {@code CONSTANT_Float_info} (tag 4) entry. */
+        public int constant(int tag, int value) {
+            return entry(bytes(data -> {
+                data.writeByte(tag);
+                data.writeInt(value);
+            }));
+        }
+
+        /**
+         * A {@code CONSTANT_Long_info} (tag 5) or {@code CONSTANT_Double_info} (tag 6)
+         * entry; it occupies two positions of the pool.
+         */
+        public int wideConstant(int tag, long value) {
+            wideConstants++;
+            return entry(bytes(data -> {
+                data.writeByte(tag);
+                data.writeLong(value);
+            }));
+        }
+
+        /** A {@code CONSTANT_Class_info} entry for the class the name index spells. */
+        public int classEntry(int nameIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(7);
+                data.writeShort(nameIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_String_info} entry. */
+        public int string(int stringIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(8);
+                data.writeShort(stringIndex);
+            }));
+        }
+
+        /**
+         * A {@code CONSTANT_Fieldref_info} (9), {@code CONSTANT_Methodref_info} (10) or
+         * {@code CONSTANT_InterfaceMethodref_info} (11) entry.
+         */
+        public int reference(int tag, int classIndex, int nameAndTypeIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(tag);
+                data.writeShort(classIndex);
+                data.writeShort(nameAndTypeIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_NameAndType_info} entry. */
+        public int nameAndType(int nameIndex, int descriptorIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(12);
+                data.writeShort(nameIndex);
+                data.writeShort(descriptorIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_MethodHandle_info} entry. */
+        public int methodHandle(int referenceKind, int referenceIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(15);
+                data.writeByte(referenceKind);
+                data.writeShort(referenceIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_MethodType_info} entry. */
+        public int methodType(int descriptorIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(16);
+                data.writeShort(descriptorIndex);
+            }));
+        }
+
+        /**
+         * A {@code CONSTANT_Dynamic_info} (17) or {@code CONSTANT_InvokeDynamic_info}
+         * (18) entry.
+         */
+        public int dynamic(int tag, int bootstrapMethodAttrIndex, int nameAndTypeIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(tag);
+                data.writeShort(bootstrapMethodAttrIndex);
+                data.writeShort(nameAndTypeIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_Module_info} entry. */
+        public int module(int nameIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(19);
+                data.writeShort(nameIndex);
+            }));
+        }
+
+        /** A {@code CONSTANT_Package_info} entry. */
+        public int packageEntry(int nameIndex) {
+            return entry(bytes(data -> {
+                data.writeByte(20);
+                data.writeShort(nameIndex);
+            }));
+        }
+
+        /**
+         * The {@code access_flags} of the class.
+         *
+         * @param flags the flags, {@code 0x0021} by default
+         * @return this builder
+         */
+        public ClassFileBuilder accessFlags(int flags) {
+            this.accessFlags = flags;
+            return this;
+        }
+
+        /**
+         * An attribute of the class: its name is added to the constant pool.
+         *
+         * @param name the attribute name
+         * @param info the body of the attribute
+         * @return this builder
+         */
+        public ClassFileBuilder attribute(String name, byte[] info) {
+            int nameIndex = utf8(name);
+            byte[] header = bytes(data -> {
+                data.writeShort(nameIndex);
+                data.writeInt(info.length);
+            });
+            byte[] attribute = Arrays.copyOf(header, header.length + info.length);
+            System.arraycopy(info, 0, attribute, header.length, info.length);
+            attributes.add(attribute);
+            return this;
+        }
+
+        /**
+         * The class file.
+         *
+         * @param major the {@code major_version}
+         * @param minor the {@code minor_version}
+         * @return the bytes of the class file
+         */
+        public byte[] build(int major, int minor) throws IOException {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            DataOutputStream data = new DataOutputStream(out);
+            data.writeInt(0xCAFEBABE);
+            data.writeShort(minor);
+            data.writeShort(major);
+            data.writeShort(entries.size() + wideConstants + 1);      // constant_pool_count
+            for (byte[] entry : entries) {
+                data.write(entry);
+            }
+            data.writeShort(accessFlags);
+            data.writeShort(thisClass);
+            data.writeShort(superClass);
+            data.writeShort(0);                     // interfaces_count
+            data.writeShort(0);                     // fields_count
+            data.writeShort(0);                     // methods_count
+            data.writeShort(attributes.size());     // attributes_count
+            for (byte[] attribute : attributes) {
+                data.write(attribute);
+            }
+            return out.toByteArray();
+        }
+
+        private interface Writer {
+            void write(DataOutputStream data) throws IOException;
+        }
+
+        private static byte[] bytes(Writer writer) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            try {
+                writer.write(new DataOutputStream(out));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return out.toByteArray();
+        }
     }
 
     /**
