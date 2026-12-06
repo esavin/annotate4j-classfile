@@ -8,7 +8,7 @@ public class TypeArgumentTarget extends TargetTypeAndInfo {
     private short offset;
 
     @FieldOrder(index = 3)
-    private short typeArgumentIndex;
+    private byte typeArgumentIndex;
 
     public short getOffset() {
         return offset;
@@ -18,11 +18,11 @@ public class TypeArgumentTarget extends TargetTypeAndInfo {
         this.offset = offset;
     }
 
-    public short getTypeArgumentIndex() {
+    public byte getTypeArgumentIndex() {
         return typeArgumentIndex;
     }
 
-    public void setTypeArgumentIndex(short typeArgumentIndex) {
+    public void setTypeArgumentIndex(byte typeArgumentIndex) {
         this.typeArgumentIndex = typeArgumentIndex;
     }
 }

@@ -89,7 +89,8 @@ public class UnknownAttributeTest {
             attribute.getInheritor();
             Assert.fail("an attribute_name_index that leads to a CONSTANT_Class_info must not select a class");
         } catch (InheritorNotFoundException e) {
-            Assert.assertTrue(e.getMessage().contains("constantPool"), e.getMessage());
+            Assert.assertTrue(e.getMessage().contains("attribute_name_index is 2"), e.getMessage());
+            Assert.assertTrue(e.getMessage().contains("constant pool"), e.getMessage());
         }
     }
 
