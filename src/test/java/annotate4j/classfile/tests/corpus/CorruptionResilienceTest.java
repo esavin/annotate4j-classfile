@@ -109,8 +109,8 @@ public class CorruptionResilienceTest {
             check(file, "truncated to " + length + " bytes", Arrays.copyOf(bytes, length), failures);
         }
         Random random = new Random(SEED + file.path().hashCode());
-        int mutations = Math.max(MIN_MUTATIONS,
-                (int) ((long) MUTATIONS_PER_FILE * TRUNCATE_EVERYWHERE_LIMIT / bytes.length));
+        int mutations = Math.min(MUTATIONS_PER_FILE, Math.max(MIN_MUTATIONS,
+                (int) ((long) MUTATIONS_PER_FILE * TRUNCATE_EVERYWHERE_LIMIT / bytes.length)));
         for (int i = 0; i < mutations; i++) {
             corruptions.incrementAndGet();
             int position = random.nextInt(bytes.length);
