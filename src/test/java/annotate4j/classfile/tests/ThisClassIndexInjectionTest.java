@@ -51,6 +51,7 @@ public class ThisClassIndexInjectionTest {
     public void loadingLogsNoThisClassIndexWarningAndEveryMethodKnowsItsClass() throws Exception {
         byte[] classFile = ClassFileFixtures.compile("Sample", ""
                 + "public class Sample {\n"
+                + "    static int instances = 0;\n"
                 + "    private int counter;\n"
                 + "    public Sample() { counter = 1; }\n"
                 + "    public int increment(int by) { counter += by; return counter; }\n"

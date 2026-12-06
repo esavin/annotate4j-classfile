@@ -61,7 +61,6 @@ public class ClassFile implements HasAttributeList {
     @FieldOrder(index = 14)
     @ContainerSize(fieldName = "methodsCount")
     @Inject(fieldName = "constantPoolList")
-    @Inject(fieldName = "thisClassIndex")
     private List<Method> methodList;
 
     @FieldOrder(index = 15)
@@ -182,6 +181,16 @@ public class ClassFile implements HasAttributeList {
 
     public void setMethodList(List<Method> methodList) {
         this.methodList = methodList;
+        // The loader calls this setter after the whole list is read, and this_class (field
+        // order 7) is read before methods (field order 14), so the index is known here.
+        // Setting it on the methods directly replaces @Inject(fieldName = "thisClassIndex")
+        // on the list, which made core log one WARNING per nested instance without a
+        // matching setter — thousands of lines per loaded class file (plan task 5.2).
+        for (Method method : methodList) {
+            if (method != null) {
+                method.setThisClassIndex(thisClassIndex);
+            }
+        }
     }
 
     public short getAttributesCount() {
