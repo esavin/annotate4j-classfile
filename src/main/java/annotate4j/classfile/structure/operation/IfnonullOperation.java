@@ -12,7 +12,7 @@ public class IfnonullOperation extends Operation {
     private short index;
 
     public String getMnemonic() {
-        return "ifnonull";
+        return "ifnonnull";
     }
 
     public short getIndex() {

@@ -12,7 +12,7 @@ public class LdcWOperation extends Operation {
     private short index;
 
     public String getMnemonic() {
-        return "ldc";
+        return "ldc_w";
     }
 
     public short getIndex() {

@@ -201,7 +201,7 @@ public class OpcodeMap {
         map.put((byte) 0xb7, "invokespecial");
         map.put((byte) 0xb8, "invokestatic");
         map.put((byte) 0xb9, "invokeinterface");
-        map.put((byte) 0xba, "xxxunusedxxx1");
+        map.put((byte) 0xba, "invokedynamic");
         map.put((byte) 0xbb, "new");
         map.put((byte) 0xbc, "newarray");
         map.put((byte) 0xbd, "anewarray");
