@@ -71,4 +71,13 @@ public class ConstantPoolItem implements HasInheritor<ConstantPoolItem> {
     public List<ConstantPoolItem> getConstantPoolList() {
         return constantPoolList;
     }
+
+    /**
+     * The constant pool entry with the given index. A pool index is an unsigned 16-bit
+     * value (JVMS §4.1) that the model stores in a signed {@code short}, so the index is
+     * masked before it addresses the pool: from 32768 on it is negative as a {@code short}.
+     */
+    protected ConstantPoolItem getConstantPoolEntry(short index) {
+        return getConstantPoolList().get((index & 0xFFFF) - 1);
+    }
 }

@@ -33,8 +33,8 @@ public class NameAndTypeInfo extends ConstantPoolItem implements HasDescriptorIn
     @Override
     public String toString() {
 
-        String name = ((Utf8Info) getConstantPoolList().get(nameIndex - 1)).getBytesStr();
-        String descriptor = ((Utf8Info) getConstantPoolList().get(descriptorIndex - 1)).getBytesStr();
+        String name = ((Utf8Info) getConstantPoolEntry(nameIndex)).getBytesStr();
+        String descriptor = ((Utf8Info) getConstantPoolEntry(descriptorIndex)).getBytesStr();
         return name + "  " + descriptor;
     }
 }

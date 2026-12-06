@@ -25,6 +25,7 @@ public class LdcOperation extends Operation {
 
     @Override
     public String toString() {
-        return super.toString() + " " + getConstantPoolList().get(index - 1).toString();
+        // the index is a u1 operand stored in a signed byte: from 128 on it is negative
+        return super.toString() + " " + getConstantPoolList().get((index & 0xFF) - 1).toString();
     }
 }
