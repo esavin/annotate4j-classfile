@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class RetOperation extends Operation {
 
-    public RetOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 2);
-    }
-
     @FieldOrder(index = 2)
     private byte index;
 

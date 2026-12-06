@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class JsrOperation extends Operation {
 
-    public JsrOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 3);
-    }
-
     @FieldOrder(index = 2)
     private short address;
 

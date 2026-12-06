@@ -4,11 +4,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
 
 public class WideFormat2Operation extends WideOperation {
 
-    public WideFormat2Operation() {
-        // wide iinc is 6 bytes long: wide, iinc, two index bytes, two const bytes (JVMS 6.5)
-        OperationList.setCodePosition(OperationList.getCodePosition() + 6);
-    }
-
     @FieldOrder(index = 3)
     private short indexValue;
 

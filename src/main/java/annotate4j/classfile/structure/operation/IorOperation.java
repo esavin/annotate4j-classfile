@@ -6,10 +6,6 @@ package annotate4j.classfile.structure.operation;
  */
 public class IorOperation extends Operation {
 
-    public IorOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 1);
-    }
-
     public String getMnemonic() {
         return "ior";
     }
