@@ -1,5 +1,6 @@
 package annotate4j.classfile.structure.constantpool;
 
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.FieldOrder;
 
 /**
@@ -10,6 +11,7 @@ import annotate4j.core.bin.annotation.FieldOrder;
  * u2 reference_index;
  * }
  */
+@Since(major = 51)
 public class MethodHandleInfo extends ConstantPoolItem {
 
     /**

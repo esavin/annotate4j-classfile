@@ -1,10 +1,12 @@
 package annotate4j.classfile.structure.constantpool;
 
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.FieldOrder;
 
 /**
  * The CONSTANT_Module_info structure is used to represent a module
  */
+@Since(major = 53)
 public class ModuleInfo extends ConstantPoolItem {
 
     /**

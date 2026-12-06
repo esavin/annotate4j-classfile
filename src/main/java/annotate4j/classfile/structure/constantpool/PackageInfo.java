@@ -1,11 +1,13 @@
 package annotate4j.classfile.structure.constantpool;
 
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.FieldOrder;
 
 /**
  * The CONSTANT_Package_info structure is used to represent a package exported or
  * opened by a module
  */
+@Since(major = 53)
 public class PackageInfo extends ConstantPoolItem {
 
 

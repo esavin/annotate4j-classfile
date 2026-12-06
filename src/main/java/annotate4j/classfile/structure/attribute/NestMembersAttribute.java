@@ -1,10 +1,12 @@
 package annotate4j.classfile.structure.attribute;
 
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.ContainerSize;
 import annotate4j.core.bin.annotation.FieldOrder;
 
 import java.util.List;
 
+@Since(major = 55)
 public class NestMembersAttribute extends Attribute {
 
     @FieldOrder(index = 3)
