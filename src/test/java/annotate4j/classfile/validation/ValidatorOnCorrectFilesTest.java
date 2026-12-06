@@ -67,6 +67,30 @@ public class ValidatorOnCorrectFilesTest {
             + "    public int compareTo(Point other) { return Integer.compare(x, other.x); }\n"
             + "}\n";
 
+    /** A record with a generic and an annotated component: Signature and the annotations of record components. */
+    private static final String BOX = ""
+            + "import java.lang.annotation.ElementType;\n"
+            + "import java.lang.annotation.Retention;\n"
+            + "import java.lang.annotation.RetentionPolicy;\n"
+            + "import java.lang.annotation.Target;\n"
+            + "@Target(ElementType.TYPE_USE) @Retention(RetentionPolicy.RUNTIME) @interface Marked { }\n"
+            + "public record Box<@Marked T>(@Marked T content, java.util.List<@Marked String> tags) { }\n";
+
+    /** Compiles for release 9 and above: a private and a static method of an interface, a method reference, a class literal. */
+    private static final String FEATURES = ""
+            + "import java.lang.annotation.Annotation;\n"
+            + "import java.util.function.Supplier;\n"
+            + "public interface Features {\n"
+            + "    @interface Defaults { int answer() default 42; }\n"
+            + "    String name();\n"
+            + "    default String greeting() { return prefix() + name(); }\n"
+            + "    private String prefix() { return \"hello \"; }\n"
+            + "    static Features of(String name) { return () -> name; }\n"
+            + "    static Supplier<Features> factory(String name) { return () -> of(name); }\n"
+            + "    static Supplier<String> maker() { return Features::describe; }\n"
+            + "    static String describe() { return Annotation.class.getName() + String.class; }\n"
+            + "}\n";
+
     private static final Map<String, String> SHAPES = Map.of("Sealed.java", ""
             + "sealed interface Shape permits Circle, Square { }\n"
             + "record Circle(double r) implements Shape { }\n"
@@ -84,7 +108,16 @@ public class ValidatorOnCorrectFilesTest {
                 collect("release " + release, ClassFileFixtures.compileDirectory(Map.of("Sample.java", SAMPLE), "--release", Integer.toString(release)));
             }
         }
+        for (int release : new int[]{11, 17, 21, 25}) {
+            if (release <= own) {
+                collect("release " + release, ClassFileFixtures.compileDirectory(Map.of("Features.java", FEATURES),
+                        "--release", Integer.toString(release)));
+            }
+        }
         collect("release 16", ClassFileFixtures.compileDirectory(Map.of("Point.java", POINT), "--release", "16"));
+        if (own >= 16) {
+            collect("release 16", ClassFileFixtures.compileDirectory(Map.of("Box.java", BOX), "--release", "16"));
+        }
         collect("release 17", ClassFileFixtures.compileDirectory(SHAPES, "--release", "17"));
         Assert.assertTrue(versions.contains("52.0") && versions.contains("55.0") && versions.contains("61.0") && versions.contains("60.0"),
                 "the files cover the releases with new constants and attributes: " + versions);
@@ -98,8 +131,9 @@ public class ValidatorOnCorrectFilesTest {
         Assert.assertTrue(correct.size() >= 20, "the nested, anonymous and local classes are validated too: " + correct.size());
         RuleBasedClassFileValidator validator = new RuleBasedClassFileValidator();
         List<String> ids = validator.rules().stream().map(ValidationRule::id).toList();
-        Assert.assertTrue(ids.containsAll(List.of("V-01", "V-02", "V-03", "V-04", "V-09", "V-13", "V-14")),
-                "the default validator has the rules of plan tasks 3.3 and 3.4: " + ids);
+        Assert.assertTrue(ids.containsAll(List.of("V-01", "V-02", "V-03", "V-04", "V-05", "V-06", "V-07", "V-08", "V-09",
+                        "V-10", "V-11", "V-12", "V-13", "V-14", "V-15", "V-16", "S-01", "S-02", "S-03", "S-04", "S-05", "S-06")),
+                "the default validator has every rule of plan tasks 3.3 through 3.5: " + ids);
         for (byte[] classFile : correct) {
             Assert.assertEquals(validator.validate(ClassFileFixtures.load(classFile)), List.of(),
                     "no violation on a correct class file of version " + version(classFile));
