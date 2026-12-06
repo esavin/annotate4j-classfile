@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class BipushOperation extends Operation {
 
-    public BipushOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 2);
-    }
-
     @FieldOrder(index = 2)
     private byte b;
 

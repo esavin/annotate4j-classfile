@@ -5,12 +5,13 @@ import annotate4j.classfile.structure.LineNumberTable;
 import annotate4j.classfile.structure.Method;
 import annotate4j.classfile.structure.attribute.Attribute;
 import annotate4j.classfile.structure.attribute.CodeAttribute;
+import annotate4j.classfile.loader.OperationListLoader;
 import annotate4j.classfile.structure.attribute.LineNumberTableAttribute;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.operation.Operation;
+import annotate4j.classfile.structure.operation.OperationList;
 import annotate4j.core.Loader;
 import annotate4j.core.bin.exceptions.FieldReadException;
-import annotate4j.core.bin.loader.InputStreamLoader;
 import annotate4j.core.worker.IdentityMapWorker;
 
 import java.io.ByteArrayInputStream;
@@ -47,19 +48,18 @@ public class OpcodeWorker implements IdentityMapWorker<ClassFile> {
                     }
                     short i = 0;
                     ByteArrayInputStream bais = new ByteArrayInputStream(code);
-                    Loader loader = new InputStreamLoader(bais, new Operation());
+                    Loader loader = new OperationListLoader(bais, new OperationList(code));
                     List<Operation> operations = new ArrayList<Operation>();
                     Map<Short, Short> operationToCodeOffset = new HashMap<Short, Short>();
                     short otcoi = 0;
-                    while (bais.available() > 0) {
-                        try {
-                            operationToCodeOffset.put(otcoi++, (short)(code.length - bais.available()) );
-                            Operation op = (Operation) loader.load();
+                    try {
+                        for (Operation op : ((OperationList) loader.load()).getOperations()) {
+                            operationToCodeOffset.put(otcoi++, (short) op.getOpcodeOffset());
                             op.setConstantPoolList(cp);
                             operations.add(op);
-                        } catch (FieldReadException fre) {
-                            fre.printStackTrace();
                         }
+                    } catch (FieldReadException fre) {
+                        fre.printStackTrace();
                     }
                     for (Operation o : operations) {
                         String prefix =  "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;";

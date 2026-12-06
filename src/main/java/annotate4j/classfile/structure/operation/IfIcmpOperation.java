@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class IfIcmpOperation extends Operation {
 
-    public IfIcmpOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 3);
-    }
-
     @FieldOrder(index=2)
     public short address;
 
