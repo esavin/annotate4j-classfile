@@ -2,6 +2,7 @@ package annotate4j.classfile.validation;
 
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.validation.rule.AccStrictFlagRule;
+import annotate4j.classfile.validation.rule.AttributeLengthRule;
 import annotate4j.classfile.validation.rule.AttributeLocationRule;
 import annotate4j.classfile.validation.rule.ClassInitializerRule;
 import annotate4j.classfile.validation.rule.ConstantPoolTagRule;
@@ -76,7 +77,8 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new ModuleConstantRule(),
                 new SubroutineInstructionRule(),
                 new UnassignedAccessFlagRule(),
-                new AttributeLocationRule());
+                new AttributeLocationRule(),
+                new AttributeLengthRule());
     }
 
     /**
