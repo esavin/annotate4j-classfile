@@ -18,7 +18,8 @@ import java.util.TreeMap;
  * Java 8, {@code 58.65535} for a preview class file of Java 14. The model keeps both items as
  * a {@code short}, so a minor version of 65535 is the negative {@code -1} there. A structure
  * that appeared after 45.3 is defined in a file when the file is at least as old as the
- * structure, or — for a preview class file — when the structure is one of a later release.
+ * structure, or — for a preview class file — when the structure is one of the next two
+ * releases.
  *
  * @author Eugene Savin
  */
@@ -200,30 +201,34 @@ public class ClassFileVersionTest {
     }
 
     @Test
-    public void testAPreviewClassFileDefinesTheStructuresOfALaterRelease() throws Exception {
-        // decision D7 of the plan: Record was a preview feature of Java 14 and 15 before it was
-        // final in Java 16, sealed classes of Java 15 and 16 before Java 17
+    public void testAPreviewClassFileDefinesTheStructuresOfTheNextTwoReleases() throws Exception {
+        // decision D7 of the plan, as the corpus research of the real preview class files of the JDK 14, 15 and 16 compilers
+        // corrected it: Record is final in 60.0 and was preview in 58.65535 and 59.65535, PermittedSubclasses is final in
+        // 61.0 and was preview in 59.65535 and 60.65535 — a preview feature was seen up to two releases before it is final
         int record = 60;
-        Assert.assertTrue(defines(version(58, 65535), version(record, 0)), "Record in 58.65535");
-        Assert.assertTrue(defines(version(59, 65535), version(record, 0)), "Record in 59.65535");
+        Assert.assertTrue(defines(version(58, 65535), version(record, 0)), "Record in 58.65535: two releases early");
+        Assert.assertTrue(defines(version(59, 65535), version(record, 0)), "Record in 59.65535: the release before");
+        Assert.assertFalse(defines(version(57, 65535), version(record, 0)), "three releases early: records were not previewed in Java 13");
+        Assert.assertFalse(defines(version(56, 65535), version(record, 0)));
         Assert.assertFalse(defines(version(58, 0), version(record, 0)), "the final 58.0 does not define it");
+        Assert.assertFalse(defines(version(59, 0), version(record, 0)), "the final 59.0 does not define it");
         Assert.assertFalse(defines(version(58, 1), version(record, 0)), "only minor 65535 is a preview class file");
-        // the rule knows the tables of the specification, not which release previewed which
-        // feature: every structure of a later release is allowed in a preview class file,
-        // and a compiler of a release puts nothing else into one
-        Assert.assertTrue(defines(version(57, 65535), version(record, 0)), "a preview class file of Java 13");
         Assert.assertFalse(defines(version(55, 65535), version(record, 0)),
                 "below major 56 a minor of 65535 is no preview class file (section 4.1)");
         Assert.assertFalse(defines(version(45, 65535), version(record, 0)));
         int permittedSubclasses = 61;
         Assert.assertTrue(defines(version(59, 65535), version(permittedSubclasses, 0)),
-                "PermittedSubclasses in 59.65535");
+                "PermittedSubclasses in 59.65535: two releases early");
         Assert.assertTrue(defines(version(60, 65535), version(permittedSubclasses, 0)),
-                "PermittedSubclasses in 60.65535");
-        Assert.assertFalse(defines(version(58, 0), version(permittedSubclasses, 0)), "the final 58.0");
-        Assert.assertFalse(defines(version(60, 0), version(permittedSubclasses, 0)));
+                "PermittedSubclasses in 60.65535: the release before");
+        Assert.assertFalse(defines(version(58, 65535), version(permittedSubclasses, 0)),
+                "three releases early: sealed classes were not previewed in Java 14");
+        Assert.assertFalse(defines(version(60, 0), version(permittedSubclasses, 0)), "the final 60.0");
+        // the window is two releases: a preview class file defines its own release and the next two, nothing beyond
         Assert.assertTrue(defines(version(56, 65535), version(56, 0)), "a preview class file defines its own release");
         Assert.assertTrue(defines(version(56, 65535), version(56, 65535)));
+        Assert.assertTrue(defines(version(56, 65535), version(58, 0)), "the second release after it");
+        Assert.assertFalse(defines(version(56, 65535), version(59, 0)), "the third release after it");
     }
 
     /**

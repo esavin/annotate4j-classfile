@@ -125,26 +125,28 @@ public class PredefinedAttributeRuleTest {
     }
 
     @Test
-    public void testAPreviewClassFileDefinesTheAttributesOfALaterRelease() throws Exception {
-        // decision D7 of the plan: Record was preview in Java 14 and 15, sealed classes in Java 15 and 16. The rule knows the
-        // tables of the specification, not which release previewed which feature: every preview class file from 56.65535 on
-        // defines the attributes of a later release.
-        for (int[] version : new int[][]{{57, 65535}, {58, 65535}, {59, 65535}, {60, 0}, {60, 65535}, {61, 0}}) {
+    public void testAPreviewClassFileDefinesTheAttributesOfTheNextTwoReleases() throws Exception {
+        // decision D7 of the plan, as the corpus research corrected it: Record was preview in Java 14 and 15 before it is
+        // final in 60.0, sealed classes in Java 15 and 16 before 61.0 — the window of a preview class file (major M) is the
+        // structures of the releases up to M + 2, and a final format defines nothing beyond its own release
+        for (int[] version : new int[][]{{58, 65535}, {59, 65535}, {60, 0}, {60, 65535}, {61, 0}}) {
             Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(point, version[0], version[1])), List.of(),
                     "Record in " + version[0] + "." + version[1]);
         }
-        for (int[] version : new int[][]{{58, 0}, {58, 1}, {55, 65535}}) {
+        for (int[] version : new int[][]{{57, 65535}, {55, 65535}, {58, 0}, {58, 1}, {59, 0}}) {
             List<Violation> violations = violationsFor(ClassFileFixtures.withVersion(point, version[0], version[1]));
             Assert.assertEquals(names(violations), Set.of("Record"), "Record in " + version[0] + "." + version[1]);
+            Assert.assertEquals(violations.get(0).severity(), Violation.Severity.ERROR);
             Assert.assertEquals(violations.get(0).location(), "class / attribute «Record»", "the address of the attribute");
         }
-        for (int[] version : new int[][]{{58, 65535}, {59, 65535}, {60, 65535}, {61, 0}, {61, 65535}, {65, 65535}}) {
+        for (int[] version : new int[][]{{59, 65535}, {60, 65535}, {61, 0}, {61, 65535}, {65, 65535}}) {
             Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(shape, version[0], version[1])), List.of(),
                     "PermittedSubclasses in " + version[0] + "." + version[1]);
         }
-        for (int[] version : new int[][]{{60, 0}, {59, 0}, {55, 65535}}) {
-            Assert.assertEquals(names(violationsFor(ClassFileFixtures.withVersion(shape, version[0], version[1]))),
-                    Set.of("PermittedSubclasses"), "PermittedSubclasses in " + version[0] + "." + version[1]);
+        for (int[] version : new int[][]{{58, 65535}, {55, 65535}, {60, 0}, {59, 0}}) {
+            List<Violation> violations = violationsFor(ClassFileFixtures.withVersion(shape, version[0], version[1]));
+            Assert.assertEquals(names(violations), Set.of("PermittedSubclasses"), "PermittedSubclasses in " + version[0] + "." + version[1]);
+            Assert.assertEquals(violations.get(0).severity(), Violation.Severity.ERROR, "three releases early, or a final format");
         }
         Assert.assertTrue(ClassFileFixtures.load(point).getAttributeList().stream().anyMatch(a -> a instanceof RecordAttribute),
                 "the file has the Record attribute; the class files were read, not rebuilt");
