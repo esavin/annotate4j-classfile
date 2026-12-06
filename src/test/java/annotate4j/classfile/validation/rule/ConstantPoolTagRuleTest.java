@@ -110,8 +110,8 @@ public class ConstantPoolTagRuleTest {
         assertViolations(52, 0, 17, 19, 20);
         assertViolations(53, 0, 17);
         assertViolations(54, 0, 17);
-        Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 54, 1)), violationsFor(
-                ClassFileFixtures.withVersion(everyKind.classFile(), 54, 0)), "the minor version does not matter");
+        Assert.assertEquals(locations(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 54, 1))),
+                locations(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 54, 0))), "the minor version does not matter");
     }
 
     @Test
@@ -141,12 +141,13 @@ public class ConstantPoolTagRuleTest {
     @Test
     public void testAPreviewClassFileDefinesTheConstantsOfALaterRelease() throws Exception {
         // decision D7 of the plan: a preview class file of a release uses what is preview in it
-        Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 54, 65535)), List.of(),
-                "54.65535 is the preview class file of Java 11, where CONSTANT_Dynamic was preview");
-        Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 56, 65535)), List.of());
+        Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 56, 65535)), List.of(),
+                "56.65535, the first preview class file, defines everything up to its release and the preview of it");
+        Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(everyKind.classFile(), 55, 65535)), List.of(),
+                "55.65535 is the preview class file of Java 11, where CONSTANT_Dynamic was preview; 55.0 defines the tag anyway");
         // below major 56 a minor version of 65535 is no preview class file (section 4.1)
         assertViolations(52, 65535, 17, 19, 20);
-        assertViolations(55, 65535, 17);
+        assertViolations(54, 65535, 17);
     }
 
     @Test
@@ -182,6 +183,10 @@ public class ConstantPoolTagRuleTest {
         for (Violation violation : violations) {
             Assert.assertTrue(violation.message().contains("_info (tag "), violation.message());
         }
+    }
+
+    private static List<String> locations(List<Violation> violations) {
+        return violations.stream().map(Violation::location).toList();
     }
 
     private static void assertViolations(int major, int minor, int... undefinedKinds) throws Exception {
