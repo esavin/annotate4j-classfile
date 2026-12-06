@@ -1,0 +1,81 @@
+package annotate4j.classfile.validation;
+
+import annotate4j.classfile.structure.ClassFile;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * The class file validator of the project: a set of independent {@link ValidationRule}
+ * objects and one {@linkplain ClassFileWalker walk} of the loaded tree, which calls the
+ * hook of every rule for every item the rule is about. A rule is added by writing its
+ * class and giving it to a constructor — or to the list of the default constructor, which
+ * holds every rule of the library — without touching the walk or any other rule.
+ * <p>
+ * The validator holds no state: it can be shared and used from several threads. A
+ * malformed model never makes it throw. An item a rule can not resolve is skipped by the
+ * rule; a rule that fails is reported under {@link #INTERNAL_FAILURE_RULE_ID}, with the
+ * id of the rule and the address of the item in the message, and the walk goes on; if the
+ * walk itself fails, what it found stands and the failure is reported the same way at the
+ * address {@code "class"}.
+ *
+ * @author Eugene Savin
+ */
+public class RuleBasedClassFileValidator implements ClassFileValidator {
+
+    /**
+     * The rule id of the report that a rule could not check an item, or that the walk of
+     * the file failed: the file was not checked by that rule. It is an id of the validator,
+     * not of the specification — it points at a bug in a rule or at a model too malformed
+     * to be walked.
+     */
+    public static final String INTERNAL_FAILURE_RULE_ID = "V-INT";
+
+    private final List<ValidationRule> rules;
+
+    /**
+     * A validator with every rule of the library.
+     */
+    public RuleBasedClassFileValidator() {
+        this(List.of());
+    }
+
+    /**
+     * A validator with the given rules, in this order.
+     *
+     * @param rules the rules; none may be {@code null}
+     */
+    public RuleBasedClassFileValidator(ValidationRule... rules) {
+        this(List.of(rules));
+    }
+
+    /**
+     * A validator with the given rules, in the order of the list.
+     *
+     * @param rules the rules; none may be {@code null}
+     */
+    public RuleBasedClassFileValidator(List<ValidationRule> rules) {
+        this.rules = List.copyOf(rules);
+    }
+
+    @Override
+    public List<Violation> validate(ClassFile classFile) {
+        Objects.requireNonNull(classFile, "classFile");
+        ValidationContext context = new ValidationContext(classFile);
+        try {
+            new ClassFileWalker(context, rules).walk();
+        } catch (RuntimeException e) {
+            context.reportWalkFailure(e);
+        }
+        return context.violations();
+    }
+
+    /**
+     * The rules of this validator, in the order their hooks are called.
+     *
+     * @return an immutable list
+     */
+    public List<ValidationRule> rules() {
+        return rules;
+    }
+}
