@@ -62,7 +62,7 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
     private short nameIndex;
 
     @FieldOrder(index = 3)
-    private Short descriptorIndex;
+    private short descriptorIndex;
 
     @FieldOrder(index = 4)
     private short attributesCount;
@@ -110,11 +110,11 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
         this.attributesCount = attributesCount;
     }
 
-    public Short getDescriptorIndex() {
+    public short getDescriptorIndex() {
         return descriptorIndex;
     }
 
-    public void setDescriptorIndex(Short descriptorIndex) {
+    public void setDescriptorIndex(short descriptorIndex) {
         this.descriptorIndex = descriptorIndex;
     }
 

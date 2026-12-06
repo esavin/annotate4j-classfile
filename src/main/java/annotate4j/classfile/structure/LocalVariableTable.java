@@ -21,18 +21,18 @@ public class LocalVariableTable implements HasDescriptorIndex {
     private short nameIndex;
 
     @FieldOrder(index = 4)
-    private Short descriptorIndex;
+    private short descriptorIndex;
 
     @FieldOrder(index = 5)
     private short index;
 
     private List<ConstantPoolItem> constantPoolList;
 
-    public Short getDescriptorIndex() {
+    public short getDescriptorIndex() {
         return descriptorIndex;
     }
 
-    public void setDescriptorIndex(Short descriptorIndex) {
+    public void setDescriptorIndex(short descriptorIndex) {
         this.descriptorIndex = descriptorIndex;
     }
 

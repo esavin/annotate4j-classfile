@@ -51,16 +51,16 @@ public class Field implements HasDescriptorIndex, HasAttributeList {
     }
 
     @FieldOrder(index = 1)
-    private Short accessFlags;
+    private short accessFlags;
 
     @FieldOrder(index = 2)
-    private Short nameIndex;
+    private short nameIndex;
 
     @FieldOrder(index = 3)
-    private Short descriptorIndex;
+    private short descriptorIndex;
 
     @FieldOrder(index = 4)
-    private Short attributesCount;
+    private short attributesCount;
 
     @FieldOrder(index = 5)
     @ContainerSize(fieldName = "attributesCount")
@@ -69,11 +69,11 @@ public class Field implements HasDescriptorIndex, HasAttributeList {
 
     private List<ConstantPoolItem> constantPoolList;
 
-    public Short getAccessFlags() {
+    public short getAccessFlags() {
         return accessFlags;
     }
 
-    public void setAccessFlags(Short accessFlags) {
+    public void setAccessFlags(short accessFlags) {
         this.accessFlags = accessFlags;
     }
 
@@ -85,27 +85,27 @@ public class Field implements HasDescriptorIndex, HasAttributeList {
         this.attributeList = attributeList;
     }
 
-    public Short getAttributesCount() {
+    public short getAttributesCount() {
         return attributesCount;
     }
 
-    public void setAttributesCount(Short attributesCount) {
+    public void setAttributesCount(short attributesCount) {
         this.attributesCount = attributesCount;
     }
 
-    public Short getDescriptorIndex() {
+    public short getDescriptorIndex() {
         return descriptorIndex;
     }
 
-    public void setDescriptorIndex(Short descriptorIndex) {
+    public void setDescriptorIndex(short descriptorIndex) {
         this.descriptorIndex = descriptorIndex;
     }
 
-    public Short getNameIndex() {
+    public short getNameIndex() {
         return nameIndex;
     }
 
-    public void setNameIndex(Short nameIndex) {
+    public void setNameIndex(short nameIndex) {
         this.nameIndex = nameIndex;
     }
 

@@ -12,7 +12,7 @@ public class ClassAccessFlagWorker implements IdentityMapWorker<ClassFile> {
     @Override
     public IdentityHashMap<Object, String> doWork(ClassFile classFile) {
         IdentityHashMap<Object, String> m = new IdentityHashMap<Object, String>();
-        Short flag = classFile.getAccessFlag();
+        short flag = classFile.getAccessFlag();
         StringBuffer sb = new StringBuffer();
         boolean isInterface = false;
         if ((flag | 0x1) == flag) {
