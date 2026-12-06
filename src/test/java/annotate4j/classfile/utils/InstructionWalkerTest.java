@@ -328,24 +328,27 @@ public class InstructionWalkerTest {
     @Test
     public void testASwitchStartsItsOperandsAtAMultipleOfFourWhateverCameBefore() {
         for (int offset = 0; offset < 12; offset++) {
-            int[] expected = new int[offset + 2];
-            for (int i = 0; i <= offset; i++) {
-                expected[i] = i;
+            int operands = (offset + 4) & ~3;
+            byte[] table = concat(tableswitch(offset, -3, 2), RETURN);      // six jump offsets, then the return
+            byte[] lookup = concat(lookupswitch(offset, 3), RETURN);         // three match-offset pairs, then the return
+            Assert.assertEquals(table.length, operands + 12 + 6 * 4 + 1, "the tableswitch fixture at offset " + offset);
+            Assert.assertEquals(lookup.length, operands + 8 + 3 * 8 + 1, "the lookupswitch fixture at offset " + offset);
+            for (byte[] code : new byte[][]{table, lookup}) {
+                int[] expected = new int[offset + 2];
+                for (int i = 0; i <= offset; i++) {
+                    expected[i] = i;                                        // the nops, then the switch
+                }
+                expected[offset + 1] = code.length - 1;                     // then the return
+                InstructionWalker.Walk walk = InstructionWalker.walk(code);
+                Assert.assertTrue(walk.isDecodable(), walk.toString());
+                Assert.assertEquals(walk.getOffsets(), expected, "a switch whose opcode sits at offset " + offset);
             }
-            byte[] table = tableswitch(offset, -3, 2);              // six jump offsets
-            expected[offset + 1] = table.length - 1;                 // the return at the end
-            Assert.assertTrue(InstructionWalker.walk(table).isDecodable(), "tableswitch at offset " + offset);
-            Assert.assertEquals(InstructionWalker.walk(table).getOffsets(), expected, "tableswitch at offset " + offset);
-
-            byte[] lookup = lookupswitch(offset, 3);                 // three match-offset pairs
-            Assert.assertTrue(InstructionWalker.walk(lookup).isDecodable(), "lookupswitch at offset " + offset);
-            Assert.assertEquals(InstructionWalker.walk(lookup).getOffsets(), expected, "lookupswitch at offset " + offset);
         }
     }
 
     @Test
     public void testTheValueOfThePaddingBytesDoesNotMatter() {
-        byte[] code = tableswitch(2, 0, 0);
+        byte[] code = concat(tableswitch(2, 0, 0), RETURN);
         Assert.assertEquals(code[3], (byte) 0xFF, "the fixture pads with bytes that are not zero");
         Assert.assertEquals(InstructionWalker.walk(code).getOffsets(), new int[]{0, 1, 2, code.length - 1});
     }
@@ -443,20 +446,28 @@ public class InstructionWalkerTest {
 
     @Test
     public void testEveryCutInsideASwitchIsUndecodable() {
-        byte[] table = concat(tableswitch(3, 0, 2), RETURN);      // three nops, the switch, the return
-        byte[] lookup = concat(lookupswitch(3, 2), RETURN);
-        for (int cut = 4; cut < table.length - 1; cut++) {         // every cut inside the switch
-            InstructionWalker.Walk walk = InstructionWalker.walk(Arrays.copyOf(table, cut));
-            Assert.assertFalse(walk.isDecodable(), "tableswitch, the array cut to " + cut + " bytes");
-            Assert.assertEquals(walk.getProblemOffset(), 3, "tableswitch, the array cut to " + cut + " bytes");
-            Assert.assertEquals(walk.getOffsets(), new int[]{0, 1, 2}, "the three nops before the switch are found");
+        assertEveryCutInsideTheSwitchIsUndecodable("tableswitch", tableswitch(3, 0, 2));    // three nops, then the switch
+        assertEveryCutInsideTheSwitchIsUndecodable("lookupswitch", lookupswitch(3, 2));
+    }
+
+    /**
+     * The array is the instruction followed by a {@code return}. Every prefix that keeps at least
+     * one byte of the switch, but not all of them, stops the walk at the opcode of the switch.
+     */
+    private static void assertEveryCutInsideTheSwitchIsUndecodable(String mnemonic, byte[] instruction) {
+        byte[] whole = concat(instruction, RETURN);
+        int switchOffset = 3;
+        int switchEnd = whole.length - 1;
+        Assert.assertTrue(InstructionWalker.walk(whole).isDecodable(), mnemonic + ": the whole array");
+        for (int cut = switchOffset + 1; cut < switchEnd; cut++) {
+            InstructionWalker.Walk walk = InstructionWalker.walk(Arrays.copyOf(whole, cut));
+            Assert.assertFalse(walk.isDecodable(), mnemonic + ", the array cut to " + cut + " bytes");
+            Assert.assertEquals(walk.getProblemOffset(), switchOffset, mnemonic + ", the array cut to " + cut + " bytes");
+            Assert.assertEquals(walk.getOffsets(), new int[]{0, 1, 2}, mnemonic + ", the three nops before the switch are found");
         }
-        for (int cut = 4; cut < lookup.length - 1; cut++) {
-            InstructionWalker.Walk walk = InstructionWalker.walk(Arrays.copyOf(lookup, cut));
-            Assert.assertFalse(walk.isDecodable(), "lookupswitch, the array cut to " + cut + " bytes");
-            Assert.assertEquals(walk.getProblemOffset(), 3, "lookupswitch, the array cut to " + cut + " bytes");
-            Assert.assertEquals(walk.getCount(), 3, "lookupswitch, the array cut to " + cut + " bytes");
-        }
+        // right after the switch the walk is fine again, with or without the return
+        Assert.assertEquals(InstructionWalker.walk(Arrays.copyOf(whole, switchEnd)).getCount(), 4, mnemonic);
+        Assert.assertEquals(InstructionWalker.walk(whole).getCount(), 5, mnemonic);
     }
 
     @Test
@@ -465,11 +476,15 @@ public class InstructionWalkerTest {
         InstructionWalker.Walk walk = InstructionWalker.walk(tableswitch(0, 1, 0));
         Assert.assertFalse(walk.isDecodable(), walk.toString());
         Assert.assertEquals(walk.getProblemOffset(), 0);
-        // the extreme case must not wrap around into a small table
-        walk = InstructionWalker.walk(tableswitch(0, Integer.MIN_VALUE, Integer.MAX_VALUE));
+        Assert.assertEquals(walk.getCount(), 0);
+        // a table of 2^32 entries does not fit in any code[]: the count must not wrap around into a small one
+        byte[] hugeTable = tableswitch(0, 0, -1);                // no jump offsets: the 16 bytes opcode, padding, default, low, high
+        putInt(hugeTable, 8, Integer.MIN_VALUE);
+        putInt(hugeTable, 12, Integer.MAX_VALUE);
+        walk = InstructionWalker.walk(hugeTable);
         Assert.assertFalse(walk.isDecodable(), walk.toString());
         Assert.assertEquals(walk.getCount(), 0);
-        // ... while a table of 2^32 entries is impossible anyway, a single entry at the bottom of the int range is fine
+        // a single entry at either end of the int range is a plain one-entry table
         Assert.assertTrue(InstructionWalker.walk(tableswitch(0, Integer.MIN_VALUE, Integer.MIN_VALUE)).isDecodable());
         Assert.assertTrue(InstructionWalker.walk(tableswitch(0, Integer.MAX_VALUE, Integer.MAX_VALUE)).isDecodable());
 
@@ -477,8 +492,11 @@ public class InstructionWalkerTest {
         walk = InstructionWalker.walk(lookupswitch(0, -1));
         Assert.assertFalse(walk.isDecodable(), walk.toString());
         Assert.assertEquals(walk.getProblemOffset(), 0);
-        Assert.assertFalse(InstructionWalker.walk(lookupswitch(0, Integer.MAX_VALUE)).isDecodable(),
-                "8 bytes per pair times 2^31 pairs do not fit in any code[]");
+        Assert.assertEquals(walk.getCount(), 0);
+        byte[] hugeLookup = lookupswitch(0, 0);                  // the 12 bytes opcode, padding, default, npairs
+        putInt(hugeLookup, 8, Integer.MAX_VALUE);
+        Assert.assertFalse(InstructionWalker.walk(hugeLookup).isDecodable(),
+                "8 bytes per pair times 2^31 - 1 pairs do not fit in any code[]");
         Assert.assertTrue(InstructionWalker.walk(lookupswitch(0, 0)).isDecodable(), "npairs = 0 is allowed");
     }
 
@@ -488,15 +506,19 @@ public class InstructionWalkerTest {
         InstructionWalker.Walk walk = InstructionWalker.walk(code);
         Assert.assertTrue(walk.isDecodable());
         Assert.assertEquals(walk.getCount(), 65535);
-        Assert.assertEquals(walk.getOffsets()[65534], 65534);
         Assert.assertEquals(walk.getOffsets().length, 65535);
+        Assert.assertEquals(walk.getOffsets()[65534], 65534);
     }
 
-    /** A tableswitch whose opcode sits at {@code opcodeOffset}: {@code nop} bytes before it, padding of {@code 0xFF}, then the operands and a {@code return}. */
+    /**
+     * A tableswitch whose opcode sits at {@code opcodeOffset}: {@code nop} bytes before it, padding
+     * of {@code 0xFF}, then default, low, high and one jump offset per value from low to high
+     * (none when low is above high).
+     */
     private static byte[] tableswitch(int opcodeOffset, int low, int high) {
         int operands = (opcodeOffset + 4) & ~3;                   // after 0–3 padding bytes, at a multiple of 4
-        int entries = high - low + 1;
-        byte[] code = new byte[operands + 12 + 4 * entries + 1];
+        int entries = Math.max(high - low + 1, 0);
+        byte[] code = new byte[operands + 12 + 4 * entries];
         Arrays.fill(code, 0, opcodeOffset, NOP);
         code[opcodeOffset] = TABLESWITCH;
         Arrays.fill(code, opcodeOffset + 1, operands, (byte) 0xFF);
@@ -506,14 +528,16 @@ public class InstructionWalkerTest {
         for (int i = 0; i < entries; i++) {
             putInt(code, operands + 12 + 4 * i, 0);
         }
-        code[code.length - 1] = RETURN;
         return code;
     }
 
-    /** A lookupswitch whose opcode sits at {@code opcodeOffset}: {@code nop} bytes before it, padding of {@code 0xFF}, then the operands and a {@code return}. */
+    /**
+     * A lookupswitch whose opcode sits at {@code opcodeOffset}: {@code nop} bytes before it, padding
+     * of {@code 0xFF}, then default, npairs and {@code npairs} match-offset pairs (none when npairs is negative).
+     */
     private static byte[] lookupswitch(int opcodeOffset, int npairs) {
         int operands = (opcodeOffset + 4) & ~3;
-        byte[] code = new byte[operands + 8 + 8 * npairs + 1];
+        byte[] code = new byte[operands + 8 + 8 * Math.max(npairs, 0)];
         Arrays.fill(code, 0, opcodeOffset, NOP);
         code[opcodeOffset] = LOOKUPSWITCH;
         Arrays.fill(code, opcodeOffset + 1, operands, (byte) 0xFF);
@@ -522,7 +546,6 @@ public class InstructionWalkerTest {
         for (int i = 0; i < npairs; i++) {
             putInt(code, operands + 8 + 8 * i, i);                // match
         }
-        code[code.length - 1] = RETURN;
         return code;
     }
 
