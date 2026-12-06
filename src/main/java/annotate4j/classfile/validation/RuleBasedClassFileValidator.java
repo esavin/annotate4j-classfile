@@ -14,7 +14,7 @@ import java.util.Objects;
 
 /**
  * The class file validator of the project: a set of independent {@link ValidationRule}
- * objects and one {@linkplain ClassFileWalker walk} of the loaded tree, which calls the
+ * objects and one walk of the loaded tree ({@code ClassFileWalker}), which calls the
  * hook of every rule for every item the rule is about. A rule is added by writing its
  * class and giving it to a constructor — or to the list of the default constructor, which
  * holds every rule of the library — without touching the walk or any other rule.
@@ -86,7 +86,7 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
         } catch (RuntimeException e) {
             context.reportWalkFailure(e);
         }
-        return context.violations();
+        return List.copyOf(context.violations());
     }
 
     /**
