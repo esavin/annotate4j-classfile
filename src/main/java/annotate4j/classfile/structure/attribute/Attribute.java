@@ -2,6 +2,7 @@ package annotate4j.classfile.structure.attribute;
 
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
+import annotate4j.classfile.utils.ModifiedUtf8;
 import annotate4j.core.HasInheritor;
 import annotate4j.core.bin.annotation.FieldOrder;
 import annotate4j.core.exceptions.InheritorNotFoundException;
@@ -107,7 +108,8 @@ public class Attribute implements HasInheritor<Attribute> {
     @Override
     public Class<? extends Attribute> getInheritor() throws InheritorNotFoundException {
 
-        ConstantPoolItem cp = constantPoolList.get(attributeNameIndex - 1);
+        // attribute_name_index is a u2 kept in a short: its unsigned value addresses the pool
+        ConstantPoolItem cp = constantPoolList.get((attributeNameIndex & 0xFFFF) - 1);
         if (!(cp instanceof Utf8Info)) {
             throw new InheritorNotFoundException("Provided incorrect index in constantPool: " + attributeNameIndex + " class: " + cp.getClass().getName() +
                     ", the class should be instance of Utf8Info\n" +
@@ -115,7 +117,7 @@ public class Attribute implements HasInheritor<Attribute> {
         }
         Utf8Info info = (Utf8Info) cp;
         byte[] b = info.getBytes();
-        String s = new String(b);
+        String s = ModifiedUtf8.decode(b);
         Class<? extends Attribute> c = m.get(s);
         if (c == null) {
             return UnknownAttribute.class;
