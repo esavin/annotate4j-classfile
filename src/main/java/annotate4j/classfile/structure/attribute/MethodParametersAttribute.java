@@ -7,18 +7,22 @@ import java.util.List;
 
 public class MethodParametersAttribute extends Attribute {
 
+    /**
+     * {@code parameters_count}, a {@code u1}: a method descriptor is limited to 255
+     * parameters (the JVM specification, section 4.7.24).
+     */
     @FieldOrder(index = 3)
-    private short parametersCount;
+    private byte parametersCount;
 
     @FieldOrder(index = 4)
     @ContainerSize(fieldName = "parametersCount")
     private List<Parameter> parameters;
 
-    public short getParametersCount() {
+    public byte getParametersCount() {
         return parametersCount;
     }
 
-    public void setParametersCount(short parametersCount) {
+    public void setParametersCount(byte parametersCount) {
         this.parametersCount = parametersCount;
     }
 
