@@ -251,13 +251,15 @@ public final class ClassFileFixtures {
 
     /**
      * A class file under construction, for structures no compiler writes into a plain
-     * class: the constant pool entry by entry and the attributes of the class by name and
-     * body. The class is {@code sample.Sample}, public and super, without interfaces,
-     * fields and methods.
+     * class: the constant pool entry by entry, fields and methods with their attributes,
+     * and the attributes of the class by name and body. The class is
+     * {@code sample.Sample}, public and super, without interfaces.
      */
     public static final class ClassFileBuilder {
 
         private final List<byte[]> entries = new ArrayList<byte[]>();
+        private final List<Member> fields = new ArrayList<Member>();
+        private final List<Member> methods = new ArrayList<Member>();
         private final List<byte[]> attributes = new ArrayList<byte[]>();
         private final int thisClass;
         private final int superClass;
@@ -404,6 +406,34 @@ public final class ClassFileFixtures {
         }
 
         /**
+         * A field of the class.
+         *
+         * @param accessFlags the {@code access_flags} of the field
+         * @param name        the name of the field, added to the constant pool
+         * @param descriptor  the descriptor of the field, added to the constant pool
+         * @return the field, to give it attributes
+         */
+        public Member field(int accessFlags, String name, String descriptor) {
+            Member member = new Member(accessFlags, name, descriptor);
+            fields.add(member);
+            return member;
+        }
+
+        /**
+         * A method of the class.
+         *
+         * @param accessFlags the {@code access_flags} of the method
+         * @param name        the name of the method, added to the constant pool
+         * @param descriptor  the descriptor of the method, added to the constant pool
+         * @return the method, to give it attributes
+         */
+        public Member method(int accessFlags, String name, String descriptor) {
+            Member member = new Member(accessFlags, name, descriptor);
+            methods.add(member);
+            return member;
+        }
+
+        /**
          * An attribute of the class: its name is added to the constant pool.
          *
          * @param name the attribute name
@@ -443,13 +473,85 @@ public final class ClassFileFixtures {
             data.writeShort(thisClass);
             data.writeShort(superClass);
             data.writeShort(0);                     // interfaces_count
-            data.writeShort(0);                     // fields_count
-            data.writeShort(0);                     // methods_count
+            data.writeShort(fields.size());         // fields_count
+            for (Member field : fields) {
+                field.write(data);
+            }
+            data.writeShort(methods.size());        // methods_count
+            for (Member method : methods) {
+                method.write(data);
+            }
             data.writeShort(attributes.size());     // attributes_count
             for (byte[] attribute : attributes) {
                 data.write(attribute);
             }
             return out.toByteArray();
+        }
+
+        /**
+         * A field or a method of the class under construction: its attributes are added
+         * by name and body, and the member is written between the counters of the file.
+         */
+        public final class Member {
+
+            private final int memberAccessFlags;
+            private final int memberNameIndex;
+            private final int memberDescriptorIndex;
+            private final List<byte[]> memberAttributes = new ArrayList<byte[]>();
+
+            private Member(int accessFlags, String name, String descriptor) {
+                this.memberAccessFlags = accessFlags;
+                this.memberNameIndex = utf8(name);
+                this.memberDescriptorIndex = utf8(descriptor);
+            }
+
+            /**
+             * An attribute of the member: its name is added to the constant pool.
+             *
+             * @param name the attribute name
+             * @param info the body of the attribute
+             * @return this member
+             */
+            public Member attribute(String name, byte[] info) {
+                int nameIndex = utf8(name);
+                byte[] header = bytes(data -> {
+                    data.writeShort(nameIndex);
+                    data.writeInt(info.length);
+                });
+                byte[] attribute = Arrays.copyOf(header, header.length + info.length);
+                System.arraycopy(info, 0, attribute, header.length, info.length);
+                memberAttributes.add(attribute);
+                return this;
+            }
+
+            /**
+             * A {@code Code} attribute with the given {@code code[]} array, an empty
+             * exception table and no attributes of its own; {@code max_stack} and
+             * {@code max_locals} are 8.
+             *
+             * @param code the {@code code[]} array, instruction by instruction
+             * @return this member
+             */
+            public Member code(byte[] code) {
+                return attribute("Code", bytes(data -> {
+                    data.writeShort(8);             // max_stack
+                    data.writeShort(8);             // max_locals
+                    data.writeInt(code.length);
+                    data.write(code);
+                    data.writeShort(0);             // exception_table_length
+                    data.writeShort(0);             // attributes_count
+                }));
+            }
+
+            private void write(DataOutputStream data) throws IOException {
+                data.writeShort(memberAccessFlags);
+                data.writeShort(memberNameIndex);
+                data.writeShort(memberDescriptorIndex);
+                data.writeShort(memberAttributes.size());
+                for (byte[] attribute : memberAttributes) {
+                    data.write(attribute);
+                }
+            }
         }
 
         private interface Writer {
