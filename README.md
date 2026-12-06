@@ -156,7 +156,11 @@ API:
   1.5): a `byte`/`short` `@ContainerSize`/`@SkipBytes` counter is read as the unsigned
   u1/u2 of its declared width. Two behaviour changes of core: a `short` counter of 32768
   and above loads (it failed with "Negative container size" before), and a `short`
-  counter of −255…−1 is now 65281…65535, not 1…255.
+  counter of −255…−1 is now 65281…65535, not 1…255. The core branch also logs the
+  "no suitable setter" injection WARNING once per field and target class of a load
+  instead of once per injected instance (plan task 5.2) — a class file load used to
+  produce thousands of identical WARNING lines for the objects that legitimately have
+  no `setConstantPoolList`.
 
 ## Building
 
