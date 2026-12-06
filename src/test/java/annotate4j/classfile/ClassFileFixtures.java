@@ -305,11 +305,12 @@ public final class ClassFileFixtures {
          * entry; it occupies two positions of the pool.
          */
         public int wideConstant(int tag, long value) {
-            wideConstants++;
-            return entry(bytes(data -> {
+            int index = entry(bytes(data -> {
                 data.writeByte(tag);
                 data.writeLong(value);
             }));
+            wideConstants++;
+            return index;
         }
 
         /** A {@code CONSTANT_Class_info} entry for the class the name index spells. */
