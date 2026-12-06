@@ -43,7 +43,10 @@ import java.util.List;
  * instructions of the JDK image (plan task 2.5, section 3.4 of the plan). Against a synthetic
  * pool of {@value #POOL_SIZE} entries this test calls {@code toString()} of every instruction
  * class that has a pool operand, with operands at 128 and 32768 and above, and checks that
- * the text resolves the entry the unsigned index names.
+ * the text names the entry of the unsigned index: the entry it resolves, or — for the
+ * instructions that print the operand itself ({@code ldc_w}, {@code putstatic},
+ * {@code anewarray}, {@code checkcast}, {@code multianewarray}) — the unsigned value, not
+ * the negative number the signed {@code short} shows (plan task 5.2, a leftover of stage 2).
  *
  * @author Eugene Savin
  */
@@ -102,7 +105,7 @@ public class UnsignedPoolIndexTest {
         LdcWOperation ldcW = new LdcWOperation();
         ldcW.setConstantPoolList(pool);
         ldcW.setIndex((short) HIGH_METHOD_REF);
-        expect(failures, "ldc_w #" + HIGH_METHOD_REF, ldcW);
+        expect(failures, "ldc_w #" + HIGH_METHOD_REF, ldcW, String.valueOf(HIGH_METHOD_REF));
 
         Ldc2WOperation ldc2W = new Ldc2WOperation();
         ldc2W.setConstantPoolList(pool);
@@ -117,7 +120,7 @@ public class UnsignedPoolIndexTest {
         PutstaticOperation putstatic = new PutstaticOperation();
         putstatic.setConstantPoolList(pool);
         putstatic.setIndex((short) LAST_FIELD_REF);
-        expect(failures, "putstatic #" + LAST_FIELD_REF, putstatic);
+        expect(failures, "putstatic #" + LAST_FIELD_REF, putstatic, String.valueOf(LAST_FIELD_REF));
 
         PutfieldOperation putfield = new PutfieldOperation();
         putfield.setConstantPoolList(pool);
@@ -157,12 +160,12 @@ public class UnsignedPoolIndexTest {
         AnewarrayOperation anewarray = new AnewarrayOperation();
         anewarray.setConstantPoolList(pool);
         anewarray.setIndex((short) HIGH_CLASS);
-        expect(failures, "anewarray #" + HIGH_CLASS, anewarray);
+        expect(failures, "anewarray #" + HIGH_CLASS, anewarray, String.valueOf(HIGH_CLASS));
 
         CheckcastOperation checkcast = new CheckcastOperation();
         checkcast.setConstantPoolList(pool);
         checkcast.setIndex((short) HIGH_CLASS);
-        expect(failures, "checkcast #" + HIGH_CLASS, checkcast);
+        expect(failures, "checkcast #" + HIGH_CLASS, checkcast, String.valueOf(HIGH_CLASS));
 
         InstanceofOperation instanceofOperation = new InstanceofOperation();
         instanceofOperation.setConstantPoolList(pool);
@@ -172,7 +175,7 @@ public class UnsignedPoolIndexTest {
         MultianewarrayOperation multianewarray = new MultianewarrayOperation();
         multianewarray.setConstantPoolList(pool);
         multianewarray.setIndex((short) HIGH_CLASS);
-        expect(failures, "multianewarray #" + HIGH_CLASS, multianewarray);
+        expect(failures, "multianewarray #" + HIGH_CLASS, multianewarray, String.valueOf(HIGH_CLASS));
 
         Assert.assertTrue(failures.isEmpty(), failures.size() + " instruction representations failed:\n"
                 + String.join("\n", failures));

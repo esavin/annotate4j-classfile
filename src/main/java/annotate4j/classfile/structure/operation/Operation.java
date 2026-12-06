@@ -219,7 +219,7 @@ public class Operation implements HasInheritor<Operation> {
         m.put((byte) 196, WideOperation.class);
         m.put((byte) 197, MultianewarrayOperation.class);
         m.put((byte) 198, IfnullOperation.class);
-        m.put((byte) 199, IfnonullOperation.class);
+        m.put((byte) 199, IfnonnullOperation.class);
         m.put((byte) 200, GotoWOperation.class);
         m.put((byte) 201, JsrWOperation.class);
         m.put((byte) 202, BreakpointOperation.class);

@@ -46,7 +46,7 @@ public class ModuleConstantRuleTest {
     public void compileTheModule() throws Exception {
         Path classes = ClassFileFixtures.compileDirectory(MODULE);
         moduleInfo = Files.readAllBytes(classes.resolve("module-info.class"));
-        Assert.assertEquals(ClassFileFixtures.load(moduleInfo).getAccessFlag().intValue() & 0xFFFF, ACC_MODULE, "a module declaration carries ACC_MODULE and nothing else");
+        Assert.assertEquals(ClassFileFixtures.load(moduleInfo).getAccessFlag() & 0xFFFF, ACC_MODULE, "a module declaration carries ACC_MODULE and nothing else");
     }
 
     @Test
@@ -67,7 +67,7 @@ public class ModuleConstantRuleTest {
         int offset = ClassFileFixtures.afterConstantPool(moduleInfo);
         Assert.assertEquals(ClassFileFixtures.u2(moduleInfo, offset), ACC_MODULE, "access_flags follows the constant pool");
         byte[] notAModule = ClassFileFixtures.withU2(moduleInfo, offset, 0);
-        Assert.assertEquals(ClassFileFixtures.load(notAModule).getAccessFlag().intValue(), 0);
+        Assert.assertEquals(ClassFileFixtures.load(notAModule).getAccessFlag() & 0xFFFF, 0);
 
         ClassFile classFile = ClassFileFixtures.load(notAModule);
         List<Integer> expected = new ArrayList<Integer>(indexes(classFile, ModuleInfo.class));

@@ -32,13 +32,13 @@ public class ClassFile implements HasAttributeList {
     private List<ConstantPoolItem> constantPoolList = new ArrayList<>();
 
     @FieldOrder(index = 6)
-    private Short accessFlag;
+    private short accessFlag;
 
     @FieldOrder(index = 7)
-    private Short thisClassIndex;
+    private short thisClassIndex;
 
     @FieldOrder(index = 8)
-    private Short superClassIndex;
+    private short superClassIndex;
 
     @FieldOrder(index = 9)
     private short interfacesCount;
@@ -61,7 +61,6 @@ public class ClassFile implements HasAttributeList {
     @FieldOrder(index = 14)
     @ContainerSize(fieldName = "methodsCount")
     @Inject(fieldName = "constantPoolList")
-    @Inject(fieldName = "thisClassIndex")
     private List<Method> methodList;
 
     @FieldOrder(index = 15)
@@ -112,27 +111,27 @@ public class ClassFile implements HasAttributeList {
         this.constantPoolList = constantPoolList;
     }
 
-    public Short getAccessFlag() {
+    public short getAccessFlag() {
         return accessFlag;
     }
 
-    public void setAccessFlag(Short accessFlag) {
+    public void setAccessFlag(short accessFlag) {
         this.accessFlag = accessFlag;
     }
 
-    public Short getThisClassIndex() {
+    public short getThisClassIndex() {
         return thisClassIndex;
     }
 
-    public void setThisClassIndex(Short thisClassIndex) {
+    public void setThisClassIndex(short thisClassIndex) {
         this.thisClassIndex = thisClassIndex;
     }
 
-    public Short getSuperClassIndex() {
+    public short getSuperClassIndex() {
         return superClassIndex;
     }
 
-    public void setSuperClassIndex(Short superClassIndex) {
+    public void setSuperClassIndex(short superClassIndex) {
         this.superClassIndex = superClassIndex;
     }
 
@@ -182,6 +181,20 @@ public class ClassFile implements HasAttributeList {
 
     public void setMethodList(List<Method> methodList) {
         this.methodList = methodList;
+        // The loader calls this setter after the whole list is read, and this_class (field
+        // order 7) is read before methods (field order 14), so the index is known here.
+        // Setting it on the methods directly replaces @Inject(fieldName = "thisClassIndex")
+        // on the list, which made core log one WARNING per nested instance without a
+        // matching setter — thousands of lines per loaded class file (plan task 5.2).
+        for (Method method : methodList) {
+            if (method != null) {
+                method.setThisClassIndex(thisClassIndex);
+                // the version of the file: the printing of the method flags is
+                // version-aware (0x0800 is strictfp only in the major versions 46
+                // through 60, the JVM specification, section 4.6)
+                method.setMajorVersion(majorVersion);
+            }
+        }
     }
 
     public short getAttributesCount() {

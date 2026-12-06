@@ -102,4 +102,56 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!--
+            The differential test of plan task 5.4 (optional): every corpus file is read
+            by the model and by the java.lang.classfile API of the JDK (final since
+            JDK 24), and the constant pool, the attribute names, the code lengths and
+            the instruction boundaries are compared. Off by default, so the normal build
+            stays on release 21; the test lives in src/test/java-jdk24 and the profile
+            compiles the tests with release 24, so run it on a JDK 24 or newer:
+                mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
+            Afterwards run the next normal build with "clean", so that the test class
+            compiled with release 24 does not linger in target/test-classes.
+        -->
+        <profile>
+            <id>jdk24-differential</id>
+            <activation>
+                <property>
+                    <name>jdk24-differential</name>
+                </property>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <execution>
+                                <id>jdk24-test-source</id>
+                                <phase>generate-test-sources</phase>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/test/java-jdk24</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <configuration>
+                            <testRelease>24</testRelease>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
 </project>

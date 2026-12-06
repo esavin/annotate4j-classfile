@@ -334,7 +334,7 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "methodName", task), "task", "the name as it is in the file, not the derived one");
         Assert.assertEquals(call(context, "methodDescriptor", task), "()Ljava/lang/Runnable;");
         Assert.assertEquals(call(context, "methodFlags", task), 0x0001, "public");
-        Assert.assertEquals(call(context, "classFlags"), loaded.getAccessFlag().intValue() & 0xFFFF);
+        Assert.assertEquals(call(context, "classFlags"), loaded.getAccessFlag() & 0xFFFF);
         Assert.assertEquals(call(context, "attributeName", types(Attribute.class), attributeNamed(loaded, "SourceFile")), "SourceFile");
 
         // a hand-built model: a name that leads nowhere is null, absent flags are 0
@@ -397,7 +397,6 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "methodLocation", 1, named), "method #1 «WalkSample»", "a name without a descriptor");
         Field generic = new Field();
         generic.setNameIndex(limit.getNameIndex());
-        generic.setDescriptorIndex(null);
         Assert.assertEquals(call(context, "fieldLocation", 1, generic), "field #1 «LIMIT»");
     }
 
@@ -452,7 +451,6 @@ public class ValidationFrameworkTest {
         recording = new Recording(null);
         validator = newValidator(recording.proxy());
         ClassFile broken = new ClassFile();
-        broken.setAccessFlag(null);
         ClassInfo nameless = new ClassInfo();
         nameless.setNameIndex((short) 99);
         List<ConstantPoolItem> pool = new ArrayList<ConstantPoolItem>(Arrays.asList(null, utf8("value"), null, nameless,
@@ -461,7 +459,6 @@ public class ValidationFrameworkTest {
         broken.setConstantPoolList(pool);
 
         Field noName = new Field();
-        noName.setNameIndex(null);
         Field badName = new Field();
         badName.setNameIndex((short) 40000);
         CodeAttribute code = new CodeAttribute();
@@ -475,7 +472,6 @@ public class ValidationFrameworkTest {
 
         Method method = new Method();
         method.setNameIndex((short) -1);
-        method.setDescriptorIndex(null);
         method.setAttributeList(null);
         broken.setMethodList(Arrays.asList(method, null));
 

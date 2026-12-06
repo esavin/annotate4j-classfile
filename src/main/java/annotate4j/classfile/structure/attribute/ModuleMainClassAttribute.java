@@ -7,13 +7,13 @@ import annotate4j.core.bin.annotation.FieldOrder;
 public class ModuleMainClassAttribute extends Attribute {
 
     @FieldOrder(index = 3)
-    private short mainClasIndex;
+    private short mainClassIndex;
 
-    public short getMainClasIndex() {
-        return mainClasIndex;
+    public short getMainClassIndex() {
+        return mainClassIndex;
     }
 
-    public void setMainClasIndex(short mainClasIndex) {
-        this.mainClasIndex = mainClasIndex;
+    public void setMainClassIndex(short mainClassIndex) {
+        this.mainClassIndex = mainClassIndex;
     }
 }

@@ -12,13 +12,13 @@ public class NameAndTypeInfo extends ConstantPoolItem implements HasDescriptorIn
     private short nameIndex;
 
     @FieldOrder(index = 3)
-    private Short descriptorIndex;
+    private short descriptorIndex;
 
-    public Short getDescriptorIndex() {
+    public short getDescriptorIndex() {
         return descriptorIndex;
     }
 
-    public void setDescriptorIndex(Short descriptorIndex) {
+    public void setDescriptorIndex(short descriptorIndex) {
         this.descriptorIndex = descriptorIndex;
     }
 

@@ -310,20 +310,20 @@ public final class ValidationContext {
      * The {@code access_flags} of the class file as an unsigned value: the
      * {@code ACC_MODULE} flag, for example, is {@code 0x8000}.
      *
-     * @return the flags, 0 when the model has none
+     * @return the flags as an unsigned value; a model that was never read has 0
      */
     public int classFlags() {
-        return classFile.getAccessFlag() == null ? 0 : classFile.getAccessFlag() & 0xFFFF;
+        return classFile.getAccessFlag() & 0xFFFF;
     }
 
     /**
      * The {@code access_flags} of a field as an unsigned value.
      *
      * @param field the field, may be {@code null}
-     * @return the flags, 0 when there is no field or no flags
+     * @return the flags, 0 when there is no field
      */
     public int fieldFlags(Field field) {
-        return field == null || field.getAccessFlags() == null ? 0 : field.getAccessFlags() & 0xFFFF;
+        return field == null ? 0 : field.getAccessFlags() & 0xFFFF;
     }
 
     /**

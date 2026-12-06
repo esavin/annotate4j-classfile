@@ -5,5 +5,5 @@ package annotate4j.classfile.structure;
  */
 public interface HasDescriptorIndex {
 
-    public Short getDescriptorIndex();
+    public short getDescriptorIndex();
 }
