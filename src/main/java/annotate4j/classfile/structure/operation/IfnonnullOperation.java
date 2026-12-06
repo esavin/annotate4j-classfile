@@ -6,7 +6,7 @@ import annotate4j.core.bin.annotation.FieldOrder;
  * @author Eugene Savin
  * @version Aug 26, 2010
  */
-public class IfnonullOperation extends Operation {
+public class IfnonnullOperation extends Operation {
 
     @FieldOrder(index = 2)
     private short index;

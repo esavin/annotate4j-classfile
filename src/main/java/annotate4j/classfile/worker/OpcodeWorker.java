@@ -16,11 +16,15 @@ import annotate4j.core.worker.IdentityMapWorker;
 
 import java.io.ByteArrayInputStream;
 import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author Eugene Savin
  */
 public class OpcodeWorker implements IdentityMapWorker<ClassFile> {
+
+    private final static Logger log = Logger.getLogger(OpcodeWorker.class.getName());
 
     @Override
     public IdentityHashMap<Object, String> doWork(ClassFile classFile) {
@@ -59,7 +63,8 @@ public class OpcodeWorker implements IdentityMapWorker<ClassFile> {
                             operations.add(op);
                         }
                     } catch (FieldReadException fre) {
-                        fre.printStackTrace();
+                        log.log(Level.FINE, "The code of the method could not be decoded into operations: "
+                                + fre.getMessage());
                     }
                     for (Operation o : operations) {
                         String prefix =  "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;";
