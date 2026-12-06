@@ -100,12 +100,14 @@ public class InterfaceMethodFlagsRuleTest {
 
     @Test
     public void testTheFlagsAnInterfaceMethodMustNotHave() throws Exception {
-        // ACC_PROTECTED, ACC_FINAL, ACC_SYNCHRONIZED and ACC_NATIVE are forbidden in every version
+        // ACC_PROTECTED, ACC_FINAL, ACC_SYNCHRONIZED and ACC_NATIVE are forbidden in every version; the rest of the
+        // flags is what the version demands, so that only the forbidden flag is reported
         for (int major : new int[]{50, 51, 52, 69}) {
-            assertOne(violationsFor(iface(ACC_PUBLIC | ACC_ABSTRACT | ACC_PROTECTED, major, 0)), "ACC_PROTECTED");
-            assertOne(violationsFor(iface(ACC_PUBLIC | ACC_PRIVATE | ACC_FINAL, major, 0)), "ACC_FINAL");
-            assertOne(violationsFor(iface(ACC_PUBLIC | ACC_ABSTRACT | ACC_SYNCHRONIZED, major, 0)), "ACC_SYNCHRONIZED");
-            assertOne(violationsFor(iface(ACC_PUBLIC | ACC_ABSTRACT | ACC_NATIVE, major, 0)), "ACC_NATIVE");
+            int required = major < 52 ? ACC_PUBLIC | ACC_ABSTRACT : ACC_PUBLIC;
+            assertOne(violationsFor(iface(required | ACC_PROTECTED, major, 0)), "ACC_PROTECTED");
+            assertOne(violationsFor(iface(required | ACC_FINAL, major, 0)), "ACC_FINAL");
+            assertOne(violationsFor(iface(required | ACC_SYNCHRONIZED, major, 0)), "ACC_SYNCHRONIZED");
+            assertOne(violationsFor(iface(required | ACC_NATIVE, major, 0)), "ACC_NATIVE");
         }
     }
 

@@ -5,6 +5,7 @@ import annotate4j.classfile.validation.rule.AccStrictFlagRule;
 import annotate4j.classfile.validation.rule.ClassInitializerRule;
 import annotate4j.classfile.validation.rule.ConstantPoolTagRule;
 import annotate4j.classfile.validation.rule.InvokeDynamicRule;
+import annotate4j.classfile.validation.rule.InterfaceMethodFlagsRule;
 import annotate4j.classfile.validation.rule.JavaBaseRequiresRule;
 import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
 import annotate4j.classfile.validation.rule.MinorVersionRule;
@@ -60,6 +61,7 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new AccStrictFlagRule(),
                 new ClassInitializerRule(),
                 new InvokeDynamicRule(),
+                new InterfaceMethodFlagsRule(),
                 new JavaBaseRequiresRule(),
                 new ModuleConstantRule(),
                 new SubroutineInstructionRule());
