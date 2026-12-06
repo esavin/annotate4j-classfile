@@ -15,7 +15,7 @@ import java.util.Map;
  * 51.0, the tags 19 and 20 since 53.0, the tag 17 since 55.0, the rest since 45.3. The
  * version of a kind is the {@code @Since} of the class the tag is read into; the
  * comparison with the version of the file is {@link ClassFileVersion#defines}, which also
- * knows that a preview class file uses the constants of a later release.
+ * knows that a preview class file uses the constants of the next two releases.
  *
  * @author Eugene Savin
  */

@@ -24,6 +24,13 @@ public record ClassFileVersion(int major, int minor) implements Comparable<Class
     /** The {@code minor_version} of a preview class file (the JVM specification, section 4.1). */
     public static final int PREVIEW_MINOR = 65535;
 
+    /**
+     * How many releases before the one a feature is final in its structures appear in
+     * preview class files: two, as the preview class files of the JDK 14, 15 and 16
+     * compilers show (see {@link #defines}).
+     */
+    private static final int PREVIEW_WINDOW = 2;
+
     /** Java 1.4: the oldest version the model is built for. */
     public static final ClassFileVersion JAVA_1_4 = new ClassFileVersion(48, 0);
     public static final ClassFileVersion JAVA_5 = new ClassFileVersion(49, 0);
@@ -94,13 +101,18 @@ public record ClassFileVersion(int major, int minor) implements Comparable<Class
      * in {@code since}: the tables of the specification give, for every constant, attribute
      * and instruction, the version that first defined it, and in a class file of version
      * {@code v} each of them must have been defined in {@code v} or earlier (the JVM
-     * specification, sections 4.4, 4.7 and 6.5). One case is not in the tables: a preview
-     * class file of a release uses the structures of a feature that is preview in that
-     * release and becomes final in a later one — {@code Record} is 60.0 in the tables and
-     * present in the preview class files 58.65535 and 59.65535 of Java 14 and 15. Such a
-     * file therefore defines every structure of a later release: a compiler of the release
-     * puts nothing else into it. Below major 56 a minor version of 65535 does not mark a
-     * preview class file, and nothing is allowed beyond the tables.
+     * specification, sections 4.4, 4.7 and 6.5).
+     * <p>
+     * One case is not in the tables: a preview class file of a release uses the structures
+     * of a feature that is preview in that release and becomes final in a later one. The
+     * preview class files of the JDK 14, 15 and 16 compilers show how far that reaches:
+     * {@code Record} is 60.0 in the tables and present in 58.65535 and 59.65535,
+     * {@code PermittedSubclasses} is 61.0 and present in 59.65535 and 60.65535 — a preview
+     * feature was seen up to two releases before it is final (decision D7 of the plan). A
+     * preview class file of major version {@code M}, that is one with the minor version
+     * 65535 and major 56 or above (section 4.1), therefore defines every structure of the
+     * releases up to {@code M + 2}. Below major 56 a minor version of 65535 does not mark
+     * a preview class file, and nothing is allowed beyond the tables.
      *
      * @param since the version that first defined the structure
      * @return {@code true} when a class file of this version may contain the structure
@@ -109,7 +121,7 @@ public record ClassFileVersion(int major, int minor) implements Comparable<Class
         if (compareTo(since) >= 0) {
             return true;
         }
-        return isPreview() && major >= JAVA_12.major && since.major > major;
+        return isPreview() && major >= JAVA_12.major && since.major <= major + PREVIEW_WINDOW;
     }
 
     /**
