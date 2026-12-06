@@ -45,8 +45,9 @@ import java.util.List;
  * class that has a pool operand, with operands at 128 and 32768 and above, and checks that
  * the text names the entry of the unsigned index: the entry it resolves, or — for the
  * instructions that print the operand itself ({@code ldc_w}, {@code putstatic},
- * {@code anewarray}, {@code checkcast}, {@code multianewarray}) — the unsigned value, not
- * the negative number the signed {@code short} shows (plan task 5.2, a leftover of stage 2).
+ * {@code putfield}, {@code anewarray}, {@code checkcast}, {@code instanceof},
+ * {@code multianewarray}) — the unsigned value, not the negative number the signed
+ * {@code short} shows (plan task 5.2, a leftover of stage 2).
  *
  * @author Eugene Savin
  */
@@ -125,7 +126,7 @@ public class UnsignedPoolIndexTest {
         PutfieldOperation putfield = new PutfieldOperation();
         putfield.setConstantPoolList(pool);
         putfield.setIndex((short) HIGH_FIELD_REF);
-        expect(failures, "putfield #" + HIGH_FIELD_REF, putfield);
+        expect(failures, "putfield #" + HIGH_FIELD_REF, putfield, String.valueOf(HIGH_FIELD_REF));
 
         InvokevirtualOperation invokevirtual = new InvokevirtualOperation();
         invokevirtual.setConstantPoolList(pool);
@@ -170,7 +171,7 @@ public class UnsignedPoolIndexTest {
         InstanceofOperation instanceofOperation = new InstanceofOperation();
         instanceofOperation.setConstantPoolList(pool);
         instanceofOperation.setIndex((short) HIGH_CLASS);
-        expect(failures, "instanceof #" + HIGH_CLASS, instanceofOperation);
+        expect(failures, "instanceof #" + HIGH_CLASS, instanceofOperation, String.valueOf(HIGH_CLASS));
 
         MultianewarrayOperation multianewarray = new MultianewarrayOperation();
         multianewarray.setConstantPoolList(pool);
