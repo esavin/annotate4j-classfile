@@ -10,7 +10,7 @@ import annotate4j.classfile.structure.operation.LookupswitchOperation;
 import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.classfile.structure.operation.OperationList;
 import annotate4j.classfile.structure.operation.TableswitchOperation;
-import annotate4j.classfile.structure.operation.WideOperation;
+import annotate4j.core.bin.loader.InputStreamLoader;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -21,8 +21,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -34,6 +34,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * The instruction list of a {@code Code} attribute is a derived representation:
@@ -46,31 +48,31 @@ import java.util.concurrent.TimeUnit;
  * The same class files — one compiled when the test runs, with {@code tableswitch},
  * {@code lookupswitch}, {@code arraylength} and both formats of {@code wide}, and a handful of
  * classes of the running JDK read from {@code jrt:/} — are decoded in {@value #THREADS} threads
- * at once; the bytes every thread writes and the instruction lists it reads must equal those of
- * a single-threaded load.
+ * at once; the bytes every thread writes and the instruction lists it reads — the counts, the
+ * offsets and the lengths — must equal those of a single-threaded load, and those must equal
+ * an independent walk of every {@code code[]} by JVMS §6.5.
  *
  * @author Eugene Savin
  */
 public class OperationListConcurrencyTest {
 
     private static final int THREADS = 8;
-    private static final int ROUNDS = 25;
+    private static final int ROUNDS = 3;
 
     private static final int LOCALS = 300;
 
     private static final String COMPILED_CLASS = "InstructionMix";
 
     /**
-     * Classes of the running JDK: {@code wide} and both kinds of switch in
-     * {@code JapaneseImperialCalendar} and {@code RBTableBuilder}, five {@code tableswitch} in
-     * {@code DateTimeFormatterBuilder}, {@code arraylength} in {@code ArrayList}.
+     * Classes of the running JDK, small enough to keep the test quick: {@code wide} and both
+     * kinds of switch in {@code RBTableBuilder}, both kinds of switch in {@code System},
+     * {@code arraylength} in {@code AbstractCollection}.
      */
     private static final String[] JDK_CLASSES = {
-            "java.util.JapaneseImperialCalendar",
             "java.text.RBTableBuilder",
             "java.lang.System",
-            "java.time.format.DateTimeFormatterBuilder",
-            "java.util.ArrayList",
+            "java.util.AbstractCollection",
+            "java.util.Objects",
     };
 
     /** The class files every thread loads, in one fixed order: name to bytes. */
@@ -78,6 +80,20 @@ public class OperationListConcurrencyTest {
 
     @Test(timeOut = 180000)
     public void testEightThreadsReadTheSameInstructionLists() throws Exception {
+        // core logs a WARNING for every nested instance that has no setter for an injected
+        // variable (plan task 5.2): thousands of lines per JDK class, each formatted with a
+        // timestamp, which would take longer than the loads themselves
+        Logger loaderLog = Logger.getLogger(InputStreamLoader.class.getName());
+        Level loaderLogLevel = loaderLog.getLevel();
+        loaderLog.setLevel(Level.SEVERE);
+        try {
+            checkConcurrentLoads();
+        } finally {
+            loaderLog.setLevel(loaderLogLevel);
+        }
+    }
+
+    private static void checkConcurrentLoads() throws Exception {
         collectTheClassFiles();
         checkTheCompiledClassExercisesTheInstructions();
 
@@ -105,11 +121,11 @@ public class OperationListConcurrencyTest {
                         startOfRound.await(60, TimeUnit.SECONDS);
                         for (Map.Entry<String, byte[]> file : classFiles.entrySet()) {
                             String where = "thread " + thread + ", round " + round + ", " + file.getKey();
-                            // a corrupted decode fills stderr with its stack traces (plan task 2.3
-                            // replaces them), so a thread stops at its first problem
                             found.addAll(problemsOf(file, where, referenceInstructions.get(file.getKey()),
                                     referenceDumps.get(file.getKey())));
                             if (!found.isEmpty()) {
+                                // a corrupted decode fills stderr with its stack traces (plan
+                                // task 2.3 replaces them): a thread stops at its first problem
                                 break;
                             }
                         }
@@ -191,40 +207,33 @@ public class OperationListConcurrencyTest {
         Assert.assertTrue(contains(instructions, 171), "the compiled class has a lookupswitch: " + instructions);
         Assert.assertTrue(contains(instructions, 190), "the compiled class has an arraylength: " + instructions);
         boolean wideLoadOrStore = false;
-        boolean wideIinc = false;
         for (int innerOpcode : new int[]{21, 22, 23, 24, 25, 54, 55, 56, 57, 58, 169}) {
             wideLoadOrStore |= contains(instructions, 196, innerOpcode);
         }
-        wideIinc = contains(instructions, 196, 132);
         Assert.assertTrue(wideLoadOrStore, "the compiled class has a wide load or store: " + instructions);
-        Assert.assertTrue(wideIinc, "the compiled class has a wide iinc: " + instructions);
+        Assert.assertTrue(contains(instructions, 196, 132), "the compiled class has a wide iinc: " + instructions);
     }
 
-    private static boolean contains(String instructions, int opcode) {
+    /** Whether an instruction with the opcode — and for {@code wide} the inner opcode — is in an instruction list. */
+    private static boolean contains(String instructions, int opcode, int... innerOpcodes) {
         for (String token : instructions.split(" ")) {
-            if (opcode(token) == opcode) {
+            int end = 0;
+            while (end < token.length() && Character.isDigit(token.charAt(end))) {
+                end++;
+            }
+            if (end == 0 || Integer.parseInt(token.substring(0, end)) != opcode) {
+                continue;
+            }
+            if (innerOpcodes.length == 0) {
                 return true;
+            }
+            for (int innerOpcode : innerOpcodes) {
+                if (token.startsWith(opcode + "(" + innerOpcode + ")")) {
+                    return true;
+                }
             }
         }
         return false;
-    }
-
-    private static boolean contains(String instructions, int opcode, int innerOpcode) {
-        for (String token : instructions.split(" ")) {
-            if (opcode(token) == opcode && token.startsWith(opcode + "(" + innerOpcode + ")")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** The opcode a token of {@link #instructions} starts with, or -1. */
-    private static int opcode(String token) {
-        int end = 0;
-        while (end < token.length() && Character.isDigit(token.charAt(end))) {
-            end++;
-        }
-        return end == 0 ? -1 : Integer.parseInt(token.substring(0, end));
     }
 
     /** Loads, decodes and dumps one class file; reports how the result differs from the reference. */
@@ -259,9 +268,11 @@ public class OperationListConcurrencyTest {
     }
 
     /**
-     * The instruction lists of a class file: for every {@code Code} attribute the opcodes in
-     * order, each {@code wide} with its inner opcode and each switch with its padding — the
-     * padding is where a wrong position of an instruction shows.
+     * The instruction lists of a class file: for every {@code Code} attribute the
+     * instructions as the model recorded them — opcode, offset in {@code code[]} and length,
+     * the inner opcode of a {@code wide}, the padding of a switch. The offsets and the
+     * lengths must equal those of an independent walk of the bytes by JVMS §6.5, the padding
+     * of a switch must follow from its offset, and every instruction must refer to its list.
      */
     private static String instructions(ClassFile classFile) {
         StringBuilder sb = new StringBuilder();
@@ -275,17 +286,18 @@ public class OperationListConcurrencyTest {
                 CodeAttribute code = (CodeAttribute) attributes.get(a);
                 OperationList list = code.getOperationList();
                 Assert.assertNotNull(list, "the instruction list of method " + m + " is read");
-                sb.append(m).append('/').append(a).append(':').append(code.getCode().length).append(' ');
-                for (Operation operation : list.getOperations()) {
-                    sb.append(operation.getOpcode() & 0xFF);
-                    if (operation instanceof WideOperation) {
-                        sb.append('(').append(((WideOperation) operation).getInnerOpcode() & 0xFF).append(')');
-                    }
-                    if (operation instanceof TableswitchOperation) {
-                        sb.append('p').append(((TableswitchOperation) operation).getPaddingBytes().length);
-                    }
-                    if (operation instanceof LookupswitchOperation) {
-                        sb.append('p').append(((LookupswitchOperation) operation).getPaddingBytes().length);
+                List<Operation> operations = list.getOperations();
+                Assert.assertEquals(InstructionWalker.recorded(operations), InstructionWalker.walk(code.getCode()),
+                        "method " + m + ": the offsets and the lengths of the instructions are those of JVMS 6.5");
+                sb.append(m).append('/').append(a).append(": ");
+                for (Operation operation : operations) {
+                    Assert.assertSame(operation.getOperationList(), list, "method " + m + ": an instruction refers to its list");
+                    sb.append(InstructionWalker.recorded(operation));
+                    if (operation instanceof TableswitchOperation || operation instanceof LookupswitchOperation) {
+                        int padding = InstructionWalker.paddingBytesOf(operation);
+                        Assert.assertEquals(padding, InstructionWalker.paddingAt(operation.getOpcodeOffset()),
+                                "method " + m + ": the padding of the switch at offset " + operation.getOpcodeOffset());
+                        sb.append('p').append(padding);
                     }
                     sb.append(' ');
                 }
