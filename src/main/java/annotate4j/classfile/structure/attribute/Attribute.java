@@ -6,16 +6,30 @@ import annotate4j.core.HasInheritor;
 import annotate4j.core.bin.annotation.FieldOrder;
 import annotate4j.core.exceptions.InheritorNotFoundException;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
+ * The base of every attribute of a class file. The first six bytes of an
+ * {@code attribute_info} — {@code attribute_name_index} and {@code attribute_length} — are
+ * read here; the name selects the subclass the rest is read with ({@link #getInheritor()}).
+ *
  * @author Eugene Savin
  */
 public class Attribute implements HasInheritor<Attribute> {
+    /** The predefined attributes by name (the JVM specification, section 4.7). */
     private static final Map<String, Class<? extends Attribute>> m = new HashMap<String, Class<? extends Attribute>>();
+
+    /**
+     * The predefined attributes and {@link UnknownAttribute}: what the validators of core
+     * walk. {@code UnknownAttribute} is deliberately not in the table above — it is what
+     * every name outside the table is read into.
+     */
+    private static final Collection<Class<? extends Attribute>> inheritors;
 
     static {
 
@@ -49,6 +63,10 @@ public class Attribute implements HasInheritor<Attribute> {
         m.put("NestMembers", NestMembersAttribute.class);
         m.put("Record", RecordAttribute.class);
         m.put("PermittedSubclasses", PermittedSubclassesAttribute.class);
+
+        List<Class<? extends Attribute>> all = new ArrayList<Class<? extends Attribute>>(m.values());
+        all.add(UnknownAttribute.class);
+        inheritors = Collections.unmodifiableCollection(all);
     }
 
     @FieldOrder(index = 1)
@@ -77,6 +95,15 @@ public class Attribute implements HasInheritor<Attribute> {
 
 
 
+    /**
+     * The class the body of the attribute is read with: the predefined attribute the name
+     * stands for, or {@link UnknownAttribute} for any other name — an attribute the
+     * specification does not define must be ignored, not rejected (the JVM specification,
+     * section 4.7.1).
+     *
+     * @throws InheritorNotFoundException when {@code attribute_name_index} leads to no
+     *                                   {@code CONSTANT_Utf8_info} entry
+     */
     @Override
     public Class<? extends Attribute> getInheritor() throws InheritorNotFoundException {
 
@@ -91,7 +118,7 @@ public class Attribute implements HasInheritor<Attribute> {
         String s = new String(b);
         Class<? extends Attribute> c = m.get(s);
         if (c == null) {
-            throw new InheritorNotFoundException(this.getClass().getName(), s);
+            return UnknownAttribute.class;
         }
         return c;
     }
@@ -106,6 +133,6 @@ public class Attribute implements HasInheritor<Attribute> {
 
     @Override
     public Collection<Class<? extends Attribute>> getInheritors() {
-        return m.values();
+        return inheritors;
     }
 }
