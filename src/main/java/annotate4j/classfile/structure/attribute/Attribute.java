@@ -80,7 +80,8 @@ public class Attribute implements HasInheritor<Attribute> {
     @Override
     public Class<? extends Attribute> getInheritor() throws InheritorNotFoundException {
 
-        ConstantPoolItem cp = constantPoolList.get(attributeNameIndex - 1);
+        // attribute_name_index is a u2 stored in a signed short: mask it before it addresses the pool
+        ConstantPoolItem cp = constantPoolList.get((attributeNameIndex & 0xFFFF) - 1);
         if (!(cp instanceof Utf8Info)) {
             throw new InheritorNotFoundException("Provided incorrect index in constantPool: " + attributeNameIndex + " class: " + cp.getClass().getName() +
                     ", the class should be instance of Utf8Info\n" +
