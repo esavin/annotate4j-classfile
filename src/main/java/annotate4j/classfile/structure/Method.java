@@ -46,6 +46,14 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
 
     private Short thisClassIndex;
 
+    /**
+     * The major version of the class file the method was read from, set by
+     * {@code ClassFile.setMethodList}; {@code null} when the method does not know it —
+     * for example, one built by hand. The printing of the flags uses it: the value
+     * {@code 0x0800} is the {@code strictfp} flag only in a class file whose major
+     * version is 46 through 60 (the JVM specification, section 4.6).
+     */
+    private Short majorVersion;
 
     @FieldOrder(index = 1)
     private short accessFlags;
@@ -122,6 +130,13 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
         StringBuilder builder = new StringBuilder();
         for (Map.Entry<Short, String> e: methodAccessAndPropertyFlags.entrySet()){
             if ((e.getKey() & accessFlags) == e.getKey()){
+                // the value 0x0800 is the ACC_STRICT flag only in a class file whose major
+                // version is 46 through 60 (the JVM specification, section 4.6); a method
+                // that does not know the version of its class file keeps printing it
+                if (e.getKey() == (short) 0x0800 && majorVersion != null
+                        && (majorVersion < 46 || majorVersion > 60)) {
+                    continue;
+                }
                 builder.append(e.getValue()).append(" ");
             }
         }
@@ -165,6 +180,14 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
 
     public void setThisClassIndex(Short thisClassIndex) {
         this.thisClassIndex = thisClassIndex;
+    }
+
+    public Short getMajorVersion() {
+        return majorVersion;
+    }
+
+    public void setMajorVersion(Short majorVersion) {
+        this.majorVersion = majorVersion;
     }
 
     public String getReturnValue() {

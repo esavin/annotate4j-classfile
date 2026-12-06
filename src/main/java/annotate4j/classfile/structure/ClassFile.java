@@ -189,6 +189,10 @@ public class ClassFile implements HasAttributeList {
         for (Method method : methodList) {
             if (method != null) {
                 method.setThisClassIndex(thisClassIndex);
+                // the version of the file: the printing of the method flags is
+                // version-aware (0x0800 is strictfp only in the major versions 46
+                // through 60, the JVM specification, section 4.6)
+                method.setMajorVersion(majorVersion);
             }
         }
     }
