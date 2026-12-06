@@ -4,6 +4,7 @@ import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.validation.rule.ConstantPoolTagRule;
 import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
 import annotate4j.classfile.validation.rule.MinorVersionRule;
+import annotate4j.classfile.validation.rule.PredefinedAttributeRule;
 
 import java.util.List;
 import java.util.Objects;
@@ -48,7 +49,8 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
         return List.of(
                 new MajorVersionRangeRule(),
                 new MinorVersionRule(),
-                new ConstantPoolTagRule());
+                new ConstantPoolTagRule(),
+                new PredefinedAttributeRule());
     }
 
     /**
