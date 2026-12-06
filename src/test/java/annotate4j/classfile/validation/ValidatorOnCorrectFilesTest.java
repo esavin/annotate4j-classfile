@@ -2,6 +2,7 @@ package annotate4j.classfile.validation;
 
 import annotate4j.classfile.ClassFileFixtures;
 import org.testng.Assert;
+import org.testng.SkipException;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -107,15 +108,11 @@ public class ValidatorOnCorrectFilesTest {
 
     @Test
     public void testTheValidatorReportsNothingOnAPreviewClassFileOfTheRunningJdk() throws Exception {
-        int feature = Runtime.version().feature();
-        if (feature < 21 || feature + 44 > 69) {
-            return;     // the preview features the source below uses exist in Java 21 through 25
+        byte[] preview = ClassFileFixtures.compilePreview("Previewed");
+        if (preview == null) {
+            throw new SkipException("the running JDK is not one of the releases 21 through 25 with a preview feature for a test");
         }
-        String source = feature >= 23
-                ? "public class Previewed { public static String describe(Object o) { if (o instanceof int i) { return \"int \" + i; } return \"other\"; } }\n"
-                : "public class Previewed { public static String describe(Object o) { int i = 1; return \"int \\{i}\"; } }\n";
-        byte[] preview = ClassFileFixtures.compile("Previewed", source, "--release", Integer.toString(feature), "--enable-preview");
-        Assert.assertEquals(version(preview), (feature + 44) + ".65535", "a preview feature makes the file <major>.65535");
+        Assert.assertTrue(version(preview).endsWith(".65535"), "a preview feature makes the file <major>.65535: " + version(preview));
         Assert.assertEquals(ClassFileFixtures.validate(preview), List.of(), "no violation on the preview class file of the running JDK");
     }
 

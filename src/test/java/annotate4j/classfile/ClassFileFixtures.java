@@ -88,6 +88,38 @@ public final class ClassFileFixtures {
     }
 
     /**
+     * A class file in the preview class file format of the running JDK — {@code <major>.65535}
+     * — compiled from a source that uses a preview feature of the running release: a
+     * primitive type in an {@code instanceof} pattern from Java 23 on, a string template
+     * in Java 21 and 22.
+     *
+     * @param name the simple name of the class
+     * @return the bytes of {@code <name>.class}, or {@code null} when the running JDK is not
+     * one of the releases 21 through 25, where these features are preview
+     * @throws IOException when the compiler fails
+     */
+    public static byte[] compilePreview(String name) throws IOException {
+        int feature = Runtime.version().feature();
+        if (feature < 21 || feature > 25) {
+            return null;
+        }
+        String source = feature >= 23
+                ? "public class " + name + " {\n"
+                        + "    public static String describe(Object o) {\n"
+                        + "        if (o instanceof int i) { return \"int \" + i; }\n"
+                        + "        return \"other\";\n"
+                        + "    }\n"
+                        + "}\n"
+                : "public class " + name + " {\n"
+                        + "    public static String describe(Object o) {\n"
+                        + "        int i = 1;\n"
+                        + "        return java.lang.StringTemplate.STR.\"int \\{i}\";\n"
+                        + "    }\n"
+                        + "}\n";
+        return compile(name, source, "--release", Integer.toString(feature), "--enable-preview");
+    }
+
+    /**
      * A copy of the class file with its version replaced.
      *
      * @param classFile the bytes of a class file

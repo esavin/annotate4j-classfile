@@ -3,6 +3,7 @@ package annotate4j.classfile.validation.rule;
 import annotate4j.classfile.ClassFileFixtures;
 import annotate4j.classfile.validation.Violation;
 import org.testng.Assert;
+import org.testng.SkipException;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
 
@@ -69,16 +70,11 @@ public class MinorVersionRuleTest {
 
     @Test
     public void testAPreviewClassFileCompiledByTheRunningJdkHasMinor65535() throws Exception {
-        int feature = Runtime.version().feature();
-        if (feature < 21 || feature + 44 > 69) {
-            // the string template is a preview feature of Java 21 and 22, a primitive pattern in instanceof of 23 through 25
-            return;
+        byte[] preview = ClassFileFixtures.compilePreview("Previewed");
+        if (preview == null) {
+            throw new SkipException("the running JDK is not one of the releases 21 through 25 with a preview feature for a test");
         }
-        String source = feature >= 23
-                ? "public class Previewed { public static String describe(Object o) { if (o instanceof int i) { return \"int \" + i; } return \"other\"; } }\n"
-                : "public class Previewed { public static String describe(Object o) { int i = 1; return \"int \\{i}\"; } }\n";
-        byte[] preview = ClassFileFixtures.compile("Previewed", source, "--release", Integer.toString(feature), "--enable-preview");
-        Assert.assertEquals(ClassFileFixtures.load(preview).getMinorVersion(), (short) -1, "the preview class file of Java " + feature);
+        Assert.assertEquals(ClassFileFixtures.load(preview).getMinorVersion(), (short) -1, "the preview class file of the running JDK");
         assertNoViolation(preview);
     }
 

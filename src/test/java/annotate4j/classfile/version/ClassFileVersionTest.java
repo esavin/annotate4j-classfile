@@ -148,8 +148,11 @@ public class ClassFileVersionTest {
     public void testAPreviewClassFileCompiledByTheRunningJdk() throws Exception {
         // a preview feature of the running release makes the file <major>.65535
         int feature = Runtime.version().feature();
-        ClassFile classFile = ClassFileFixtures.load(ClassFileFixtures.compile("PreviewSample", previewSource(feature),
-                "--release", Integer.toString(feature), "--enable-preview"));
+        byte[] bytes = ClassFileFixtures.compilePreview("PreviewSample");
+        if (bytes == null) {
+            throw new SkipException("the running JDK is not one of the releases 21 through 25 with a preview feature for a test");
+        }
+        ClassFile classFile = ClassFileFixtures.load(bytes);
         Assert.assertEquals(classFile.getMinorVersion(), (short) -1, "the preview class file of Java " + feature);
         Object version = versionOf(classFile);
         Assert.assertEquals(version.toString(), (feature + 44) + ".65535");
@@ -229,29 +232,6 @@ public class ClassFileVersionTest {
         Assert.assertTrue(defines(version(56, 65535), version(56, 65535)));
         Assert.assertTrue(defines(version(56, 65535), version(58, 0)), "the second release after it");
         Assert.assertFalse(defines(version(56, 65535), version(59, 0)), "the third release after it");
-    }
-
-    /**
-     * A source that uses a preview feature of the given release: a primitive type in an
-     * {@code instanceof} pattern from Java 23 on, a string template in Java 21 and 22.
-     */
-    private static String previewSource(int feature) {
-        if (feature >= 23) {
-            return ""
-                    + "public class PreviewSample {\n"
-                    + "    public static String describe(Object o) {\n"
-                    + "        if (o instanceof int i) { return \"int \" + i; }\n"
-                    + "        return \"other\";\n"
-                    + "    }\n"
-                    + "}\n";
-        }
-        return ""
-                + "public class PreviewSample {\n"
-                + "    public static String describe(Object o) {\n"
-                + "        int i = 1;\n"
-                + "        return \"int \\{i}\";\n"
-                + "    }\n"
-                + "}\n";
     }
 
     private static void assertRejected(int major, int minor) throws Exception {
