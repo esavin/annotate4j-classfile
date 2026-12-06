@@ -36,6 +36,7 @@ public class MultianewarrayOperation extends Operation {
 
     @Override
     public String toString() {
-        return super.toString() + " " + index + " " + dimensions;    
+        // the index is a u2 operand stored in a signed short: from 32768 on it is negative
+        return super.toString() + " " + (index & 0xFFFF) + " " + dimensions;
     }
 }
