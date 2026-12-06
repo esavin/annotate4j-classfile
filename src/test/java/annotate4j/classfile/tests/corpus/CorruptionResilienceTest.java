@@ -20,7 +20,7 @@ import java.util.TreeMap;
 
 /**
  * The resilience of the loader to corrupted files (plan task 4.3): on a sample of the
- * corpus — the smallest, the median and the largest file of every version — the file
+ * corpus — the smallest and the largest file of every version, up to 8 KB — the file
  * truncated at every position (files up to 4 KB; larger files at sampled positions) and
  * a few thousand random single-byte mutations per file (a fixed seed, reported on
  * failure) must end in a managed {@link FieldReadException}; a dump of a partially
@@ -80,8 +80,8 @@ public class CorruptionResilienceTest {
 
     /**
      * The smallest and the largest file of every version of the corpus, up to the size
-     * limit — two files of every version, 34 in all, of sizes from a few hundred bytes
-     * to 8 KB.
+     * limit — 43 files of the 28 versions the corpus holds, of sizes from a few hundred
+     * bytes to 8 KB.
      */
     private static List<CorpusFile> sample() throws Exception {
         Map<String, List<CorpusFile>> byVersion = new TreeMap<String, List<CorpusFile>>();
