@@ -2,6 +2,7 @@ package annotate4j.classfile.structure.attribute;
 
 import annotate4j.classfile.structure.attribute.module.Exports;
 import annotate4j.classfile.structure.attribute.module.Opens;
+import annotate4j.classfile.structure.attribute.module.Provides;
 import annotate4j.classfile.structure.attribute.module.Requires;
 import annotate4j.core.bin.annotation.ContainerSize;
 import annotate4j.core.bin.annotation.FieldOrder;
@@ -51,9 +52,13 @@ public class ModuleAttribute extends Attribute {
     @FieldOrder(index = 14)
     private short providesCount;
 
+    /**
+     * A table: every row is {@code provides_index}, {@code provides_with_count} and
+     * {@code provides_with_index[]} (the JVM specification, section 4.7.25).
+     */
     @FieldOrder(index = 15)
     @ContainerSize(fieldName = "providesCount")
-    private List<Short> provides;
+    private List<Provides> provides;
 
     public short getModuleNameIndex() {
         return moduleNameIndex;
@@ -151,11 +156,11 @@ public class ModuleAttribute extends Attribute {
         this.providesCount = providesCount;
     }
 
-    public List<Short> getProvides() {
+    public List<Provides> getProvides() {
         return provides;
     }
 
-    public void setProvides(List<Short> provides) {
+    public void setProvides(List<Provides> provides) {
         this.provides = provides;
     }
 }
