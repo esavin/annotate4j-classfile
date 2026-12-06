@@ -7,7 +7,7 @@ package annotate4j.classfile.structure.operation;
 public class ArraylengthOperation extends Operation {
 
     public ArraylengthOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 3);
+        OperationList.setCodePosition(OperationList.getCodePosition() + 1);
     }
 
     public String getMnemonic() {
