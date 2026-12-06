@@ -60,7 +60,7 @@ public class UnassignedAccessFlagRule implements ValidationRule {
     /** The flags of the parameters of a MethodParameters attribute (section 4.7.24). */
     private static final Flag[] PARAMETER_FLAGS = {new Flag(0x8000, "ACC_MANDATED", JAVA_8)};
 
-    /** The flags of a requires, exports or opens entry of a Module attribute (sections 4.7.25 through 4.7.27). */
+    /** The flags of a requires, exports or opens entry of a Module attribute (section 4.7.25). */
     private static final Flag[] MODULE_DIRECTIVE_FLAGS = {
             new Flag(0x1000, "ACC_SYNTHETIC", JAVA_9), new Flag(0x8000, "ACC_MANDATED", JAVA_9)};
 
@@ -117,13 +117,13 @@ public class UnassignedAccessFlagRule implements ValidationRule {
     @Override
     public void checkExports(annotate4j.classfile.structure.attribute.ModuleAttribute module, int index, Exports exports,
                              String location, ValidationContext context) {
-        checkFlags("exports_flags", exports.getExportsFlags() & 0xFFFF, MODULE_DIRECTIVE_FLAGS, "section 4.7.26", location, context);
+        checkFlags("exports_flags", exports.getExportsFlags() & 0xFFFF, MODULE_DIRECTIVE_FLAGS, "section 4.7.25", location, context);
     }
 
     @Override
     public void checkOpens(annotate4j.classfile.structure.attribute.ModuleAttribute module, int index, Opens opens,
                            String location, ValidationContext context) {
-        checkFlags("opens_flags", opens.getOpensFlags() & 0xFFFF, MODULE_DIRECTIVE_FLAGS, "section 4.7.27", location, context);
+        checkFlags("opens_flags", opens.getOpensFlags() & 0xFFFF, MODULE_DIRECTIVE_FLAGS, "section 4.7.25", location, context);
     }
 
     @Override
