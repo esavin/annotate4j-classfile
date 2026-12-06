@@ -128,9 +128,10 @@ public class UnknownAttributeTest {
         unknown.addAll(classFile.getFieldList().get(0).getAttributeList());
         Method method = classFile.getMethodList().get(0);
         for (Attribute attribute : method.getAttributeList()) {
-            unknown.add(attribute);
             if (attribute instanceof CodeAttribute) {
                 unknown.addAll(((CodeAttribute) attribute).getAttributeList());
+            } else {
+                unknown.add(attribute);
             }
         }
         unknown.addAll(classFile.getAttributeList());
@@ -245,9 +246,10 @@ public class UnknownAttributeTest {
 
     /**
      * A class file of version 52.0 with one field and one constructor whose {@code Code}
-     * attribute consists of a {@code return}: a non-standard attribute with the body
-     * {@code 01}, {@code 02}, {@code 03} and {@code 04} in the attribute table of the field,
-     * of the method, of its {@code Code} attribute and of the class file.
+     * attribute consists of a {@code return}. A non-standard attribute with the body
+     * {@code 01} is in the attribute table of the field, {@code 02} in the one of the
+     * {@code Code} attribute, {@code 03} in the one of the constructor and {@code 04} in the
+     * one of the class file.
      */
     private static byte[] classFileWithUnknownAttributeInEveryTable() throws IOException {
         ConstantPool pool = new ConstantPool();
