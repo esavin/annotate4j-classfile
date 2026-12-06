@@ -2,6 +2,7 @@ package annotate4j.classfile.tests;
 
 import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.classfile.structure.operation.OperationList;
+import annotate4j.classfile.structure.operation.WideOperation;
 import annotate4j.core.bin.annotation.FieldOrder;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -12,7 +13,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -25,7 +25,10 @@ import java.util.TreeMap;
  * then ends in the middle of an instruction or, worse, produces a plausible but wrong list.
  * The counter is driven the way the loader drives it: an instance of the class that the dispatch
  * table of {@link Operation} maps the opcode to is created and its setters are called in
- * {@code @FieldOrder} order with dummy operands.
+ * {@code @FieldOrder} order with dummy operands. {@code wide} is switched twice — the class of
+ * the dispatch table reads the inner opcode, its inheritor reads the operands and receives the
+ * inner opcode again through the setters when the class switch copies the fields of the parent —
+ * so both levels are driven.
  *
  * @author Eugene Savin
  */
@@ -37,7 +40,7 @@ public class OperationLengthAccountingTest {
     private static final int IINC = 132;
 
     /** The opcodes {@code wide} modifies: loads, stores and {@code ret} take format 1, {@code iinc} format 2. */
-    private static final int[] WIDE_FORMAT_1 = {21, 22, 23, 24, 25, 54, 55, 56, 57, 58, 169};
+    private static final int[] WIDE_INNER_OPCODES = {21, 22, 23, 24, 25, 54, 55, 56, 57, 58, 169, IINC};
 
     @Test
     public void testEveryOpcodeAdvancesThePositionCounterByItsLength() throws Exception {
@@ -52,55 +55,61 @@ public class OperationLengthAccountingTest {
         for (Map.Entry<Byte, Class<? extends Operation>> entry : new TreeMap<>(dispatch).entrySet()) {
             int opcode = entry.getKey() & 0xFF;
             Class<? extends Operation> instructionClass = entry.getValue();
-            Map<Integer, Integer> expectedByInnerOpcode = new LinkedHashMap<>();
             if (opcode == WIDE) {
-                for (int innerOpcode : WIDE_FORMAT_1) {
-                    expectedByInnerOpcode.put(innerOpcode, 4);
+                for (int innerOpcode : WIDE_INNER_OPCODES) {
+                    StringBuilder detail = new StringBuilder("WideOperation (opcode 196) with inner opcode " + innerOpcode);
+                    WideOperation wide = new WideOperation();
+                    wide.setInnerOpcode((byte) innerOpcode);
+                    OperationList.setCodePosition(0);
+                    int accounted = drive(instructionClass, innerOpcode, detail) + drive(wide.getInheritor(), innerOpcode, detail);
+                    checked++;
+                    int expected = innerOpcode == IINC ? 6 : 4;
+                    if (accounted != expected) {
+                        mismatches.add(detail + ": the counter advanced by " + accounted + ", the instruction is "
+                                + expected + " byte(s) long");
+                    }
                 }
-                expectedByInnerOpcode.put(IINC, 6);
-            } else {
-                expectedByInnerOpcode.put(null, null);   // fixed length or a switch: filled in below
+                continue;
             }
-            for (Map.Entry<Integer, Integer> caseEntry : expectedByInnerOpcode.entrySet()) {
-                Integer innerOpcode = caseEntry.getKey();
-                StringBuilder detail = new StringBuilder(instructionClass.getSimpleName() + " (opcode " + opcode + ")");
-                int accounted = accountPosition(instructionClass, innerOpcode, detail);
-                int expected;
-                if (opcode == WIDE) {
-                    expected = caseEntry.getValue();
-                    detail.append(" with inner opcode ").append(innerOpcode);
-                } else if (opcode == TABLESWITCH) {
-                    // opcode, 3 padding bytes (the switch starts at offset 0), default, low, high, one jump offset
-                    expected = 1 + 3 + 4 * 3 + 4 * 1;
-                } else if (opcode == LOOKUPSWITCH) {
-                    // opcode, 3 padding bytes, default, npairs, one int of the match-offset array
-                    expected = 1 + 3 + 4 * 2 + 4 * 1;
-                } else {
-                    expected = lengths.get(opcode);
-                    Assert.assertNotNull(expected, "the expected length of opcode " + opcode + " is not in the table");
-                }
-                checked++;
-                if (accounted != expected) {
-                    mismatches.add(detail + ": the counter advanced by " + accounted + ", the instruction is "
-                            + expected + " byte(s) long");
-                }
+            StringBuilder detail = new StringBuilder(instructionClass.getSimpleName() + " (opcode " + opcode + ")");
+            OperationList.setCodePosition(0);
+            int accounted = drive(instructionClass, null, detail);
+            int expected;
+            if (opcode == TABLESWITCH) {
+                // opcode, 3 padding bytes (the switch starts at offset 0), default, low, high, one jump offset
+                expected = 1 + 3 + 4 * 3 + 4 * 1;
+            } else if (opcode == LOOKUPSWITCH) {
+                // opcode, 3 padding bytes, default, npairs, one int of the match-offset array
+                expected = 1 + 3 + 4 * 2 + 4 * 1;
+            } else {
+                expected = lengths.get(opcode);
+                Assert.assertTrue(expected > 0, "the expected length of opcode " + opcode + " is not in the table");
+            }
+            checked++;
+            if (accounted != expected) {
+                mismatches.add(detail + ": the counter advanced by " + accounted + ", the instruction is "
+                        + expected + " byte(s) long");
             }
         }
-        // 0..202 plus the reserved 254 and 255: one entry per opcode
+        // 0..202 plus the reserved 254 and 255: one entry per opcode; wide is checked once per inner opcode
         Assert.assertEquals(dispatch.size(), 205, "every opcode of the dispatch table is checked");
+        Assert.assertEquals(checked, dispatch.size() - 1 + WIDE_INNER_OPCODES.length, "every opcode is checked");
         Assert.assertTrue(mismatches.isEmpty(), "length-accounting mismatches=" + mismatches.size() + " of "
                 + checked + " checked:\n" + String.join("\n", mismatches));
     }
 
     /**
-     * Drives the constructor and the setters of {@code instructionClass} in {@code @FieldOrder}
-     * order, the way the loader does, and returns how far the position counter advanced.
+     * Calls the constructor and the setters of the {@code @FieldOrder} fields of
+     * {@code instructionClass} in order, the way the loader does, and returns how far the
+     * position counter advanced.
      */
-    private static int accountPosition(Class<? extends Operation> instructionClass, Integer innerOpcode, StringBuilder detail)
+    private static int drive(Class<? extends Operation> instructionClass, Integer innerOpcode, StringBuilder detail)
             throws Exception {
-        OperationList.setCodePosition(0);
+        int start = OperationList.getCodePosition();
+        int before = start;
         Operation instance = instructionClass.getDeclaredConstructor().newInstance();
-        detail.append(": constructor+").append(OperationList.getCodePosition());
+        detail.append(": ").append(instructionClass.getSimpleName()).append(".constructor+")
+                .append(OperationList.getCodePosition() - before);
         List<Field> fields = new ArrayList<>();
         for (Class<?> k = instructionClass; k != Operation.class && k != null; k = k.getSuperclass()) {
             for (Field f : k.getDeclaredFields()) {
@@ -119,11 +128,11 @@ public class OperationLengthAccountingTest {
                 }
             }
             Assert.assertNotNull(setterMethod, "no setter for field " + f.getName() + " of " + instructionClass.getName());
-            int before = OperationList.getCodePosition();
+            before = OperationList.getCodePosition();
             setterMethod.invoke(instance, operand(f, innerOpcode));
             detail.append(' ').append(setter).append('+').append(OperationList.getCodePosition() - before);
         }
-        return OperationList.getCodePosition();
+        return OperationList.getCodePosition() - start;
     }
 
     private static Object operand(Field f, Integer innerOpcode) {
