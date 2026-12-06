@@ -2,6 +2,8 @@ package annotate4j.classfile;
 
 import annotate4j.classfile.loader.EntrySizeSupportLoader;
 import annotate4j.classfile.structure.ClassFile;
+import annotate4j.classfile.validation.RuleBasedClassFileValidator;
+import annotate4j.classfile.validation.Violation;
 import annotate4j.core.bin.exceptions.FieldReadException;
 import org.testng.SkipException;
 
@@ -108,6 +110,109 @@ public final class ClassFileFixtures {
      */
     public static ClassFile load(byte[] classFile) throws FieldReadException {
         return (ClassFile) new EntrySizeSupportLoader(new ByteArrayInputStream(classFile)).load();
+    }
+
+    /**
+     * Validates a class file read from its bytes with every rule of the project.
+     *
+     * @param classFile the bytes of a class file
+     * @return the violations, in the order of the walk
+     */
+    public static List<Violation> validate(byte[] classFile) throws FieldReadException {
+        return validate(load(classFile));
+    }
+
+    /**
+     * Validates a loaded class file with every rule of the project.
+     *
+     * @param classFile the model
+     * @return the violations, in the order of the walk
+     */
+    public static List<Violation> validate(ClassFile classFile) {
+        return new RuleBasedClassFileValidator().validate(classFile);
+    }
+
+    /**
+     * The violations of one rule.
+     *
+     * @param violations the violations of a file
+     * @param ruleId     the id of the rule
+     * @return the violations with that id, in their order
+     */
+    public static List<Violation> ofRule(List<Violation> violations, String ruleId) {
+        List<Violation> ofRule = new ArrayList<Violation>();
+        for (Violation violation : violations) {
+            if (violation.ruleId().equals(ruleId)) {
+                ofRule.add(violation);
+            }
+        }
+        return ofRule;
+    }
+
+    /**
+     * The value of a {@code u2} of a class file.
+     *
+     * @param classFile the bytes of the class file
+     * @param offset    the offset of the {@code u2}
+     * @return the unsigned value
+     */
+    public static int u2(byte[] classFile, int offset) {
+        return ((classFile[offset] & 0xFF) << 8) | (classFile[offset + 1] & 0xFF);
+    }
+
+    /**
+     * Replaces a {@code u2} of a copy of the class file.
+     *
+     * @param classFile the bytes of the class file
+     * @param offset    the offset of the {@code u2}
+     * @param value     the new value
+     * @return the copy; {@code classFile} itself is not changed
+     */
+    public static byte[] withU2(byte[] classFile, int offset, int value) {
+        byte[] copy = classFile.clone();
+        copy[offset] = (byte) (value >>> 8);
+        copy[offset + 1] = (byte) value;
+        return copy;
+    }
+
+    /**
+     * The offset right after the constant pool of a class file: the place where
+     * {@code access_flags} starts.
+     *
+     * @param classFile the bytes of the class file
+     * @return the offset of {@code access_flags}
+     */
+    public static int afterConstantPool(byte[] classFile) {
+        int offset = VERSION_OFFSET + 4;
+        int count = u2(classFile, offset);
+        offset += 2;
+        for (int index = 1; index < count; index++) {
+            int tag = classFile[offset] & 0xFF;
+            switch (tag) {
+                case 1:     // CONSTANT_Utf8: u2 length, bytes
+                    offset += 3 + u2(classFile, offset + 1);
+                    break;
+                case 3, 4:  // CONSTANT_Integer, CONSTANT_Float: u4
+                    offset += 5;
+                    break;
+                case 5, 6:  // CONSTANT_Long, CONSTANT_Double: u4 u4, and a second position
+                    offset += 9;
+                    index++;
+                    break;
+                case 7, 8, 16, 19, 20:    // one u2
+                    offset += 3;
+                    break;
+                case 9, 10, 11, 12, 17, 18:   // two u2
+                    offset += 5;
+                    break;
+                case 15:    // CONSTANT_MethodHandle: u1, u2
+                    offset += 4;
+                    break;
+                default:
+                    throw new IllegalArgumentException("constant pool entry " + index + " has the unknown tag " + tag);
+            }
+        }
+        return offset;
     }
 
     /**
