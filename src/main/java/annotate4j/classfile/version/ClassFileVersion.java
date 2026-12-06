@@ -57,6 +57,10 @@ public record ClassFileVersion(int major, int minor) implements Comparable<Class
     /** Java 25: the release the specification the model is built from describes. */
     public static final ClassFileVersion JAVA_25 = new ClassFileVersion(69, 0);
 
+    /**
+     * Both items are {@code u2} of the file: a value outside 0 through 65535 is not a
+     * version of the class file format.
+     */
     public ClassFileVersion {
         requireU2(major, "major");
         requireU2(minor, "minor");
