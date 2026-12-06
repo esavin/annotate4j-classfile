@@ -42,7 +42,7 @@ public class ProblemKindsTest {
             kinds.add("kind " + i, "example " + i);
         }
         String printed = printed(kinds);
-        Assert.assertTrue(printed.endsWith("       1  ... and 5 more kinds with 5 problems in total\n"), printed);
+        Assert.assertTrue(printed.endsWith("       5  ... and 5 more kinds with 5 problems in total\n"), printed);
         int kindLines = 0;
         for (String line : printed.split("\n")) {
             if (line.startsWith("       1  kind ")) {

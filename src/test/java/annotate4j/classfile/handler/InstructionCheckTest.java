@@ -147,11 +147,12 @@ public class InstructionCheckTest {
         Assert.assertTrue(report.contains("--- (b) toString() exceptions by exception and instruction class\n"
                 + "       1  IllegalStateException in ThrowingOperation.toString()\n"
                 + "         e.g. test: pkg/Cls.field: instruction 1\n"), report);
+        // the kinds of a section come with the most frequent first, then by name
         Assert.assertTrue(report.contains("--- (c) count mismatches with the walker\n"
-                + "       1  model more instructions than the walker\n"
-                + "         e.g. test: pkg/Cls.field: model 3, walker 2\n"
                 + "       1  model fewer instructions than the walker\n"
-                + "         e.g. test: pkg/Cls.m()V / attribute Code: model 1, walker 2\n"), report);
+                + "         e.g. test: pkg/Cls.m()V / attribute Code: model 1, walker 2\n"
+                + "       1  model more instructions than the walker\n"
+                + "         e.g. test: pkg/Cls.field: model 3, walker 2\n"), report);
         Assert.assertTrue(report.contains("--- arrays the walker could not decode\n"
                 + "       1  undefined opcode 203\n"
                 + "         e.g. test: pkg/Cls / record component x: undecodable at offset 0: undefined opcode 203 (0 instructions before it)\n"), report);
