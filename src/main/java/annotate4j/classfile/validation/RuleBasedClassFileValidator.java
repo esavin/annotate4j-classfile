@@ -9,6 +9,7 @@ import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
 import annotate4j.classfile.validation.rule.MinorVersionRule;
 import annotate4j.classfile.validation.rule.ModuleConstantRule;
 import annotate4j.classfile.validation.rule.PredefinedAttributeRule;
+import annotate4j.classfile.validation.rule.SubroutineInstructionRule;
 
 import java.util.List;
 import java.util.Objects;
@@ -58,7 +59,8 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new AccStrictFlagRule(),
                 new InvokeDynamicRule(),
                 new JavaBaseRequiresRule(),
-                new ModuleConstantRule());
+                new ModuleConstantRule(),
+                new SubroutineInstructionRule());
     }
 
     /**
