@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class SipushOperation extends Operation {
 
-    public SipushOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 3);
-    }
-
     @FieldOrder(index = 2)
     private short s;
 

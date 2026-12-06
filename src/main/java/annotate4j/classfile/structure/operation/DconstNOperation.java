@@ -6,10 +6,6 @@ package annotate4j.classfile.structure.operation;
  */
 public class DconstNOperation extends Operation {
 
-    public DconstNOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 1);
-    }
-
     public String getMnemonic() {
         return "dconst_" + (getOpcode() - 14);
     }

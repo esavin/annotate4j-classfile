@@ -6,10 +6,6 @@ package annotate4j.classfile.structure.operation;
  */
 public class IloadNOperation extends Operation {
 
-    public IloadNOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 1);
-    }
-
     public String getMnemonic() {
         return "iload_" + (getOpcode() - 26);
     }

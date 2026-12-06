@@ -231,6 +231,13 @@ public class Operation implements HasInheritor<Operation> {
 
     private Stack<Object> stack;
 
+    /** The list this instruction belongs to; injected by the loader, it carries the state of the load. */
+    private OperationList operationList;
+
+    private int opcodeOffset = -1;
+
+    private int opcodeLength = -1;
+
     public Operation() {
     }
 
@@ -314,5 +321,45 @@ public class Operation implements HasInheritor<Operation> {
 
     public void setCode(byte[] code) {
         this.code = code;
+    }
+
+    public OperationList getOperationList() {
+        return operationList;
+    }
+
+    public void setOperationList(OperationList operationList) {
+        this.operationList = operationList;
+    }
+
+    /**
+     * The offset of the opcode of this instruction in the {@code code[]} array of its method,
+     * or {@code -1} if the instruction was not read from a {@code code[]} array. While the
+     * loader is reading the instruction the offset is the one it published in the root
+     * {@link OperationList}: the instruction is not stored in the list yet, and a switch
+     * needs its own offset for the padding it is about to read. After the read it is the
+     * offset the loader stored on the instruction.
+     */
+    public int getOpcodeOffset() {
+        if (opcodeOffset >= 0 || operationList == null) {
+            return opcodeOffset;
+        }
+        return operationList.getCurrentOpcodeOffset();
+    }
+
+    public void setOpcodeOffset(int opcodeOffset) {
+        this.opcodeOffset = opcodeOffset;
+    }
+
+    /**
+     * The length of this instruction in bytes as it was read from {@code code[]} — opcode,
+     * padding and operands — or {@code -1} if the instruction was not read from a
+     * {@code code[]} array.
+     */
+    public int getOpcodeLength() {
+        return opcodeLength;
+    }
+
+    public void setOpcodeLength(int opcodeLength) {
+        this.opcodeLength = opcodeLength;
     }
 }

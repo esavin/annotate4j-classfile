@@ -11,10 +11,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class InvokeDynamicOperation extends Operation {
 
-    public InvokeDynamicOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 5);
-    }
-
     @FieldOrder(index = 2)
     private short index;
 

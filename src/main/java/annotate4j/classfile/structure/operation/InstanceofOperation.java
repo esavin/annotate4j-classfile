@@ -8,10 +8,6 @@ import annotate4j.core.bin.annotation.FieldOrder;
  */
 public class InstanceofOperation extends Operation {
 
-    public InstanceofOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 3);
-    }
-
     @FieldOrder(index = 2)
     private short index;
 

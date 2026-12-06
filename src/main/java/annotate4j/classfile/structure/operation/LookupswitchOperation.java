@@ -24,27 +24,23 @@ public class LookupswitchOperation extends Operation {
     @ContainerSize(fieldName = "matchOffsetsCount")
     private int[] matchOffsets;
 
-    public LookupswitchOperation() {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 1);
-    }
-
     public byte[] getPaddingBytes() {
         return paddingBytes;
     }
 
     public void setPaddingBytes(byte[] paddingBytes) {
-        OperationList.setCodePosition(OperationList.getCodePosition() + getPadding());
-
         this.paddingBytes = paddingBytes;
     }
 
     /**
      * The number of padding bytes between the opcode and the default value: the default
      * value must start at an offset that is a multiple of 4 from the start of the code
-     * array, so the padding is 0 to 3 bytes — 0 when the position is already aligned.
+     * array, so the padding is 0 to 3 bytes — 0 when the byte after the opcode is already
+     * aligned. The offset of the opcode comes from the load: while the instruction is
+     * being read it is the offset the loader published in the root operation list.
      */
     public int getPadding() {
-        return (4 - OperationList.getCodePosition() % 4) % 4;
+        return (4 - (getOpcodeOffset() + 1) % 4) % 4;
     }
 
 
@@ -53,7 +49,6 @@ public class LookupswitchOperation extends Operation {
     }
 
     public void setDefaultValue(int defaultValue) {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 4);
         this.defaultValue = defaultValue;
     }
 
@@ -62,7 +57,6 @@ public class LookupswitchOperation extends Operation {
     }
 
     public void setNpairsCount(int npairsCount) {
-        OperationList.setCodePosition(OperationList.getCodePosition() + 4);
         this.npairsCount = npairsCount;
     }
 
@@ -71,7 +65,6 @@ public class LookupswitchOperation extends Operation {
     }
 
     public void setMatchOffsets(int[] matchOffsets) {
-        OperationList.setCodePosition(OperationList.getCodePosition() + matchOffsets.length * 4);
         this.matchOffsets = matchOffsets;
     }
 
