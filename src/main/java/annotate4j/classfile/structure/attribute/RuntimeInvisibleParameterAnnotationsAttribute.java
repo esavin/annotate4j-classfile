@@ -1,6 +1,7 @@
 package annotate4j.classfile.structure.attribute;
 
 import annotate4j.classfile.structure.annotation.ParameterAnnotation;
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.ContainerSize;
 import annotate4j.core.bin.annotation.FieldOrder;
 
@@ -9,6 +10,7 @@ import java.util.List;
 /**
  * @author Eugene Savin
  */
+@Since(major = 49)
 public class RuntimeInvisibleParameterAnnotationsAttribute extends Attribute {
 
     @FieldOrder(index = 3)

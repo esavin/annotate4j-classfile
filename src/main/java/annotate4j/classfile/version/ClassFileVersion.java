@@ -113,6 +113,33 @@ public record ClassFileVersion(int major, int minor) implements Comparable<Class
     }
 
     /**
+     * The version a structure of the model first appeared in: the {@link Since} its class
+     * carries, or {@code null} when it carries none — everything that exists since 45.3,
+     * which is defined in every version of the class file format.
+     *
+     * @param structureType the class of a structure of the model
+     * @return the {@code @Since} of the class as a version, or {@code null}
+     */
+    public static ClassFileVersion introducedIn(Class<?> structureType) {
+        Since since = structureType.getAnnotation(Since.class);
+        return since == null ? null : new ClassFileVersion(since.major(), since.minor());
+    }
+
+    /**
+     * Whether this version of the class file format defines a structure of the given class:
+     * {@link #defines(ClassFileVersion)} of the version the class is marked with, and true
+     * for a class that is not marked at all. This is the one comparison the validator makes
+     * between a structure and the version of the file.
+     *
+     * @param structureType the class of a structure of the model
+     * @return {@code true} when a class file of this version may contain the structure
+     */
+    public boolean defines(Class<?> structureType) {
+        ClassFileVersion since = introducedIn(structureType);
+        return since == null || defines(since);
+    }
+
+    /**
      * The order of the versions: by major version, then by minor version, so that a preview
      * class file comes after the final format of its release and before the next release —
      * {@code 58.0 < 58.65535 < 59.0}.

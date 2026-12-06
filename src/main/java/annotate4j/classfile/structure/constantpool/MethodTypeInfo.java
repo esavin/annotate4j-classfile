@@ -1,11 +1,13 @@
 package annotate4j.classfile.structure.constantpool;
 
+import annotate4j.classfile.version.Since;
 import annotate4j.core.bin.annotation.FieldOrder;
 
 /**
  * The CONSTANT_MethodType_info structure is used to represent a method type:
  */
 
+@Since(major = 51)
 public class MethodTypeInfo extends ConstantPoolItem {
 
     /**
