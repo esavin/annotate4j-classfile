@@ -109,11 +109,16 @@ public class Attribute implements HasInheritor<Attribute> {
     public Class<? extends Attribute> getInheritor() throws InheritorNotFoundException {
 
         // attribute_name_index is a u2 kept in a short: its unsigned value addresses the pool
-        ConstantPoolItem cp = constantPoolList.get((attributeNameIndex & 0xFFFF) - 1);
+        int index = attributeNameIndex & 0xFFFF;
+        if (index == 0 || index > constantPoolList.size()) {
+            throw new InheritorNotFoundException("attribute_name_index is " + index
+                    + ", outside the constant pool of " + constantPoolList.size() + " entries");
+        }
+        ConstantPoolItem cp = constantPoolList.get(index - 1);
         if (!(cp instanceof Utf8Info)) {
-            throw new InheritorNotFoundException("Provided incorrect index in constantPool: " + attributeNameIndex + " class: " + cp.getClass().getName() +
-                    ", the class should be instance of Utf8Info\n" +
-                    "constantPoolList: " + constantPoolList.toString());
+            throw new InheritorNotFoundException("attribute_name_index is " + index + ", a "
+                    + (cp == null ? "second position of a two-position entry" : cp.getClass().getName())
+                    + " in the constant pool, not a CONSTANT_Utf8_info");
         }
         Utf8Info info = (Utf8Info) cp;
         byte[] b = info.getBytes();
