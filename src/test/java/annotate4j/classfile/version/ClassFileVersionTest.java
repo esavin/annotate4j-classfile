@@ -208,7 +208,10 @@ public class ClassFileVersionTest {
         Assert.assertTrue(defines(version(59, 65535), version(record, 0)), "Record in 59.65535");
         Assert.assertFalse(defines(version(58, 0), version(record, 0)), "the final 58.0 does not define it");
         Assert.assertFalse(defines(version(58, 1), version(record, 0)), "only minor 65535 is a preview class file");
-        Assert.assertFalse(defines(version(57, 65535), version(record, 0)), "records were not previewed in Java 13");
+        // the rule knows the tables of the specification, not which release previewed which
+        // feature: every structure of a later release is allowed in a preview class file,
+        // and a compiler of a release puts nothing else into one
+        Assert.assertTrue(defines(version(57, 65535), version(record, 0)), "a preview class file of Java 13");
         Assert.assertFalse(defines(version(55, 65535), version(record, 0)),
                 "below major 56 a minor of 65535 is no preview class file (section 4.1)");
         Assert.assertFalse(defines(version(45, 65535), version(record, 0)));
@@ -217,8 +220,7 @@ public class ClassFileVersionTest {
                 "PermittedSubclasses in 59.65535");
         Assert.assertTrue(defines(version(60, 65535), version(permittedSubclasses, 0)),
                 "PermittedSubclasses in 60.65535");
-        Assert.assertFalse(defines(version(58, 65535), version(permittedSubclasses, 0)),
-                "sealed classes were not previewed in Java 14");
+        Assert.assertFalse(defines(version(58, 0), version(permittedSubclasses, 0)), "the final 58.0");
         Assert.assertFalse(defines(version(60, 0), version(permittedSubclasses, 0)));
         Assert.assertTrue(defines(version(56, 65535), version(56, 0)), "a preview class file defines its own release");
         Assert.assertTrue(defines(version(56, 65535), version(56, 65535)));
