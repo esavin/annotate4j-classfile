@@ -13,11 +13,15 @@ import annotate4j.core.bin.exceptions.FieldReadException;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author Eugene Savin
  */
 public class CodeAttribute extends Attribute implements HasAttributeList {
+
+    private static final Logger log = Logger.getLogger(CodeAttribute.class.getName());
 
     @FieldOrder(index = 3)
     private short maxStack;
@@ -33,6 +37,9 @@ public class CodeAttribute extends Attribute implements HasAttributeList {
     private byte[] code;
 
     private transient OperationList operationList;
+
+    /** The parse error of the instruction list, kept instead of being swallowed; not a field of the format. */
+    private transient FieldReadException operationListError;
 
     @FieldOrder(index = 7)
     private short exceptionTableLength;
@@ -71,19 +78,40 @@ public class CodeAttribute extends Attribute implements HasAttributeList {
 
     public void setCode(byte[] code) {
         this.code = code;
-        Loader loader = new OperationListLoader(new ByteArrayInputStream(code), new OperationList(code));
+        OperationList root = new OperationList(code);
+        Loader loader = new OperationListLoader(new ByteArrayInputStream(code), root);
         try {
             this.operationList = (OperationList) loader.load();
+            this.operationListError = null;
             for (Operation operation: operationList.getOperations()){
                 operation.setConstantPoolList(constantPoolList);
             }
         } catch(FieldReadException fre){
-            fre.printStackTrace();
+            // the derived representation failed, the file did not: code[] stays authoritative
+            this.operationList = null;
+            int offset = root.getCurrentOpcodeOffset();
+            this.operationListError = new FieldReadException("The instruction list of the Code attribute"
+                    + " could not be parsed: the instruction at offset " + offset + " of code[] could not be read: "
+                    + fre.getMessage(), fre);
+            log.log(Level.FINE, "The instruction list of a Code attribute could not be parsed:"
+                    + " the instruction at offset " + offset + " of code[] could not be read: " + fre.getMessage());
         }
     }
 
     public OperationList getOperationList() {
         return operationList;
+    }
+
+    /**
+     * The error that kept the instruction list of this attribute from being parsed, or
+     * {@code null} if the list was parsed. A {@code code[]} array the model cannot decode —
+     * an undefined opcode, a truncated instruction — does not break reading and writing:
+     * the raw {@link #getCode() code[]} stays authoritative and the file round-trips byte
+     * for byte; only the derived {@link #getOperationList() instruction list} is
+     * unavailable, and this error says why and at which offset of {@code code[]}.
+     */
+    public FieldReadException getOperationListError() {
+        return operationListError;
     }
 
     public int getCodeLength() {

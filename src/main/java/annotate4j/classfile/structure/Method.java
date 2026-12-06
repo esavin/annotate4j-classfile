@@ -18,11 +18,15 @@ import java.io.ByteArrayInputStream;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * @author Eugene Savin
  */
 public class Method implements HasDescriptorIndex, HasAttributeList {
+
+    private final static Logger log = Logger.getLogger(Method.class.getName());
     private final static Map<Short, String> methodAccessAndPropertyFlags;
     static {
      methodAccessAndPropertyFlags = new HashMap<>();
@@ -84,7 +88,8 @@ public class Method implements HasDescriptorIndex, HasAttributeList {
         try {
             typeList = (TypeList) loader.load();
         } catch (FieldReadException e) {
-            e.printStackTrace();
+            log.log(Level.FINE, "The method descriptor " + descriptor
+                    + " could not be parsed: " + e.getMessage());
         }
         return typeList;
     }
