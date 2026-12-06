@@ -1,6 +1,7 @@
 package annotate4j.classfile.validation;
 
 import annotate4j.classfile.structure.ClassFile;
+import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
 
 import java.util.List;
 import java.util.Objects;
@@ -37,7 +38,13 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
      * A validator with every rule of the library.
      */
     public RuleBasedClassFileValidator() {
-        this(List.of());
+        this(defaultRules());
+    }
+
+    /** Every rule of the library, in the order of their ids. */
+    private static List<ValidationRule> defaultRules() {
+        return List.of(
+                new MajorVersionRangeRule());
     }
 
     /**
