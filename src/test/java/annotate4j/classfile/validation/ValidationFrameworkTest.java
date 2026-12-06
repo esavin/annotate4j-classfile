@@ -164,9 +164,10 @@ public class ValidationFrameworkTest {
         Assert.assertTrue(trace.contains("checkAttributes CODE @ " + task + " / attribute «Code»"), "the attribute list of Code");
         Assert.assertTrue(trace.contains("checkAttribute CODE @ " + task + " / attribute «Code» / attribute «LineNumberTable»"),
                 "an attribute of Code, addressed through the method and the Code attribute: " + trace);
-        Assert.assertEquals(count(trace, "checkOperation @ " + task + " / attribute «Code» / instruction #"),
+        Assert.assertEquals(count(trace, "checkOperation @ " + task + " / attribute «Code» / code["),
                 instructions(classFile, indexOfMethod(classFile, "task")), "every instruction of the method");
-        Assert.assertTrue(trace.contains("checkOperation @ " + task + " / attribute «Code» / instruction #1"), "numbered from 1");
+        Assert.assertTrue(trace.contains("checkOperation @ " + task + " / attribute «Code» / code[0]"),
+                "addressed by the offset of its opcode in code[]");
 
         for (String name : List.of("Signature", "SourceFile", "Deprecated", "NestMembers", "BootstrapMethods", "InnerClasses")) {
             Assert.assertTrue(trace.contains("checkAttribute CLASS_FILE @ class / attribute «" + name + "»"), "class attribute " + name);
@@ -388,7 +389,7 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "rowLocation", types(String.class, String.class, int.class), "class / attribute «InnerClasses»", "classes", 2),
                 "class / attribute «InnerClasses» / classes[2]");
         Assert.assertEquals(call(context, "instructionLocation", "method #3 «foo» (I) / attribute «Code»", 57),
-                "method #3 «foo» (I) / attribute «Code» / instruction #57");
+                "method #3 «foo» (I) / attribute «Code» / code[57]", "the offset of the opcode in code[]");
         Assert.assertEquals(call(context, "fieldLocation", types(int.class, Field.class), 2, null), "field #2", "a field without a name");
         Assert.assertEquals(call(context, "methodLocation", types(int.class, Method.class), 3, null), "method #3");
         Method named = new Method();
