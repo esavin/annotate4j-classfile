@@ -5,6 +5,7 @@ import annotate4j.classfile.validation.rule.AccStrictFlagRule;
 import annotate4j.classfile.validation.rule.AttributeLengthRule;
 import annotate4j.classfile.validation.rule.AttributeLocationRule;
 import annotate4j.classfile.validation.rule.ClassInitializerRule;
+import annotate4j.classfile.validation.rule.CodeAttributeRule;
 import annotate4j.classfile.validation.rule.ConstantPoolTagRule;
 import annotate4j.classfile.validation.rule.InnerClassesOuterClassRule;
 import annotate4j.classfile.validation.rule.InvokeDynamicRule;
@@ -78,7 +79,8 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new SubroutineInstructionRule(),
                 new UnassignedAccessFlagRule(),
                 new AttributeLocationRule(),
-                new AttributeLengthRule());
+                new AttributeLengthRule(),
+                new CodeAttributeRule());
     }
 
     /**
