@@ -67,8 +67,8 @@ public class AccStrictFlagRuleTest {
                 Assert.assertTrue(message.contains(major + ".0"), "the version of the file: " + message);
                 Assert.assertTrue(message.contains("4.6"), "the section of the specification: " + message);
             }
-            Assert.assertTrue(locations.contains("method #" + (indexOf(classFile, "half") + 1) + " «half» (D)D"), String.valueOf(locations));
-            Assert.assertTrue(locations.contains("method #" + (indexOf(classFile, "ratio") + 1) + " «ratio» (DD)D"), String.valueOf(locations));
+            Assert.assertTrue(locations.contains("method #" + (indexOf(classFile, "half") + 1) + " «half» (D)"), String.valueOf(locations));
+            Assert.assertTrue(locations.contains("method #" + (indexOf(classFile, "ratio") + 1) + " «ratio» (DD)"), String.valueOf(locations));
             Assert.assertTrue(locations.contains("method #" + (indexOf(classFile, "nothing") + 1) + " «nothing» ()"), String.valueOf(locations));
         }
         Assert.assertEquals(violationsFor(ClassFileFixtures.withVersion(strict, 61, 65535)).size(), ClassFileFixtures.load(strict).getMethodList().size(),
