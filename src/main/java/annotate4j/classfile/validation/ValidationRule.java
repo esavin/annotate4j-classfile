@@ -235,9 +235,9 @@ public interface ValidationRule {
 
     /**
      * One instruction of a {@code Code} attribute, at the address of the attribute
-     * followed by {@code "/ instruction #<i>n</i>"} — the position of the instruction in
-     * the list, from 1. Only the instructions of a {@code code[]} array that the model
-     * could decode are visited.
+     * followed by {@code "/ code[<i>offset</i>]"} — the offset of the opcode of the
+     * instruction in the {@code code[]} array of the method. Only the instructions of a
+     * {@code code[]} array that the model could decode are visited.
      *
      * @param code       the {@code Code} attribute
      * @param index      the position of the instruction, from 1

@@ -134,7 +134,7 @@ final class ClassFileWalker {
         }
     }
 
-    /** The instructions of a Code attribute that the model could decode. */
+    /** The instructions of a Code attribute that the model could decode, addressed by the offset of their opcode in code[]. */
     private void walkOperations(CodeAttribute code, String location) {
         OperationList operationList = code.getOperationList();
         List<Operation> operations = operationList == null ? null : operationList.getOperations();
@@ -144,7 +144,8 @@ final class ClassFileWalker {
                 continue;
             }
             int number = i + 1;
-            dispatch(context.instructionLocation(location, number), (rule, l) -> rule.checkOperation(code, number, operation, l, context));
+            dispatch(context.instructionLocation(location, operation.getOpcodeOffset()),
+                    (rule, l) -> rule.checkOperation(code, number, operation, l, context));
         }
     }
 

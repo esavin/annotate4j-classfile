@@ -481,14 +481,17 @@ public final class ValidationContext {
 
     /**
      * The address of an instruction of a {@code Code} attribute: the address of the
-     * attribute followed by {@code "/ instruction #<i>n</i>"}.
+     * attribute followed by {@code "/ code[<i>offset</i>]"}, the offset of the opcode of
+     * the instruction in the {@code code[]} array of the method
+     * ({@code Operation.getOpcodeOffset()}); {@code -1} when the instruction was not read
+     * from a {@code code[]} array.
      *
      * @param ownerLocation the address of the {@code Code} attribute
-     * @param number        the position of the instruction in the list, from 1
+     * @param offset        the offset of the opcode of the instruction in {@code code[]}
      * @return the address of the instruction
      */
-    public String instructionLocation(String ownerLocation, int number) {
-        return ownerLocation + " / instruction #" + number;
+    public String instructionLocation(String ownerLocation, int offset) {
+        return ownerLocation + " / code[" + offset + "]";
     }
 
     /** The name between « and », or nothing when there is no name. */
