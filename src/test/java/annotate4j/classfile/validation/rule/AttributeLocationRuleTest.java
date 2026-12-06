@@ -54,9 +54,9 @@ public class AttributeLocationRuleTest {
         builder.method(0x0001, "m", "()V").code(new byte[]{(byte) 0xb1}).attribute("ConstantValue", new byte[]{0, 1});
         List<Violation> violations = violationsFor(builder.build(52, 0));
         Assert.assertEquals(violations.size(), 3, String.valueOf(violations));
-        assertMisplaced(violations.get(0), "class / attribute «Code»", "Code", "method_info");
-        assertMisplaced(violations.get(1), "field #1 «f» / attribute «SourceFile»", "SourceFile", "ClassFile");
-        assertMisplaced(violations.get(2), "method #1 «m» () / attribute «ConstantValue»", "ConstantValue", "field_info");
+        assertMisplaced(violations.get(0), "field #1 «f» / attribute «SourceFile»", "SourceFile", "ClassFile");
+        assertMisplaced(violations.get(1), "method #1 «m» () / attribute «ConstantValue»", "ConstantValue", "field_info");
+        assertMisplaced(violations.get(2), "class / attribute «Code»", "Code", "method_info");
     }
 
     @Test
@@ -66,8 +66,8 @@ public class AttributeLocationRuleTest {
         builder.method(0x0001, "m", "()V").attribute("StackMapTable", new byte[]{0, 0});
         List<Violation> violations = violationsFor(builder.build(52, 0));
         Assert.assertEquals(violations.size(), 2, String.valueOf(violations));
-        assertMisplaced(violations.get(0), "class / attribute «LineNumberTable»", "LineNumberTable", "Code");
-        assertMisplaced(violations.get(1), "method #1 «m» () / attribute «StackMapTable»", "StackMapTable", "Code");
+        assertMisplaced(violations.get(0), "method #1 «m» () / attribute «StackMapTable»", "StackMapTable", "Code");
+        assertMisplaced(violations.get(1), "class / attribute «LineNumberTable»", "LineNumberTable", "Code");
     }
 
     @Test
@@ -99,9 +99,9 @@ public class AttributeLocationRuleTest {
         builder.method(0x0001, "m", "()V").code(new byte[]{(byte) 0xb1}).code(new byte[]{(byte) 0xb1});
         List<Violation> violations = violationsFor(builder.build(52, 0));
         Assert.assertEquals(violations.size(), 3, "the second occurrence of each: " + violations);
-        Assert.assertEquals(violations.get(0).location(), "class / attribute «SourceFile»");
-        Assert.assertEquals(violations.get(1).location(), "field #1 «f» / attribute «ConstantValue»");
-        Assert.assertEquals(violations.get(2).location(), "method #1 «m» () / attribute «Code»");
+        Assert.assertEquals(violations.get(0).location(), "field #1 «f» / attribute «ConstantValue»");
+        Assert.assertEquals(violations.get(1).location(), "method #1 «m» () / attribute «Code»");
+        Assert.assertEquals(violations.get(2).location(), "class / attribute «SourceFile»");
         for (Violation violation : violations) {
             Assert.assertTrue(violation.message().contains("at most one"), violation.message());
         }
