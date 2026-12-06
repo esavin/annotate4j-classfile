@@ -9,6 +9,7 @@ import annotate4j.classfile.validation.rule.InterfaceMethodFlagsRule;
 import annotate4j.classfile.validation.rule.JavaBaseRequiresRule;
 import annotate4j.classfile.validation.rule.LoadableConstantRule;
 import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
+import annotate4j.classfile.validation.rule.MethodHandleReferenceRule;
 import annotate4j.classfile.validation.rule.MinorVersionRule;
 import annotate4j.classfile.validation.rule.ModuleConstantRule;
 import annotate4j.classfile.validation.rule.PredefinedAttributeRule;
@@ -65,6 +66,7 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new InterfaceMethodFlagsRule(),
                 new JavaBaseRequiresRule(),
                 new LoadableConstantRule(),
+                new MethodHandleReferenceRule(),
                 new ModuleConstantRule(),
                 new SubroutineInstructionRule());
     }
