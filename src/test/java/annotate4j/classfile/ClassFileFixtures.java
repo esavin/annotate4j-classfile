@@ -442,15 +442,34 @@ public final class ClassFileFixtures {
          * @return this builder
          */
         public ClassFileBuilder attribute(String name, byte[] info) {
+            attributes.add(attributeBytes(name, info.length, info));
+            return this;
+        }
+
+        /**
+         * An attribute of the class with a declared {@code attribute_length} of its own,
+         * for the tests of the length rule: the body is written as it is, after the
+         * declared length.
+         *
+         * @param name           the attribute name
+         * @param declaredLength the value of the {@code attribute_length} item
+         * @param info           the body of the attribute
+         * @return this builder
+         */
+        public ClassFileBuilder attribute(String name, int declaredLength, byte[] info) {
+            attributes.add(attributeBytes(name, declaredLength, info));
+            return this;
+        }
+
+        private byte[] attributeBytes(String name, int declaredLength, byte[] info) {
             int nameIndex = utf8(name);
             byte[] header = bytes(data -> {
                 data.writeShort(nameIndex);
-                data.writeInt(info.length);
+                data.writeInt(declaredLength);
             });
             byte[] attribute = Arrays.copyOf(header, header.length + info.length);
             System.arraycopy(info, 0, attribute, header.length, info.length);
-            attributes.add(attribute);
-            return this;
+            return attribute;
         }
 
         /**
@@ -514,14 +533,21 @@ public final class ClassFileFixtures {
              * @return this member
              */
             public Member attribute(String name, byte[] info) {
-                int nameIndex = utf8(name);
-                byte[] header = bytes(data -> {
-                    data.writeShort(nameIndex);
-                    data.writeInt(info.length);
-                });
-                byte[] attribute = Arrays.copyOf(header, header.length + info.length);
-                System.arraycopy(info, 0, attribute, header.length, info.length);
-                memberAttributes.add(attribute);
+                return attribute(name, info.length, info);
+            }
+
+            /**
+             * An attribute of the member with a declared {@code attribute_length} of its
+             * own, for the tests of the length rule: the body is written as it is, after
+             * the declared length.
+             *
+             * @param name           the attribute name
+             * @param declaredLength the value of the {@code attribute_length} item
+             * @param info           the body of the attribute
+             * @return this member
+             */
+            public Member attribute(String name, int declaredLength, byte[] info) {
+                memberAttributes.add(attributeBytes(name, declaredLength, info));
                 return this;
             }
 
