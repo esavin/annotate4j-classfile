@@ -16,6 +16,7 @@ import annotate4j.classfile.validation.rule.MinorVersionRule;
 import annotate4j.classfile.validation.rule.ModuleConstantRule;
 import annotate4j.classfile.validation.rule.PredefinedAttributeRule;
 import annotate4j.classfile.validation.rule.SubroutineInstructionRule;
+import annotate4j.classfile.validation.rule.UnassignedAccessFlagRule;
 
 import java.util.List;
 import java.util.Objects;
@@ -72,7 +73,8 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new LoadableConstantRule(),
                 new MethodHandleReferenceRule(),
                 new ModuleConstantRule(),
-                new SubroutineInstructionRule());
+                new SubroutineInstructionRule(),
+                new UnassignedAccessFlagRule());
     }
 
     /**
