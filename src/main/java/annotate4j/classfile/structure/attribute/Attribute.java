@@ -100,6 +100,10 @@ public class Attribute implements HasInheritor<Attribute> {
         this.constantPoolList = constantPoolList;
     }
 
+    public List<ConstantPoolItem> getConstantPoolList() {
+        return constantPoolList;
+    }
+
     @Override
     public Collection<Class<? extends Attribute>> getInheritors() {
         return m.values();
