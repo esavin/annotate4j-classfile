@@ -9,6 +9,17 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The class file corpus of the tests depends on the JDK: the image of JDK 21
+        # yields class files of version 65.0, the image of JDK 25 of 69.0, and only
+        # JDK 25 compiles --release 22..25 and the preview version 69.65535.
+        java: ['21', '25']
+    env:
+      # The corpus compiles the 51.0 sources with the javac of a JDK 17 (--release 7);
+      # the tests read the home from this variable (plan task 4.2).
+      JDK17_HOME: /usr/lib/jvm/java-17-openjdk-amd64
     steps:
       # annotate4j-classfile depends on annotate4j-core, which is a separate
       # repository and is not published to a remote repository: check it out
@@ -24,12 +35,17 @@ jobs:
         with:
           path: annotate4j-classfile
 
-      - name: Set up JDK 21
+      - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: ${{ matrix.java }}
           cache: maven
+
+      # JDK 17 is installed next to the matrix JDK for the 51.0 sources of the corpus:
+      # its javac is the last one that accepts --release 7.
+      - name: Install JDK 17
+        run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
 
       - name: Install annotate4j-core
         working-directory: annotate4j-core
@@ -38,3 +54,40 @@ jobs:
       - name: Build and test annotate4j-classfile
         working-directory: annotate4j-classfile
         run: mvn -B verify
+
+  # The acceptance run of the plan over the whole image of the running JDK, a separate
+  # job so the ordinary build stays fast: every class file of jrt:/ is read, written
+  # back and compared byte for byte, and every Code attribute passes the instruction
+  # check. The sweep exits with 1 and prints RESULT: FAILURES when a class file fails.
+  jdk-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout annotate4j-core
+        uses: actions/checkout@v4
+        with:
+          repository: esavin/annotate4j-core
+          path: annotate4j-core
+
+      - name: Checkout annotate4j-classfile
+        uses: actions/checkout@v4
+        with:
+          path: annotate4j-classfile
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Install annotate4j-core
+        working-directory: annotate4j-core
+        run: mvn -B install
+
+      - name: Package annotate4j-classfile
+        working-directory: annotate4j-classfile
+        run: mvn -B -DskipTests package
+
+      - name: Sweep the whole JDK image
+        working-directory: annotate4j-classfile
+        run: java -Xss16m -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar annotate4j.classfile.handler.ImageSweep --ops jrt:/
