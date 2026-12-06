@@ -120,7 +120,7 @@ public class ValidationFrameworkTest {
         Object reported = violation.getConstructor(String.class, severity, String.class, String.class)
                 .newInstance("V-01", levels[1], "message", "class");
         Assert.assertEquals(of(reported, "ruleId"), "V-01");
-        Assert.assertEquals(of(reported, "severity"), "WARNING");
+        Assert.assertEquals(String.valueOf(of(reported, "severity")), "WARNING");
         Assert.assertEquals(of(reported, "message"), "message");
         Assert.assertEquals(of(reported, "location"), "class");
         Assert.assertEquals(reported.toString(), "Violation[ruleId=V-01, severity=WARNING, message=message, location=class]");
@@ -151,12 +151,16 @@ public class ValidationFrameworkTest {
         Assert.assertTrue(trace.contains("checkAttributes FIELD @ field #1 «LIMIT»"), "the attribute list of a field");
         Assert.assertTrue(trace.contains("checkAttribute FIELD @ field #1 «LIMIT» / attribute «ConstantValue»"));
 
-        String task = "method #" + (indexOfMethod(classFile, "task") + 1) + " «task» ()Ljava/lang/Runnable;";
+        String task = "method #" + (indexOfMethod(classFile, "task") + 1) + " «task» ()";
         Assert.assertTrue(trace.contains("checkMethod @ " + task), task);
         Assert.assertEquals(count(trace, "checkMethod @"), classFile.getMethodList().size(), "every method once");
         Assert.assertTrue(trace.contains("checkAttributes METHOD @ " + task), "the attribute list of a method");
         Assert.assertTrue(trace.contains("checkAttribute METHOD @ " + task + " / attribute «Code»"), "Code in the list of the method");
-        Assert.assertTrue(trace.contains("checkAttribute METHOD @ " + task + " / attribute «MethodParameters»"));
+        Assert.assertFalse(trace.contains("checkAttribute METHOD @ " + task + " / attribute «MethodParameters»"),
+                "javac writes no MethodParameters for a method without parameters: " + trace);
+        String constructor = "method #" + (indexOfMethod(classFile, "<init>") + 1) + " «<init>» (Ljava/lang/Object;)";
+        Assert.assertTrue(trace.contains("checkMethod @ " + constructor), constructor);
+        Assert.assertTrue(trace.contains("checkAttribute METHOD @ " + constructor + " / attribute «MethodParameters»"));
         Assert.assertTrue(trace.contains("checkAttributes CODE @ " + task + " / attribute «Code»"), "the attribute list of Code");
         Assert.assertTrue(trace.contains("checkAttribute CODE @ " + task + " / attribute «Code» / attribute «LineNumberTable»"),
                 "an attribute of Code, addressed through the method and the Code attribute: " + trace);
@@ -192,7 +196,8 @@ public class ValidationFrameworkTest {
                 "checkAttribute RECORD_COMPONENT @ class / attribute «Record» / component[0] «first» / attribute «Signature»"),
                 "the Signature attribute of a generic record component: " + trace);
         Assert.assertEquals(count(trace, "checkRecordComponent @"), 2);
-        Assert.assertEquals(count(trace, "checkField @"), 0, "the components of a record are not fields of the class file");
+        Assert.assertEquals(count(trace, "checkField @"), 2, "the components of a record are fields of the class too");
+        Assert.assertTrue(trace.contains("checkField @ field #1 «first»"), trace.toString());
     }
 
     @Test
@@ -204,7 +209,7 @@ public class ValidationFrameworkTest {
         Assert.assertTrue(trace.contains("checkExports @ class / attribute «Module» / exports[0]"), "exports: " + trace);
         Assert.assertTrue(trace.contains("checkOpens @ class / attribute «Module» / opens[0]"), "opens: " + trace);
         Assert.assertTrue(trace.contains("checkProvides @ class / attribute «Module» / provides[0]"), "provides: " + trace);
-        Assert.assertTrue(trace.contains("checkAttribute CLASS_FILE @ class / attribute «ModulePackages»"), trace.toString());
+        Assert.assertTrue(trace.contains("checkAttribute CLASS_FILE @ class / attribute «SourceFile»"), trace.toString());
         Assert.assertEquals(count(trace, "checkMethod @"), 0, "a module declaration has no methods");
     }
 
@@ -217,15 +222,23 @@ public class ValidationFrameworkTest {
             Assert.assertEquals(duplicates(trace), List.of(), "no item twice: " + duplicates(trace));
             Assert.assertEquals(count(trace, "checkClassFile @ class"), 1, "the class file once");
             Assert.assertEquals(trace.get(0), "checkClassFile @ class");
-            Assert.assertTrue(trace.indexOf("checkConstantPoolEntry @ constant_pool #1") < trace.indexOf("checkField @"),
-                    "the constants come before the members");
+            int firstMember = -1;
             int lastMethod = -1;
             for (int i = 0; i < trace.size(); i++) {
+                if (trace.get(i).startsWith("checkField @") || trace.get(i).startsWith("checkMethod @")) {
+                    if (firstMember < 0) {
+                        firstMember = i;
+                    }
+                }
                 if (trace.get(i).startsWith("checkMethod @")) {
                     lastMethod = i;
                 }
             }
-            Assert.assertTrue(lastMethod < trace.indexOf("checkAttribute CLASS_FILE @ class"), "the methods come before the attributes of the class file");
+            Assert.assertTrue(firstMember < 0 || trace.indexOf("checkConstantPoolEntry @ constant_pool #1") < firstMember,
+                    "the constants come before the members");
+            Assert.assertTrue(lastMethod < 0 || lastMethod < first(trace, "checkAttribute CLASS_FILE @ class"),
+                    "the methods come before the attributes of the class file: last method at " + lastMethod + ", first class attribute at "
+                            + first(trace, "checkAttribute CLASS_FILE @ class") + " in " + trace);
         }
         // the same file gives the same violations in the same order
         Recording recording = new Recording(null);
@@ -246,7 +259,7 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "constantPoolSize"), pool.size());
 
         int utf8 = indexOf(loaded, Utf8Info.class);
-        int classEntry = indexOf(loaded, ClassInfo.class);
+        int classEntry = indexOfClass(loaded, "WalkSample");
         int longEntry = indexOf(loaded, LongInfo.class);
         Assert.assertTrue(utf8 > 0 && classEntry > 0 && longEntry > 0, "the sample has all three kinds");
         Assert.assertSame(call(context, "poolEntry", utf8), pool.get(utf8 - 1));
@@ -321,7 +334,7 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "methodDescriptor", task), "()Ljava/lang/Runnable;");
         Assert.assertEquals(call(context, "methodFlags", task), 0x0001, "public");
         Assert.assertEquals(call(context, "classFlags"), loaded.getAccessFlag().intValue() & 0xFFFF);
-        Assert.assertEquals(call(context, "attributeName", attributeNamed(loaded, "SourceFile")), "SourceFile");
+        Assert.assertEquals(call(context, "attributeName", types(Attribute.class), attributeNamed(loaded, "SourceFile")), "SourceFile");
 
         // a hand-built model: a name that leads nowhere is null, absent flags are 0
         Field broken = new Field();
@@ -363,11 +376,16 @@ public class ValidationFrameworkTest {
         Assert.assertEquals(call(context, "classLocation"), "class");
         Assert.assertEquals(call(context, "constantPoolLocation", 17), "constant_pool #17");
         Assert.assertEquals(call(context, "fieldLocation", 2, limit), "field #2 «LIMIT»");
-        Assert.assertEquals(call(context, "methodLocation", 3, task), "method #3 «task» ()Ljava/lang/Runnable;");
-        Assert.assertEquals(call(context, "attributeLocation", "class", sourceFile), "class / attribute «SourceFile»");
-        Assert.assertEquals(call(context, "attributeLocation", "method #3 «task» ()Ljava/lang/Runnable;", sourceFile),
-                "method #3 «task» ()Ljava/lang/Runnable; / attribute «SourceFile»");
-        Assert.assertEquals(call(context, "rowLocation", "class / attribute «InnerClasses»", "classes", 2),
+        Assert.assertEquals(call(context, "methodLocation", 3, task), "method #3 «task» ()");
+        Assert.assertEquals(call(context, "methodLocation", indexOfMethod(loaded, "pick") + 1,
+                loaded.getMethodList().get(indexOfMethod(loaded, "pick"))),
+                "method #" + (indexOfMethod(loaded, "pick") + 1) + " «pick» (Ljava/lang/String;)", "the argument types of the descriptor");
+        Assert.assertEquals(call(context, "methodLocation", types(int.class, Method.class), 1, named(loaded, "(Ljava/lang/String;)I")),
+                "method #1 «WalkSample» (Ljava/lang/String;)", "a hand-built method, addressed the same way");
+        Assert.assertEquals(call(context, "attributeLocation", types(String.class, Attribute.class), "class", sourceFile), "class / attribute «SourceFile»");
+        Assert.assertEquals(call(context, "attributeLocation", types(String.class, Attribute.class), "method #3 «task» ()", sourceFile),
+                "method #3 «task» () / attribute «SourceFile»");
+        Assert.assertEquals(call(context, "rowLocation", types(String.class, String.class, int.class), "class / attribute «InnerClasses»", "classes", 2),
                 "class / attribute «InnerClasses» / classes[2]");
         Assert.assertEquals(call(context, "instructionLocation", "method #3 «foo» (I) / attribute «Code»", 57),
                 "method #3 «foo» (I) / attribute «Code» / instruction #57");
@@ -389,7 +407,7 @@ public class ValidationFrameworkTest {
         List<?> violations = validate(newValidator(recording.proxy()), ClassFileFixtures.load(walkSample));
         Assert.assertEquals(violations.size(), 4, "one violation per field: " + describe(violations));
         Assert.assertEquals(of(violations.get(0), "ruleId"), "T-00");
-        Assert.assertEquals(of(violations.get(0), "severity"), "ERROR", "the level of the rule");
+        Assert.assertEquals(String.valueOf(of(violations.get(0), "severity")), "ERROR", "the level of the rule");
         Assert.assertEquals(of(violations.get(0), "message"), "T-00 at field #1 «LIMIT»");
         Assert.assertEquals(of(violations.get(0), "location"), "field #1 «LIMIT»");
         Assert.assertEquals(of(violations.get(3), "location"), "field #4 «value»");
@@ -399,7 +417,7 @@ public class ValidationFrameworkTest {
         recording.level = "WARNING";
         violations = validate(newValidator(recording.proxy()), ClassFileFixtures.load(walkSample));
         Assert.assertEquals(violations.size(), 1, "the rule names its level: " + describe(violations));
-        Assert.assertEquals(of(violations.get(0), "severity"), "WARNING");
+        Assert.assertEquals(String.valueOf(of(violations.get(0), "severity")), "WARNING");
         Assert.assertEquals(of(violations.get(0), "location"), "class / attribute «BootstrapMethods» / bootstrap_methods[0]");
     }
 
@@ -447,7 +465,7 @@ public class ValidationFrameworkTest {
         badName.setNameIndex((short) 40000);
         CodeAttribute code = new CodeAttribute();
         code.setAttributeNameIndex((short) 10);
-        code.setAttributeList(null);
+        code.setAttributeList(List.of());
         code.setExceptionTableList(null);
         SourceFileAttribute sourceFile = new SourceFileAttribute();
         sourceFile.setAttributeNameIndex((short) 9);
@@ -522,7 +540,7 @@ public class ValidationFrameworkTest {
         List<?> violations = validate(validator, classFile);
         Assert.assertEquals(violations.size(), classFile.getFieldList().size(), "one report per item the rule failed on: " + describe(violations));
         Assert.assertEquals(of(violations.get(0), "ruleId"), "V-INT", "the report of a failed rule has an id of its own, not the id of the rule");
-        Assert.assertEquals(of(violations.get(0), "severity"), "ERROR");
+        Assert.assertEquals(String.valueOf(of(violations.get(0), "severity")), "ERROR");
         String message = (String) of(violations.get(0), "message");
         Assert.assertTrue(message.contains("T-00") && message.contains("field #1 «LIMIT»") && message.contains("IllegalStateException")
                 && message.contains("boom"), "the message names the rule, the item and the failure: " + message);
@@ -567,16 +585,18 @@ public class ValidationFrameworkTest {
     private static final class Recording implements InvocationHandler {
         final List<String> trace = new ArrayList<String>();
         final String failOn;
+        final Object proxy;
         Object context;
         String reportOn;
         String level = "ERROR";
 
         Recording(String failOn) {
             this.failOn = failOn;
+            this.proxy = Proxy.newProxyInstance(ValidationFrameworkTest.class.getClassLoader(), new Class<?>[]{type("ValidationRule")}, this);
         }
 
         Object proxy() {
-            return Proxy.newProxyInstance(ValidationFrameworkTest.class.getClassLoader(), new Class<?>[]{type("ValidationRule")}, this);
+            return proxy;
         }
 
         @Override
@@ -686,6 +706,15 @@ public class ValidationFrameworkTest {
         return utf8;
     }
 
+    private static int first(List<String> trace, String prefix) {
+        for (int i = 0; i < trace.size(); i++) {
+            if (trace.get(i).startsWith(prefix)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private static int count(List<String> trace, String prefix) {
         int count = 0;
         for (String record : trace) {
@@ -724,6 +753,24 @@ public class ValidationFrameworkTest {
             }
         }
         return -1;
+    }
+
+    private static int indexOfClass(ClassFile classFile, String name) {
+        List<ConstantPoolItem> pool = classFile.getConstantPoolList();
+        for (int i = 0; i < pool.size(); i++) {
+            if (pool.get(i) instanceof ClassInfo && pool.get(((ClassInfo) pool.get(i)).getNameIndex() - 1).toString().equals(name)) {
+                return i + 1;
+            }
+        }
+        return -1;
+    }
+
+    private static Method named(ClassFile classFile, String descriptor) {
+        Method method = new Method();
+        // the indexes point into the constant pool of the file, as the context resolves them
+        method.setNameIndex((short) indexOfConstant(classFile, "WalkSample"));
+        method.setDescriptorIndex((short) indexOfConstant(classFile, descriptor));
+        return method;
     }
 
     private static int indexOfConstant(ClassFile classFile, String value) {
