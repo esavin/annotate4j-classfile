@@ -86,6 +86,12 @@ final class Corpus {
     private static List<CorpusFile> allFiles;
 
     static {
+        // the corpus tests walk the files in parallel streams; the common pool defaults
+        // to processors - 1 threads, and the walks are the heavy part of the suite
+        if (System.getProperty("java.util.concurrent.ForkJoinPool.common.parallelism") == null) {
+            System.setProperty("java.util.concurrent.ForkJoinPool.common.parallelism",
+                    Integer.toString(Runtime.getRuntime().availableProcessors()));
+        }
         for (Map.Entry<String, String> artifact : ARTIFACTS.entrySet()) {
             SOURCES.add(new ArtifactSource(artifact.getKey(), artifact.getValue()));
         }
