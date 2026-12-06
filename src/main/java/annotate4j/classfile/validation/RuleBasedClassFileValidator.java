@@ -16,8 +16,9 @@ import annotate4j.classfile.validation.rule.LoadableConstantRule;
 import annotate4j.classfile.validation.rule.MajorVersionRangeRule;
 import annotate4j.classfile.validation.rule.MethodHandleReferenceRule;
 import annotate4j.classfile.validation.rule.MinorVersionRule;
-import annotate4j.classfile.validation.rule.NestAndSealedClassRule;
 import annotate4j.classfile.validation.rule.ModuleConstantRule;
+import annotate4j.classfile.validation.rule.NestAndSealedClassRule;
+import annotate4j.classfile.validation.rule.PoolIndexRule;
 import annotate4j.classfile.validation.rule.PredefinedAttributeRule;
 import annotate4j.classfile.validation.rule.ReservedOpcodeRule;
 import annotate4j.classfile.validation.rule.SubroutineInstructionRule;
@@ -84,6 +85,7 @@ public class RuleBasedClassFileValidator implements ClassFileValidator {
                 new AttributeLengthRule(),
                 new CodeAttributeRule(),
                 new NestAndSealedClassRule(),
+                new PoolIndexRule(),
                 new ReservedOpcodeRule());
     }
 

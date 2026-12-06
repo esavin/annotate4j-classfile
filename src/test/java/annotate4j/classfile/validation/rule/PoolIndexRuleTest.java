@@ -86,7 +86,7 @@ public class PoolIndexRuleTest {
         Violation violation = violations.get(0);
         Assert.assertEquals(violation.ruleId(), "S-06");
         Assert.assertEquals(violation.severity(), Violation.Severity.ERROR);
-        Assert.assertEquals(violation.location(), "field #1 «BIG»");
+        Assert.assertEquals(violation.location(), "field #1", "the name is left out of the address: it is the broken index");
         Assert.assertTrue(violation.message().contains("name_index"), violation.message());
         Assert.assertTrue(violation.message().contains("0"), violation.message());
         Assert.assertTrue(violation.message().contains("4.1"), violation.message());
@@ -101,7 +101,8 @@ public class PoolIndexRuleTest {
         List<Violation> violations = violationsFor(model);
         Assert.assertEquals(violations.size(), 1, String.valueOf(violations));
         Violation violation = violations.get(0);
-        Assert.assertEquals(violation.location(), "method #" + position + " «pick» (LRich$Kind;)LRich$Kind;");
+        Assert.assertEquals(violation.location(), "method #" + position + " «pick»",
+                "the argument types are left out of the address: the descriptor index is the broken one");
         Assert.assertTrue(violation.message().contains("descriptor_index"), violation.message());
         Assert.assertTrue(violation.message().contains("400"), violation.message());
         Assert.assertTrue(violation.message().contains("constant_pool_count"), violation.message());
