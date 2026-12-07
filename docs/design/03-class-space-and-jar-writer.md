@@ -93,6 +93,29 @@ own major version. The version of a class file is its path's version, 0 outside
 without throwing on a malformed model: the name of the class behind {@code this_class},
 the name of the module behind the {@code Module} attribute.
 
+### The jar writer
+**File:** src/main/java/annotate4j/classfile/space/JarWriter.java
+**Purpose:** write a space back as a jar from what the space holds: an unchanged entry
+from its original bytes, a changed class file and a class added by hand from their models.
+**Features:**
+- The entries in the order of the space, each under its `outputPath()`.
+- A changed class file is dumped into a buffer of its own before its entry is started;
+  the dump of a model is the dumper of the project.
+- The zip entry gets the time, the comment and — when the source says it — the
+  compression method of the stored entry; a `STORED` entry needs its size and its CRC-32
+  before it is started, both computed from the content.
+- The jar goes to a temporary file next to the destination, created as an ordinary new
+  file; it is moved into place when it is closed and complete — with `ATOMIC_MOVE` when
+  the file system can, with a replace otherwise — and deleted whenever anything fails.
+- The hook of the tests: what happens after an entry, and how the finished file is moved
+  into place. The tests inject a lost disk and a failing move with it.
+
+**API / Interface:**
+```java
+public JarWriter(ClassSpace space)
+public JarWriteReport write(Path destination) throws IOException, FieldWriteException
+```
+
 ## Design Decisions
 
 - **A layer over the model.** The model is not told about paths, sources or other classes:
@@ -122,6 +145,14 @@ the name of the module behind the {@code Module} attribute.
   multi-release version that the space already holds is a duplicate; two entries that
   would be written under one path — whatever their kind — collide. The second check is
   what keeps several jars from writing two manifests or two descriptors under one name.
+- **The original bytes are the reference, not the model.** A class file that was not
+  changed is written from the bytes it was read from, not dumped from its model: the
+  promise "equal to the source" then holds for whatever the model makes of a file, and
+  the dump is spent on the changed class files only.
+- **The destination is replaced only by a complete file.** The jar is written to a
+  temporary sibling and moved into place at the end; a failure at any point — a model
+  that cannot be dumped, a lost disk in the middle, a failing move — costs the temporary
+  file, never the destination.
 - **The stamp is the currency of caches.** An analysis over the space (the reference
   linker of the plan, an edit plan) remembers the stamp it was built for and refuses to
   answer for another one; every change of the space advances the stamp by exactly one.
@@ -134,12 +165,16 @@ the name of the module behind the {@code Module} attribute.
 - src/main/java/annotate4j/classfile/space/ClassFileEntry.java - a class file with its model
 - src/main/java/annotate4j/classfile/space/ClassSpaceException.java - the space refuses a source
 - src/main/java/annotate4j/classfile/space/SourceReader.java - reads a source into entries
+- src/main/java/annotate4j/classfile/space/JarWriter.java - writes the entries of a space to a jar
+- src/main/java/annotate4j/classfile/space/JarWriteReport.java - what the writer found worth reporting
 - src/main/java/annotate4j/classfile/space/ClassNames.java - the names a model declares
 - src/main/java/annotate4j/classfile/space/MultiReleasePaths.java - the strict form of a versioned path
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors
 - src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: what the space refuses, and that it stays as it was
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts of the corpus
+- src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a space written back entry by entry
+- src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 
 ---
 *Last updated: 2026-12-07*

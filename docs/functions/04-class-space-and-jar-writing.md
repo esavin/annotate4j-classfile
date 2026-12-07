@@ -4,9 +4,10 @@
 
 Loads a set of class files into one **class space**: every class file of every source —
 jars (multi-release or not), directories, single class files — with the classes and the
-resources of the sources, so that the classes see each other by name. A space is what the
-renaming mechanism of the project works on; it is also the way to write a set of class
-files back to a jar entry by entry.
+resources of the sources, so that the classes see each other by name. And writes a space
+back to a jar entry by entry: a space that was only read writes its source back equal to
+itself, and a space whose classes were changed writes the changed class files from their
+models and everything else as it was stored.
 
 ## Key Features
 
@@ -74,10 +75,39 @@ files back to a jar entry by entry.
   `markChanged(ClassFileEntry)`. The space owns its models: a change of a model is not
   seen by the space until it is announced.
 
+## Writing a Jar
+
+- **One call.** `ClassSpace.write(Path)` writes the space to a jar and returns a
+  `JarWriteReport`; `new JarWriter(space).write(Path)` is the same without going through
+  the space. The directory of the destination must exist.
+- **What is written.** Every entry of `entries()` under its `outputPath()`, in the order
+  of the space. An entry that was not changed is written from its original bytes; a class
+  file whose model was changed (`markChanged`) and a class added by hand are written from
+  their models with the dumper of the project.
+- **The path of an entry.** An entry that keeps the name of its class keeps the path it
+  was stored under — even when that is not the canonical path of the class, and even when
+  only its content changed. The canonical path, `<binary name>.class` or
+  `META-INF/versions/N/<binary name>.class`, is given to a class whose name changed and to
+  a class added by hand. A module descriptor always keeps its path.
+- **What is promised.** The names of the entries and their order, the unpacked content of
+  every entry, the last modified time to the second, the comment of an entry, and which
+  entries are directories. Not promised: the compression method (kept when the source
+  says it), the extra fields, the platform attributes, the archive comment, the exact
+  compressed bytes.
+- **Nothing partial.** A changed class file is serialized into a buffer of its own before
+  its entry is started, so a model that cannot be written leaves no half entry. The jar
+  goes to a temporary file next to the destination and is moved into place — atomically
+  when the file system can — only when it is complete; when anything fails, the temporary
+  file is gone and a destination that existed still holds what it held.
+- **The report.** `JarWriteReport.problems()` gives what the writer found worth reporting,
+  each with a code that starts with {@code W-}, a message and the path of the entry it is
+  about; `removedSignatures()` gives the paths of the entries of a signature the writer did
+  not carry over.
+
 ## Related Documentation
 
 ### Technical Details
-- [Class Space and Jar Writer](../design/03-class-space-and-jar-writer.md) - nodes and entries, the all-or-nothing loading
+- [Class Space and Jar Writer](../design/03-class-space-and-jar-writer.md) - nodes and entries, the all-or-nothing loading, the temporary file and the atomic move
 - [Class File Loading and Dumping](./01-class-file-loading-and-dumping.md) - the loader every class file of a source is read with
 
 ### Source Files
@@ -86,11 +116,16 @@ files back to a jar entry by entry.
 - src/main/java/annotate4j/classfile/space/ClassFileEntry.java - a class file of a source with its model
 - src/main/java/annotate4j/classfile/space/StoredEntry.java - an entry of a source as it was stored
 - src/main/java/annotate4j/classfile/space/ClassSpaceException.java - a source cannot become part of a space
+- src/main/java/annotate4j/classfile/space/JarWriter.java - writes the entries of a space to a jar
+- src/main/java/annotate4j/classfile/space/JarWriteReport.java - what the writer found worth reporting
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors, ambiguous paths, the order of several sources
 - src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: duplicates, colliding paths, nameless class files, unreadable class files, a failed source leaves the space as it was, `markChanged`
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts: jackson-core, snakeyaml and lucene-core with their nodes and entries
+- src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a jar and a directory written back entry by entry
+- src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
+- src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level
 
 ### Related Functions
 - [Class File Loading and Dumping](./01-class-file-loading-and-dumping.md) - reads every class file of a source
@@ -108,6 +143,52 @@ StoredEntry resource = space.entry("pkg/readme.txt").orElseThrow();
 ClassSpace jar = ClassSpace.load(Path.of("app.jar"));         // multi-release: one node, a file per version
 for (ClassFileEntry file : jar.node("com/x/Foo").files()) {
     System.out.println(file.version() + " " + file.originalPath());
+}
+
+JarWriteReport report = space.write(Path.of("out.jar"));      // the space as a jar, entry by entry
+for (JarWriteReport.Problem problem : report.problems()) {
+    System.out.println(problem.code() + " " + problem.location() + ": " + problem.message());
+}
+```
+
+The example below builds a space from a directory and writes it as a jar. It is compiled
+and executed by `DocumentationTest`
+(`src/test/java/annotate4j/classfile/tests/docs/DocumentationTest.java`), so it always
+matches the current public API:
+
+```java
+import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.space.JarWriteReport;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.ZipFile;
+
+public class WriteJarExample {
+
+    public static void main(String[] args) throws Exception {
+        // a directory with one class file and one resource: its own class file, and a text
+        Path work = Files.createTempDirectory("write-jar-example");
+        Path classes = Files.createDirectories(work.resolve("classes").resolve("example"));
+        try (InputStream in = WriteJarExample.class.getResourceAsStream("WriteJarExample.class")) {
+            Files.write(classes.resolve("WriteJarExample.class"), in.readAllBytes());
+        }
+        Files.writeString(classes.resolve("readme.txt"), "not a class file");
+
+        ClassSpace space = ClassSpace.load(work.resolve("classes"));
+        Path jar = work.resolve("out.jar");
+        JarWriteReport report = space.write(jar);
+        if (!report.problems().isEmpty()) {
+            throw new AssertionError("nothing to report: " + report.problems());
+        }
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            for (var entry : java.util.Collections.list(zip.entries())) {
+                System.out.println(entry.getName());
+            }
+        }
+        System.out.println(space.classes().size() + " class written to " + jar.getFileName());
+    }
 }
 ```
 

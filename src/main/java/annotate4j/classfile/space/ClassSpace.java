@@ -234,7 +234,7 @@ public final class ClassSpace {
      * @throws FieldWriteException when a changed model cannot be written
      */
     public JarWriteReport write(Path jar) throws IOException, FieldWriteException {
-        throw new UnsupportedOperationException("the jar writer comes with plan task 1.2");
+        return new JarWriter(this).write(jar);
     }
 
     /**
