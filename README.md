@@ -187,7 +187,7 @@ The project documentation map lives in [docs/](docs/README.md):
 - [Validator](docs/functions/03-validator.md) — the 22 rules of the JVM specification over a loaded class file
 - [Class Space and Jar Writing](docs/functions/04-class-space-and-jar-writing.md) — a set of class files as one space of nodes and entries, written back as a jar
 - [Rename Sweep](docs/functions/05-rename-sweep.md) — the command line acceptance run of the renaming plan over jars
-- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md), [Test Corpus](docs/design/02-test-corpus.md) and [Class Space and Jar Writer](docs/design/03-class-space-and-jar-writer.md)
+- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md), [Test Corpus](docs/design/02-test-corpus.md), [Class Space and Jar Writer](docs/design/03-class-space-and-jar-writer.md), [Reference Linker](docs/design/04-reference-linker.md) and [Renaming](docs/design/06-renaming.md)
 
 The documentation is maintained together with the code: if your change adds or alters a
 capability, update the docs in the same commit — see

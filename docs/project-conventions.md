@@ -31,6 +31,9 @@
   - `annotate4j.classfile.validation` — the validator and its rules;
   - `annotate4j.classfile.version` — `@Since` and `ClassFileVersion`;
   - `annotate4j.classfile.utils` — modified UTF-8, opcodes, the independent walker;
+  - `annotate4j.classfile.space` — the class space of a set of sources and the jar writer;
+  - `annotate4j.classfile.link` — the reference linker of the renaming mechanism;
+  - `annotate4j.classfile.rename` — the renaming mechanism;
   - `annotate4j.classfile.handler` — the command line tools;
   - `annotate4j.classfile.worker` — the workers the handlers apply.
 - **Authoritative rules:** none beyond this file; the repo has a short `README.md` and
@@ -67,7 +70,10 @@ Documents are tagged `*Areas: ...*` by **package / subsystem**. The tags of this
   is about it alone, e.g. `annotate4j.classfile.structure.operation`;
 - `annotate4j.classfile.validation` — the validator and its rules;
 - `annotate4j.classfile.version`, `annotate4j.classfile.utils`, `annotate4j.classfile.handler`,
-  `annotate4j.classfile.worker` — the package names as they are.
+  `annotate4j.classfile.worker` — the package names as they are;
+- `annotate4j.classfile.space` — the class space and the jar writer; `annotate4j.classfile.link`
+  — the reference linker of the renaming mechanism; `annotate4j.classfile.rename` — the
+  renaming itself: the package names as they are.
 
 Examples: `*Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*`,
 `*Areas: annotate4j.classfile.validation*`.
