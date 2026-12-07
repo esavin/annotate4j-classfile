@@ -10,16 +10,20 @@ import annotate4j.classfile.structure.constantpool.Utf8Info;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * The class space of plan task 1.1 on jars a test builds: a jar is read entry by entry in
@@ -51,7 +55,7 @@ public class ClassSpaceJarTest {
     /** The class files of the sources, compiled with the options. */
     static Map<String, byte[]> compiled(Map<String, String> sources, String... options) throws IOException {
         Path classes = ClassFileFixtures.compileDirectory(sources, options);
-        Map<String, byte[]> files = new java.util.HashMap<String, byte[]>();
+        Map<String, byte[]> files = new HashMap<String, byte[]>();
         try (var stream = Files.walk(classes)) {
             for (Path file : stream.filter(f -> f.toString().endsWith(".class")).toList()) {
                 files.put(classes.relativize(file).toString(), Files.readAllBytes(file));
@@ -102,7 +106,7 @@ public class ClassSpaceJarTest {
 
         for (int i = 0; i < 6; i++) {
             StoredEntry entry = space.entries().get(i);
-            Assert.assertEquals(entry.source(), java.util.Optional.of(jar), entry.originalPath());
+            Assert.assertEquals(entry.source(), Optional.of(jar), entry.originalPath());
             Assert.assertEquals(entry.sourceSequence(), 0);
             Assert.assertEquals(entry.ordinal(), i, entry.originalPath());
             Assert.assertEquals(entry.outputPath(), entry.originalPath(), entry.originalPath());
@@ -119,7 +123,7 @@ public class ClassSpaceJarTest {
         ClassFileEntry beta = (ClassFileEntry) space.entries().get(3);
         Assert.assertSame(space.node("pkg/Beta").base().orElseThrow(), beta, "the node is keyed by this_class");
         Assert.assertEquals(beta.originalPath(), "other/Beta.class", "the path is kept as it was");
-        Assert.assertNull(space.entry("pkg/Beta.class").orElse(null), "the file is not under its canonical path");
+        Assert.assertTrue(space.entry("pkg/Beta.class").isEmpty(), "the file is not under its canonical path");
         Assert.assertSame(space.entry("other/Beta.class").orElseThrow(), beta);
         ClassFileEntry alpha = (ClassFileEntry) space.entries().get(4);
         Assert.assertEquals(alpha.method(), ZipEntry.STORED);
@@ -234,6 +238,106 @@ public class ClassSpaceJarTest {
         Assert.assertEquals(space.entries().get(1).originalPath(), "pkg/Alpha.class");
         Assert.assertEquals(space.entries().get(1).ordinal(), 4);
         Assert.assertEquals(space.versionStamp(), 1);
+    }
+
+    @Test
+    public void testAClassFileInAnAmbiguousMultiReleasePathIsRefused() throws Exception {
+        byte[] alpha = Files.readAllBytes(ClassSpaceTest.compiledClasses().resolve("pkg/Alpha.class"));
+        Path directory = Files.createTempDirectory("classspace-ambiguous");
+        // a version with leading zeros, a version below 9, no version at all, a version that is not a decimal number
+        for (String path : List.of("META-INF/versions/09/pkg/Alpha.class", "META-INF/versions/8/pkg/Alpha.class",
+                "META-INF/versions/x/pkg/Alpha.class", "META-INF/versions/9.0/pkg/Alpha.class",
+                "META-INF/versions/pkg/Alpha.class", "META-INF/versions/Alpha.class")) {
+            Path jar = JarFixtures.jar().add(JarFixtures.file(path, alpha)).writeTo(directory);
+            ClassSpaceException refused = Assert.expectThrows(ClassSpaceException.class, () -> ClassSpace.load(jar));
+            Assert.assertTrue(refused.getMessage().contains(path), "the message names the entry: " + refused.getMessage());
+            Assert.assertTrue(refused.getMessage().contains(jar.toString()), "the message names the source: " + refused.getMessage());
+        }
+
+        // the same path in a directory source
+        Path source = directory.resolve("dir");
+        Files.createDirectories(source.resolve("META-INF/versions/09/pkg"));
+        Files.write(source.resolve("META-INF/versions/09/pkg/Alpha.class"), alpha);
+        Assert.expectThrows(ClassSpaceException.class, () -> ClassSpace.load(source));
+
+        // a resource under such a path is a resource: nothing is interpreted, nothing is refused
+        Path withResource = JarFixtures.jar()
+                .add(JarFixtures.file("META-INF/versions/09/readme.txt", "a resource".getBytes(StandardCharsets.UTF_8)))
+                .add(JarFixtures.file("META-INF/versions/9/pkg/Alpha.class", alpha))
+                .writeTo(directory);
+        ClassSpace space = load(withResource);
+        Assert.assertEquals(space.node("pkg/Alpha").base().orElseThrow().version(), 9, "9 is a strict version");
+        StoredEntry resource = space.entry("META-INF/versions/09/readme.txt").orElseThrow();
+        Assert.assertFalse(resource.isClassFile());
+        Assert.assertEquals(resource.outputPath(), "META-INF/versions/09/readme.txt");
+    }
+
+    @Test
+    public void testAVersionedEntryIsRecognizedWhateverTheManifestSays() throws Exception {
+        // the same versioned entries as in multiRelease(), behind a manifest that does not say Multi-Release
+        JarFixtures.Jar layout = multiRelease();
+        JarFixtures.Jar plain = JarFixtures.jar()
+                .add(JarFixtures.file("META-INF/MANIFEST.MF", JarFixtures.manifest("Manifest-Version: 1.0")));
+        for (String path : layout.paths()) {
+            if (!path.equals("META-INF/MANIFEST.MF")) {
+                plain.add(JarFixtures.file(path, entriesOf(layout).get(path)));
+            }
+        }
+        Path withAttribute = layout.writeTo(Files.createTempDirectory("classspace-mr-attribute"));
+        Path withoutAttribute = plain.writeTo(Files.createTempDirectory("classspace-mr-plain"));
+
+        ClassNode declared = load(withAttribute).node("pkg/V");
+        ClassNode undeclared = load(withoutAttribute).node("pkg/V");
+        // the layout is analyzed as it is: whether the runtime would select the versioned files is another question
+        Assert.assertEquals(undeclared.files().size(), declared.files().size(), "the manifest does not change the nodes");
+        Assert.assertEquals(undeclared.files().stream().map(ClassFileEntry::version).toList(), List.of(0, 11, 17));
+    }
+
+    @Test
+    public void testTheEntriesOfSeveralSourcesKeepTheirGlobalOrder() throws Exception {
+        Path classes = ClassSpaceTest.compiledClasses();
+        Path first = JarFixtures.jar()
+                .add(JarFixtures.file("a.txt", "first".getBytes(StandardCharsets.UTF_8)))
+                .add(JarFixtures.file("pkg/Alpha.class", Files.readAllBytes(classes.resolve("pkg/Alpha.class"))))
+                .writeTo(Files.createTempDirectory("classspace-order"));
+        Path second = JarFixtures.jar()
+                .add(JarFixtures.file("other/Beta.class", Files.readAllBytes(classes.resolve("pkg/Beta.class"))))
+                .add(JarFixtures.file("b.txt", "second".getBytes(StandardCharsets.UTF_8)))
+                .writeTo(Files.createTempDirectory("classspace-order"));
+        byte[] gammaBytes = Files.readAllBytes(ClassFileFixtures.compileDirectory(
+                Map.of("pkg/Gamma.java", "package pkg;\n\npublic class Gamma {\n}\n"), "--release", "8")
+                .resolve("pkg/Gamma.class"));
+        ClassFile gamma = ClassFileFixtures.load(gammaBytes);
+
+        ClassSpace space;
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
+            space = ClassSpace.load(first).add(second).addClass("pkg/Gamma", gamma);
+        }
+
+        // the sources in the order they were added, the entries of a source in the order of the source
+        List<String> order = new ArrayList<String>();
+        for (StoredEntry entry : space.entries()) {
+            order.add(entry.sourceSequence() + ":" + entry.ordinal() + " " + entry.originalPath());
+        }
+        Assert.assertEquals(order, List.of("0:0 a.txt", "0:1 pkg/Alpha.class", "1:0 other/Beta.class", "1:1 b.txt", "2:0 null"));
+        StoredEntry added = space.entries().get(4);
+        Assert.assertEquals(added.sourceSequence(), 2, "a class added by hand is a source of its own");
+        Assert.assertEquals(added.ordinal(), 0);
+        Assert.assertEquals(added.outputPath(), "pkg/Gamma.class");
+        Assert.assertEquals(added.source(), Optional.empty());
+        Assert.assertEquals(space.entries().get(2).source(), Optional.of(second));
+        Assert.assertEquals(space.versionStamp(), 3);
+    }
+
+    /** The content of every entry of a jar under construction, by path. */
+    private static Map<String, byte[]> entriesOf(JarFixtures.Jar jar) throws IOException {
+        Map<String, byte[]> entries = new HashMap<String, byte[]>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(jar.bytes()))) {
+            for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
+                entries.put(entry.getName(), zip.readAllBytes());
+            }
+        }
+        return entries;
     }
 
     /** The name behind {@code this_class} of a class file. */
