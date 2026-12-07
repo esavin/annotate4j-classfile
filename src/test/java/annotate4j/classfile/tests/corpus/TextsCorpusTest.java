@@ -6,6 +6,7 @@ import annotate4j.classfile.tests.corpus.ClassFileTexts.SignatureSite;
 import annotate4j.classfile.tests.corpus.Corpus.CorpusFile;
 import annotate4j.classfile.tests.corpus.Corpus.Source;
 import annotate4j.classfile.utils.Descriptors;
+import annotate4j.classfile.utils.Signatures;
 import org.testng.Assert;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -26,9 +27,15 @@ import java.util.function.UnaryOperator;
  * releases 7 to 25, the synthesized files — so a construction the grammar does not read shows
  * here as a count above zero. Each file is read once and walked once for both tasks.
  * <p>
- * A descriptor is also renamed for real: with every class name given a package prefix, the
- * result must be read again and must name exactly the prefixed classes — the identity alone
- * would let a utility pass that returns its argument without reading it.
+ * A text is also renamed for real: with every class name given a package prefix, the result
+ * must be read again and must name exactly the prefixed classes — the identity alone would
+ * let a utility pass that returns its argument without reading it. One case of a signature
+ * loses names on purpose (the plan, its section 4.8): a class type written in the suffix form
+ * of a nested class, {@code Lpkg/Outer<TT;>.Inner;}, is printed in its binary form when it is
+ * renamed, and the type arguments of the outer class are dropped. That form needs a type
+ * argument list closing right before a dot, so for a signature without {@code >.} the names
+ * must be exactly the prefixed ones; for one with it they must be prefixed classes in their
+ * order, the first of them kept.
  * <p>
  * The method depends on the focused tests of the utilities, so that a defect shows there
  * first and not after a minute of loads (plan task 1.3); when the class runs alone, the
@@ -38,8 +45,11 @@ import java.util.function.UnaryOperator;
  */
 public class TextsCorpusTest {
 
-    /** What every class is renamed to by the second pass over a descriptor: its old name behind a package. */
+    /** What every class is renamed to by the second pass over a text: its old name behind a package. */
     private static final String RENAMED = "renamed/";
+
+    /** The end of the type arguments of an outer class in the suffix form of a nested class. */
+    private static final String OUTER_ARGUMENTS_END = ">.";
 
     /** How many failures the message of the test quotes. */
     private static final int QUOTED = 20;
@@ -55,7 +65,7 @@ public class TextsCorpusTest {
     }
 
     @Test(dataProvider = "sources", dependsOnGroups = "focused", ignoreMissingDependencies = true)
-    public void everyDescriptorOfTheSourceIsReadAndRewrittenToItself(Source source) throws Exception {
+    public void everyDescriptorAndSignatureOfTheSourceIsReadAndRewrittenToItself(Source source) throws Exception {
         List<String> failures = Collections.synchronizedList(new ArrayList<String>());
         Counts counts = new Counts();
         List<CorpusFile> files;
@@ -72,25 +82,26 @@ public class TextsCorpusTest {
         }
         List<String> sorted = new ArrayList<String>(failures);
         Collections.sort(sorted);
-        System.out.println("[corpus] the descriptors of " + source.name() + ": " + files.size() + " files, "
-                + counts.total() + " descriptors (" + counts + "), " + sorted.size() + " failures");
+        System.out.println("[corpus] the texts of " + source.name() + ": " + files.size() + " files; descriptors: "
+                + counts.descriptors() + "; signatures: " + counts.signatures() + "; failures: " + sorted.size());
         Assert.assertFalse(sorted.isEmpty() && counts.total() == 0,
-                "the walk of " + source.name() + " found no descriptor in " + files.size() + " files");
-        Assert.assertTrue(sorted.isEmpty(), source.name() + ": " + sorted.size() + " of " + counts.total()
-                + " descriptors are not read back to themselves:\n" + quoted(sorted));
+                "the walk of " + source.name() + " found neither a descriptor nor a signature in " + files.size() + " files");
+        Assert.assertTrue(sorted.isEmpty(), source.name() + ": " + sorted.size() + " failures over " + counts.total()
+                + " texts that are not read back to themselves:\n" + quoted(sorted));
     }
 
     private static ClassFileTexts.Visitor visitor(String file, Counts counts, List<String> failures) {
         return new ClassFileTexts.Visitor() {
             @Override
             public void descriptor(DescriptorSite site, String text) {
-                counts.count(site);
+                counts.descriptor(site);
                 checkDescriptor(file, site, text, counts, failures);
             }
 
             @Override
             public void signature(SignatureSite site, String text) {
-                // plan task 2.3: the signatures are checked in the same walk
+                counts.signature(site);
+                checkSignature(file, site, text, counts, failures);
             }
         };
     }
@@ -99,12 +110,12 @@ public class TextsCorpusTest {
         String where = file + ": the descriptor of the " + site + " " + quote(text);
         Optional<String> same = Descriptors.rewrite(text, UnaryOperator.identity());
         if (same.isEmpty()) {
-            counts.unread.incrementAndGet();
+            counts.descriptorsNotRead.incrementAndGet();
             failures.add(where + " is not read");
             return;
         }
         if (!same.get().equals(text)) {
-            counts.changed.incrementAndGet();
+            counts.descriptorsChanged.incrementAndGet();
             failures.add(where + " is rewritten to " + quote(same.get()) + " by the identity operator");
             return;
         }
@@ -115,28 +126,111 @@ public class TextsCorpusTest {
             failures.add(where + " is read by rewrite and not by classNames, or the other way round");
             return;
         }
-        List<String> expected = new ArrayList<String>(names.size());
-        for (String name : names) {
-            expected.add(RENAMED + name);
-        }
+        List<String> expected = prefixed(names);
         List<String> readBack = Descriptors.classNames(renamed.get()).orElse(null);
-        if (readBack == null || !readBack.equals(expected) || renamed.get().equals(text) != names.isEmpty()) {
+        if (readBack == null || !readBack.equals(expected)) {
             failures.add(where + " renamed to " + quote(renamed.get()) + ", which names " + readBack
                     + " instead of " + expected);
         }
     }
 
-    /** How many descriptors of each site were seen, and how many were not read back. */
-    private static final class Counts {
-        private final AtomicIntegerArray sites = new AtomicIntegerArray(DescriptorSite.values().length);
-        private final AtomicInteger unread = new AtomicInteger();
-        private final AtomicInteger changed = new AtomicInteger();
+    private static void checkSignature(String file, SignatureSite site, String text, Counts counts, List<String> failures) {
+        String where = file + ": the signature of the " + site + " " + quote(text);
+        Optional<String> same = Signatures.rewrite(text, UnaryOperator.identity());
+        if (same.isEmpty()) {
+            counts.signaturesNotRead.incrementAndGet();
+            failures.add(where + " is not read");
+            return;
+        }
+        if (!same.get().equals(text)) {
+            counts.signaturesChanged.incrementAndGet();
+            failures.add(where + " is rewritten to " + quote(same.get()) + " by the identity operator");
+            return;
+        }
+        List<String> names = Signatures.classNames(text).orElse(null);
+        Optional<String> renamed = Signatures.rewrite(text, n -> RENAMED + n);
+        if (names == null || renamed.isEmpty()) {
+            failures.add(where + " is read by rewrite and not by classNames, or the other way round");
+            return;
+        }
+        if (renamed.get().equals(text) != names.isEmpty()) {
+            failures.add(where + " with every class renamed is " + (renamed.get().equals(text) ? "unchanged" : "changed")
+                    + " though it names " + names);
+            return;
+        }
+        List<String> expected = prefixed(names);
+        List<String> readBack = Signatures.classNames(renamed.get()).orElse(null);
+        // without a suffix form with type arguments no class is dropped: the names must be exactly the renamed ones
+        boolean exact = !text.contains(OUTER_ARGUMENTS_END);
+        boolean wrong = readBack == null || (exact ? !readBack.equals(expected) : !inOrder(readBack, expected));
+        if (wrong) {
+            failures.add(where + " renamed to " + quote(renamed.get()) + ", which names " + readBack + " instead of "
+                    + (exact ? "" : "its classes renamed, in their order: ") + expected);
+        }
+    }
 
-        void count(DescriptorSite site) {
-            sites.incrementAndGet(site.ordinal());
+    /** Every name behind the package of the second pass. */
+    private static List<String> prefixed(List<String> names) {
+        List<String> prefixed = new ArrayList<String>(names.size());
+        for (String name : names) {
+            prefixed.add(RENAMED + name);
+        }
+        return prefixed;
+    }
+
+    /** Whether {@code part} is {@code whole} with some names left out, in the order of {@code whole}; the first name stays. */
+    private static boolean inOrder(List<String> part, List<String> whole) {
+        if (whole.isEmpty()) {
+            return part.isEmpty();
+        }
+        if (part.isEmpty() || !part.get(0).equals(whole.get(0))) {
+            return false;
+        }
+        int next = 0;
+        for (String name : part) {
+            while (next < whole.size() && !whole.get(next).equals(name)) {
+                next++;
+            }
+            if (next == whole.size()) {
+                return false;                                     // a name the original did not have, or out of order
+            }
+            next++;
+        }
+        return true;
+    }
+
+    /** How many texts of each site were seen, and how many were not read back. */
+    private static final class Counts {
+        private final AtomicIntegerArray descriptorSites = new AtomicIntegerArray(DescriptorSite.values().length);
+        private final AtomicIntegerArray signatureSites = new AtomicIntegerArray(SignatureSite.values().length);
+        private final AtomicInteger descriptorsNotRead = new AtomicInteger();
+        private final AtomicInteger descriptorsChanged = new AtomicInteger();
+        private final AtomicInteger signaturesNotRead = new AtomicInteger();
+        private final AtomicInteger signaturesChanged = new AtomicInteger();
+
+        void descriptor(DescriptorSite site) {
+            descriptorSites.incrementAndGet(site.ordinal());
+        }
+
+        void signature(SignatureSite site) {
+            signatureSites.incrementAndGet(site.ordinal());
         }
 
         int total() {
+            return total(descriptorSites) + total(signatureSites);
+        }
+
+        String descriptors() {
+            return total(descriptorSites) + " (" + sites(descriptorSites, DescriptorSite.values()) + "not read "
+                    + descriptorsNotRead + ", changed by the identity " + descriptorsChanged + ")";
+        }
+
+        String signatures() {
+            return total(signatureSites) + " (" + sites(signatureSites, SignatureSite.values()) + "not read "
+                    + signaturesNotRead + ", changed by the identity " + signaturesChanged + ")";
+        }
+
+        private static int total(AtomicIntegerArray sites) {
             int total = 0;
             for (int i = 0; i < sites.length(); i++) {
                 total += sites.get(i);
@@ -144,15 +238,13 @@ public class TextsCorpusTest {
             return total;
         }
 
-        @Override
-        public String toString() {
+        private static String sites(AtomicIntegerArray counts, Enum<?>[] sites) {
             StringBuilder text = new StringBuilder();
-            for (DescriptorSite site : DescriptorSite.values()) {
-                if (sites.get(site.ordinal()) > 0) {
-                    text.append(site).append(' ').append(sites.get(site.ordinal())).append(", ");
+            for (Enum<?> site : sites) {
+                if (counts.get(site.ordinal()) > 0) {
+                    text.append(site).append(' ').append(counts.get(site.ordinal())).append(", ");
                 }
             }
-            text.append("not read ").append(unread).append(", changed by the identity ").append(changed);
             return text.toString();
         }
     }
