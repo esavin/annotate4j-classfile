@@ -16,6 +16,8 @@ public record RenameProblem(String code, Severity severity, String message, Stri
 
     /** A custom attribute the specification does not define: its bytes may name classes and members the mechanism can not rewrite. */
     public static final String OPAQUE_ATTRIBUTE = "W-OPAQUE-ATTRIBUTE";
+    /** A member whose declarations, or whose place in the hierarchy, differ between the multi-release versions of its class. */
+    public static final String MR_DIVERGES = "E-MR-DIVERGES";
 
     /** The level of a problem. */
     public enum Severity {

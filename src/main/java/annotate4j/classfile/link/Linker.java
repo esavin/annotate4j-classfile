@@ -113,6 +113,74 @@ public final class Linker {
     }
 
     /**
+     * The runtime views of the space: the base view, then one view per multi-release
+     * threshold of the space by ascending version.
+     *
+     * @return the views, an immutable list
+     */
+    public List<RuntimeView> views() {
+        throw new UnsupportedOperationException("Linker.views comes with plan task 3.4");
+    }
+
+    /**
+     * What a file of the space says about the class it declares.
+     *
+     * @param entry a class file of the space
+     * @return the supertypes of the class as this file declares them
+     */
+    public Supertypes supertypes(ClassFileEntry entry) {
+        throw new UnsupportedOperationException("Linker.supertypes comes with plan task 3.4");
+    }
+
+    /**
+     * The resolution of one member reference of a file in one view.
+     *
+     * @param view      a view of the space
+     * @param entry     a class file of the space
+     * @param poolIndex the index of a member reference of its constant pool
+     * @return the resolution
+     */
+    public Resolution resolve(RuntimeView view, ClassFileEntry entry, int poolIndex) {
+        throw new UnsupportedOperationException("Linker.resolve comes with plan task 3.4");
+    }
+
+    /**
+     * The resolutions of every member reference of a file, in every view that selects the
+     * file: by ascending view, then by the index in the pool.
+     *
+     * @param entry a class file of the space
+     * @return the resolutions, an immutable list
+     */
+    public List<Resolution> resolutions(ClassFileEntry entry) {
+        throw new UnsupportedOperationException("Linker.resolutions comes with plan task 3.4");
+    }
+
+    /**
+     * A member of a class of the space by its owner, its name and its descriptor, with the
+     * answer whether its declarations agree across the multi-release versions of the class.
+     *
+     * @param owner      the binary name of the class
+     * @param name       the name of the member
+     * @param descriptor the descriptor of the member
+     * @return the member
+     */
+    public LogicalMember member(String owner, String name, String descriptor) {
+        throw new UnsupportedOperationException("Linker.member comes with plan task 3.4");
+    }
+
+    /**
+     * The declaration of a member in one file of the space.
+     *
+     * @param entry      a class file of the space
+     * @param name       the name of the member
+     * @param descriptor the descriptor of the member
+     * @return the declaration, or empty when the file does not declare it
+     */
+    public java.util.Optional<Declaration> declaration(ClassFileEntry entry, String name, String descriptor) {
+        throw new UnsupportedOperationException("Linker.declaration comes with plan task 3.4");
+    }
+
+    /**
      * The sites and the roles of one class file of the space.
      *
      * @param entry a class file of the space
