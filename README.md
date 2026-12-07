@@ -177,3 +177,16 @@ instruction boundaries are compared — the errors a byte-exact round trip canno
 ```
 mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
 ```
+
+## Documentation
+
+The project documentation map lives in [docs/](docs/README.md):
+
+- [Class File Loading and Dumping](docs/functions/01-class-file-loading-and-dumping.md) — read a class file of versions 48.0–69.0 into the model and write it back byte for byte
+- [Instruction Layer](docs/functions/02-instruction-layer.md) — the derived instruction list of a `code[]` array, with the offset and the length of every instruction
+- [Validator](docs/functions/03-validator.md) — the 22 rules of the JVM specification over a loaded class file
+- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md) and [Test Corpus](docs/design/02-test-corpus.md)
+
+The documentation is maintained together with the code: if your change adds or alters a
+capability, update the docs in the same commit — see
+[docs/update-documents.md](docs/update-documents.md).

@@ -27,6 +27,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 /**
@@ -116,7 +118,8 @@ public class DocumentationTest {
     public void testEveryRelativeLinkResolves() throws IOException {
         List<Path> documents = documentedFiles();
         for (Path document : documents) {
-            Matcher matcher = LINK.matcher(read(document));
+            // the fenced blocks hold templates and snippets, not navigation
+            Matcher matcher = LINK.matcher(withoutFencedBlocks(read(document)));
             int found = 0;
             while (matcher.find()) {
                 String target = matcher.group(1);
@@ -289,6 +292,11 @@ public class DocumentationTest {
         return documents;
     }
 
+    /** The document without its fenced code blocks: a template inside them is not a link of the document. */
+    private static String withoutFencedBlocks(String document) {
+        return document.replaceAll("(?s)```.*?```", "");
+    }
+
     private static List<String> javaBlocks(String document) {
         List<String> blocks = new ArrayList<>();
         Matcher matcher = JAVA_BLOCK.matcher(document);
@@ -323,17 +331,29 @@ public class DocumentationTest {
         return className;
     }
 
+    /**
+     * Runs the main method of an example. Core logs one WARNING per load tree for a
+     * structure without a `setConstantPoolList` setter — expected for a class file — so
+     * the logger of core is silenced while the example runs, as the corpus tests do.
+     */
     private static void runMain(Path classesDir, String className, Path document) throws Exception {
-        URL[] urls = {classesDir.toUri().toURL()};
-        try (URLClassLoader loader = new URLClassLoader(urls, DocumentationTest.class.getClassLoader())) {
-            Class<?> example = Class.forName(className, true, loader);
-            Method main = example.getMethod("main", String[].class);
-            try {
-                main.invoke(null, (Object) new String[0]);
-            } catch (InvocationTargetException e) {
-                Assert.fail("the Java example " + className + " of " + shown(document)
-                        + " failed at run time: " + e.getCause(), e.getCause());
+        Logger logger = Logger.getLogger("annotate4j.core");
+        Level level = logger.getLevel();
+        logger.setLevel(Level.SEVERE);
+        try {
+            URL[] urls = {classesDir.toUri().toURL()};
+            try (URLClassLoader loader = new URLClassLoader(urls, DocumentationTest.class.getClassLoader())) {
+                Class<?> example = Class.forName(className, true, loader);
+                Method main = example.getMethod("main", String[].class);
+                try {
+                    main.invoke(null, (Object) new String[0]);
+                } catch (InvocationTargetException e) {
+                    Assert.fail("the Java example " + className + " of " + shown(document)
+                            + " failed at run time: " + e.getCause(), e.getCause());
+                }
             }
+        } finally {
+            logger.setLevel(level);
         }
     }
 
