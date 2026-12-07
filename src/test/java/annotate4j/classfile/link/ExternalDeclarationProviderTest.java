@@ -79,9 +79,13 @@ public class ExternalDeclarationProviderTest {
         ExternalClass list = platform.externalClass("java/util/List").orElseThrow();
         Assert.assertTrue(list.interfaceType());
         Assert.assertNull(list.superclass(), "an interface has no superclass here");
-        Assert.assertTrue(list.interfaces().contains("java/lang/Collection"));
+        // the direct interfaces only: since Java 21 List extends SequencedCollection, which extends Collection
+        Assert.assertEquals(list.interfaces(), List.of("java/util/SequencedCollection"));
+        Assert.assertTrue(platform.externalClass("java/util/SequencedCollection").orElseThrow().interfaces()
+                .contains("java/util/Collection"));
         Assert.assertTrue(list.declares("size", "()I"), "the declaration of the interface itself");
-        Assert.assertFalse(list.declares("equals", "(Ljava/lang/Object;)Z"), "inherited from Object, not declared");
+        Assert.assertTrue(list.declares("equals", "(Ljava/lang/Object;)Z"), "List declares equals itself");
+        Assert.assertFalse(list.declares("toString", "()Ljava/lang/String;"), "inherited from Object, not declared");
 
         // a field is a member too, with a field descriptor
         ExternalClass integer = platform.externalClass("java/lang/Integer").orElseThrow();

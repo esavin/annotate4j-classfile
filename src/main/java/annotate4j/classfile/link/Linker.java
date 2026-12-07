@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentMap;
 public final class Linker {
 
     private final ClassSpace space;
+    private final ExternalDeclarationProvider externals;
     private final long versionStamp;
     private final List<ClassFileEntry> files;
     private final Set<ClassFileEntry> known = Collections.newSetFromMap(new IdentityHashMap<ClassFileEntry, Boolean>());
@@ -44,9 +45,23 @@ public final class Linker {
      * @throws IllegalStateException when the site table does not cover the type graph of the model
      */
     public Linker(ClassSpace space) {
+        this(space, ExternalDeclarationProvider.platform());
+    }
+
+    /**
+     * The linker of a space with the classes outside the space read from the given
+     * provider; the tests give a deterministic provider.
+     *
+     * @param space     the class space
+     * @param externals where the classes the space does not hold are read
+     * @throws IllegalStateException when the site table does not cover the type graph of the model
+     */
+    public Linker(ClassSpace space, ExternalDeclarationProvider externals) {
         Objects.requireNonNull(space, "space");
+        Objects.requireNonNull(externals, "externals");
         SiteTable.check();
         this.space = space;
+        this.externals = externals;
         this.versionStamp = space.versionStamp();
         List<ClassFileEntry> files = new ArrayList<ClassFileEntry>();
         for (StoredEntry entry : space.entries()) {
@@ -59,24 +74,12 @@ public final class Linker {
     }
 
     /**
-     * The linker of a space with the classes outside the space read from the given
-     * provider; the tests give a deterministic provider.
-     *
-     * @param space     the class space
-     * @param externals where the classes the space does not hold are read
-     * @throws IllegalStateException when the site table does not cover the type graph of the model
-     */
-    public Linker(ClassSpace space, ExternalDeclarationProvider externals) {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.3");
-    }
-
-    /**
      * Where the linker reads the classes the space does not hold.
      *
      * @return the provider
      */
     public ExternalDeclarationProvider externals() {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.3");
+        return externals;
     }
 
     /**

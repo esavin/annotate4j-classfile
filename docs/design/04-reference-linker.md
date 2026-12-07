@@ -21,7 +21,8 @@ stage 3:
   an index, in which roles a `Utf8` entry is read, who consumes a `NameAndType` entry, what
   uses a `String` entry, and what an opaque attribute hides.
 - **The external declarations** (plan task 3.3): the classes the set does not hold, read
-  from the running virtual machine through one interface.
+  from the platform of the running virtual machine through one interface, constructors and
+  signature-polymorphic methods included.
 - **Resolution, selection and the runtime views** (plan task 3.4): what every member
   reference means by section 5.4.3 of the JVM specification, in every multi-release view of
   the set.
@@ -259,6 +260,105 @@ public record RenameProblem(String code, Severity severity, String message, Stri
 public boolean isError()
 ```
 
+### ExternalDeclarationProvider — where the other classes come from
+**File:** src/main/java/annotate4j/classfile/link/ExternalDeclarationProvider.java
+**Purpose:** the classes and interfaces the class space does not hold — the superclasses
+and superinterfaces of the classes of the space and the declarations a reference can
+resolve to — read through one interface, so that the resolver asks one question whatever
+the answer comes from.
+**Features:**
+- `platform()` is the default: the platform classes of the running virtual machine.
+- `none()` knows nothing: every class outside the space is unknown.
+- `externalClass(binaryName)` gives the class or empty. Empty means <b>unknown</b>: the
+  class is not there, or it can not be read — the renaming treats an unknown external
+  class as a class it can not vouch for (decision D2 of the plan), never as a failure of
+  the linker.
+- The tests give the linker a deterministic provider with the same interface
+  (`src/test/java/annotate4j/classfile/link/FixedExternals.java`).
+
+**API / Interface:**
+```java
+Optional<ExternalClass> externalClass(String binaryName)
+```
+
+### PlatformExternalDeclarationProvider — the platform of the running virtual machine
+**File:** src/main/java/annotate4j/classfile/link/PlatformExternalDeclarationProvider.java
+**Purpose:** the provider by default (decision D20): every class of the platform modules,
+read with reflection through `ClassLoader.getPlatformClassLoader()`.
+**Features:**
+- A class is loaded with `Class.forName(name, false, loader)`: it is never initialized.
+- **The system class path is not consulted.** In the tests the jars of the corpus lie on
+  it, and their classes must not answer for the platform; a provider with the system
+  loader would make a resolution depend on what the test class path happens to hold.
+- The flags, the superclass, the direct interfaces, the fields and the methods of the
+  class are read, and the constructors too: they are members under the name `<init>`,
+  because `getDeclaredMethods` does not give them and a reference to a constructor
+  resolves like any other method.
+- A signature-polymorphic method is marked by the definition of the JVM specification,
+  section 2.9.3 — declared in `java.lang.invoke.MethodHandle` or
+  `java.lang.invoke.VarHandle`, one formal parameter of `Object[]`, `ACC_NATIVE` and
+  `ACC_VARARGS` — not by a list of names: `invoke`, `invokeExact` and the access methods
+  of `VarHandle` are found whatever descriptor a reference spells.
+- An array type is known whatever its component type is: the direct superclass of every
+  array type is `java/lang/Object`, it implements `java.lang.Cloneable` and
+  `java.io.Serializable`, and it declares no member.
+- A failure of reflection is never an exception of the linker: a class the loader does
+  not load, and a class whose declared members can not be read — a method whose
+  signature names a type that is not there makes `getDeclaredMethods` fail with a
+  `NoClassDefFoundError` — are unknown (`LinkageError` and runtime exceptions are caught
+  at the two places where reflection reads).
+- Every answer is kept: a class is read once per provider.
+
+**API / Interface:**
+```java
+public PlatformExternalDeclarationProvider()
+public PlatformExternalDeclarationProvider(ClassLoader loader)
+public Optional<ExternalClass> externalClass(String binaryName)
+```
+
+### ExternalClass and ExternalMember — a class outside the space
+**File:** src/main/java/annotate4j/classfile/link/ExternalClass.java,
+src/main/java/annotate4j/classfile/link/ExternalMember.java
+**Purpose:** what the resolver needs to know of a class or an interface it can not read
+from the class file: its flags, whether it is an interface or an array, its superclass and
+its interfaces by binary name, and every member it declares with its descriptor and its
+flags.
+**Features:**
+- `member(name, descriptor)` is the member declared with exactly that name and
+  descriptor; `declares(...)` whether there is one.
+- `polymorphic(name)` is the signature-polymorphic method declared under that name,
+  whatever descriptor a reference spells.
+- `ExternalClass.builder(name)` builds one member by member — for the provider of the
+  platform and for the deterministic provider of the tests.
+- An interface has no superclass here (`null`); the rule of the specification that makes
+  the public non-static methods of `Object` the fallback of an interface method lookup is
+  applied by the resolver, not hidden in the data.
+
+**API / Interface:**
+```java
+public record ExternalClass(String name, int accessFlags, boolean interfaceType, boolean array, String superclass,
+                            List<String> interfaces, List<ExternalMember> members)
+public Optional<ExternalMember> member(String memberName, String memberDescriptor)
+public Optional<ExternalMember> polymorphic(String methodName)
+public boolean declares(String memberName, String memberDescriptor)
+```
+```java
+public record ExternalMember(String name, String descriptor, int accessFlags, boolean signaturePolymorphic)
+```
+
+### AccessFlags — the flags and what they say
+**File:** src/main/java/annotate4j/classfile/link/AccessFlags.java
+**Purpose:** the `ACC_*` flags of the specification as the class file keeps them, with
+`has(flags, flag)`, `level(flags)` — the access level of a member — and `describe(flags)`
+for the messages of the reports.
+
+**API / Interface:**
+```java
+public static boolean has(int flags, int flag)
+public static int level(int flags)
+public static String describe(int flags)
+```
+
 ## Design Decisions
 
 - **An explicit table, not a heuristic by the name.** The validator's rule S-06 finds the
@@ -321,6 +421,23 @@ public boolean isError()
   into them — a class name that an opaque attribute happens to name keeps the one role
   the table sees — and says so with a warning at the address of the attribute; the editor
   prefers copies in such a file.
+- **The provider reads the platform, never the class path of the process.** The running
+  virtual machine knows two kinds of classes: its platform and whatever lies on the
+  module and class paths of the process. Only the platform is a stable answer — the
+  class path holds, in the tests, the very jars the linker analyses, and in a build tool
+  whatever the build puts there. A library the renamed set depends on is therefore
+  unknown to the default provider (the plan defers reading library jars to its second
+  version), and the renaming reports an unknown external superclass instead of guessing.
+- **Unknown is an answer, not an error.** `Optional.empty()` from the provider means
+  "this class can not be vouched for". The resolver carries the unknown on: a lookup that
+  reaches an unknown class stops there and reports that it may have found the member, or
+  may not; nothing throws.
+- **The definition of the specification decides what is signature polymorphic.** A list
+  of names would break with the next access method of `VarHandle`; the three conditions of
+  section 2.9.3 are checked on the reflected method.
+- **Constructors are members.** The plan's audit of the first draft found that
+  `getDeclaredMethods()` alone left `new` and `invokespecial <init>` unresolved in the
+  external classes.
 - **The files are walked on demand.** A linker over a space of a thousand classes is
   cheap to create; a class file is walked the first time its sites are asked for and the
   result is kept.
@@ -336,6 +453,11 @@ public boolean isError()
 - src/main/java/annotate4j/classfile/link/SiteAddress.java - the path to a structure and its address
 - src/main/java/annotate4j/classfile/link/FileSites.java - the sites, the roles, the consumers, the uses and the opaque attributes of one class file
 - src/main/java/annotate4j/classfile/rename/RenameProblem.java - a problem of the renaming: code, severity, message, location
+- src/main/java/annotate4j/classfile/link/ExternalDeclarationProvider.java - where the classes outside the space are read
+- src/main/java/annotate4j/classfile/link/PlatformExternalDeclarationProvider.java - the platform classes of the running virtual machine
+- src/main/java/annotate4j/classfile/link/ExternalClass.java - a class or an interface outside the space, and its builder
+- src/main/java/annotate4j/classfile/link/ExternalMember.java - a field, a method or a constructor of such a class
+- src/main/java/annotate4j/classfile/link/AccessFlags.java - the `ACC_*` flags
 - src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
 - src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
 
@@ -343,6 +465,8 @@ public boolean isError()
 - src/test/java/annotate4j/classfile/link/SiteTableTest.java - TestNG test: the table field by field, the scope of the self-check, a table without a row, the zero indexes
 - src/test/java/annotate4j/classfile/link/ReferenceSiteTest.java - TestNG test: the sites of a compiled class, the addresses through nested structures, the operands of the instructions, the two kinds of a constant of an annotation element, the zero indexes
 - src/test/java/annotate4j/classfile/link/RolesTest.java - TestNG test: the roles of the texts of a compiled class and of the shared entries of the fixtures, the consumers of a NameAndType, the uses of a String, the opaque attributes
+- src/test/java/annotate4j/classfile/link/ExternalDeclarationProviderTest.java - TestNG test: the platform provider, the constructors, the signature-polymorphic methods, the unknown classes, the arrays, the deterministic provider
+- src/test/java/annotate4j/classfile/link/FixedExternals.java - the deterministic provider of the tests
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM

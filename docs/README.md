@@ -97,7 +97,10 @@ Java packages (all under the `annotate4j.classfile` root package):
   `InstanceWalker` (the walk over a loaded model), `ReferenceSite` and `SiteAddress`
   (a place where an index is stored, and its address), `FileSites` (what the walk found
   in one class file: the sites, the roles of every `Utf8` entry, the consumers of a
-  `NameAndType`, the uses of a `String`, the opaque attributes).
+  `NameAndType`, the uses of a `String`, the opaque attributes),
+  `ExternalDeclarationProvider` with `PlatformExternalDeclarationProvider`,
+  `ExternalClass`, `ExternalMember` and `AccessFlags` (the classes the space does not
+  hold, read from the platform of the running virtual machine).
   Files: `src/main/java/annotate4j/classfile/link/`.
 - `annotate4j.classfile.rename` — the renaming mechanism itself: `RenameProblem` (a
   problem of the renaming: code, severity, message, location). The `Renamer` of the plan
@@ -141,7 +144,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 - [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
-- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file and the roles of the entries of its pool
+- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file, the roles of the entries of its pool and the external declarations of the platform
 
 ---
 

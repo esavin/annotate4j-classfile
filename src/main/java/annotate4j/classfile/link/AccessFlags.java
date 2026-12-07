@@ -18,8 +18,12 @@ public final class AccessFlags {
     public static final int STATIC = 0x0008;
     /** {@code ACC_FINAL}. */
     public static final int FINAL = 0x0010;
-    /** {@code ACC_SUPER} of a class, {@code ACC_SYNCHRONIZED} of a method. */
+    /** {@code ACC_SUPER} of a class; {@code ACC_SYNCHRONIZED} of a method is the same bit. */
     public static final int SUPER = 0x0020;
+    /** {@code ACC_SYNCHRONIZED} of a method. */
+    public static final int SYNCHRONIZED = 0x0020;
+    /** {@code ACC_VOLATILE} of a field; {@code ACC_BRIDGE} of a method is the same bit. */
+    public static final int VOLATILE = 0x0040;
     /** {@code ACC_BRIDGE} of a method (section 4.6). */
     public static final int BRIDGE = 0x0040;
     /** {@code ACC_VARARGS} of a method (section 4.6). */
@@ -30,6 +34,8 @@ public final class AccessFlags {
     public static final int INTERFACE = 0x0200;
     /** {@code ACC_ABSTRACT}. */
     public static final int ABSTRACT = 0x0400;
+    /** {@code ACC_STRICT}, {@code strictfp} in the major versions 46 through 60. */
+    public static final int STRICT = 0x0800;
     /** {@code ACC_SYNTHETIC}. */
     public static final int SYNTHETIC = 0x1000;
     /** {@code ACC_ANNOTATION}. */
@@ -74,6 +80,34 @@ public final class AccessFlags {
      * @return the names of the flags that are set, separated by spaces; {@code ""} for 0
      */
     public static String describe(int flags) {
-        throw new UnsupportedOperationException("AccessFlags.describe comes with plan task 3.3");
+        StringBuilder text = new StringBuilder();
+        flag(text, flags, PUBLIC, "public");
+        flag(text, flags, PRIVATE, "private");
+        flag(text, flags, PROTECTED, "protected");
+        flag(text, flags, STATIC, "static");
+        flag(text, flags, FINAL, "final");
+        flag(text, flags, SUPER, "super");
+        flag(text, flags, SYNCHRONIZED, "synchronized");
+        flag(text, flags, VOLATILE, "volatile");
+        flag(text, flags, BRIDGE, "bridge");
+        flag(text, flags, VARARGS, "varargs");
+        flag(text, flags, NATIVE, "native");
+        flag(text, flags, INTERFACE, "interface");
+        flag(text, flags, ABSTRACT, "abstract");
+        flag(text, flags, STRICT, "strictfp");
+        flag(text, flags, SYNTHETIC, "synthetic");
+        flag(text, flags, ANNOTATION, "annotation");
+        flag(text, flags, ENUM, "enum");
+        flag(text, flags, MODULE, "module");
+        return text.toString();
+    }
+
+    private static void flag(StringBuilder text, int flags, int flag, String name) {
+        if (has(flags, flag)) {
+            if (text.length() > 0) {
+                text.append(' ');
+            }
+            text.append(name);
+        }
     }
 }

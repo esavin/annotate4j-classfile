@@ -31,7 +31,12 @@ public record ExternalClass(String name, int accessFlags, boolean interfaceType,
      * @return the member, or empty when the class does not declare it
      */
     public Optional<ExternalMember> member(String memberName, String memberDescriptor) {
-        throw new UnsupportedOperationException("ExternalClass comes with plan task 3.3");
+        for (ExternalMember member : members) {
+            if (member.name().equals(memberName) && member.descriptor().equals(memberDescriptor)) {
+                return Optional.of(member);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -43,7 +48,12 @@ public record ExternalClass(String name, int accessFlags, boolean interfaceType,
      * @return the method, or empty when the class declares no signature-polymorphic method of that name
      */
     public Optional<ExternalMember> polymorphic(String methodName) {
-        throw new UnsupportedOperationException("ExternalClass comes with plan task 3.3");
+        for (ExternalMember member : members) {
+            if (member.signaturePolymorphic() && member.name().equals(methodName)) {
+                return Optional.of(member);
+            }
+        }
+        return Optional.empty();
     }
 
     /**
@@ -54,7 +64,7 @@ public record ExternalClass(String name, int accessFlags, boolean interfaceType,
      * @return {@code true} when the member is declared here
      */
     public boolean declares(String memberName, String memberDescriptor) {
-        throw new UnsupportedOperationException("ExternalClass comes with plan task 3.3");
+        return member(memberName, memberDescriptor).isPresent();
     }
 
     /**
