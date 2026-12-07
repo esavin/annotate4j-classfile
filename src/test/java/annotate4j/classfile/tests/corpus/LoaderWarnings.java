@@ -16,19 +16,21 @@ import java.util.logging.Logger;
  * }
  * </pre>
  * The same silencer as {@code annotate4j.classfile.tests.LoaderWarningSilencer}, which
- * is package-private and can not be reused from this package.
+ * is package-private and can not be reused from this package. This one is public since
+ * the tests of the class space ({@code annotate4j.classfile.space}) load jars too.
  */
-final class LoaderWarnings implements AutoCloseable {
+public final class LoaderWarnings implements AutoCloseable {
 
     private final Logger logger = Logger.getLogger(InputStreamLoader.class.getName());
     private final Level level = logger.getLevel();
 
     private LoaderWarnings() {
+
         logger.setLevel(Level.SEVERE);
     }
 
     /** Silences the injection warnings of core until {@link #close()} restores the level. */
-    static LoaderWarnings silence() {
+    public static LoaderWarnings silence() {
         return new LoaderWarnings();
     }
 
