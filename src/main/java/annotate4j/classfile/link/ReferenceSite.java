@@ -53,12 +53,22 @@ public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, S
      * @return the address of the site
      */
     public String location() {
-        ClassFileEntry file = entry();
-        String where = file.binaryName() + "@" + (file.version() == 0 ? "base" : Integer.toString(file.version()))
-                + (file.source().isPresent() ? " (" + file.location() + ")" : " " + file.location())
-                + " / " + address.suffix();
+        String where = where(entry()) + " / " + address.suffix();
         // the element of a list or an array of indexes stands out by its position: uses_index[0], bootstrap_arguments[2]
         return element == NO_ELEMENT ? where : where + " / " + itemName(field) + "[" + element + "]";
+    }
+
+    /**
+     * The class file a location starts with: the binary name of the class with its
+     * multi-release identity and the place it comes from.
+     *
+     * @param entry a class file of a space
+     * @return {@code org/yaml/snakeyaml/nodes/Node@base (<source>!<path>)}, or
+     *         {@code com/x/Foo@base (added by hand)} for a model that was added by hand
+     */
+    static String where(ClassFileEntry entry) {
+        return entry.binaryName() + "@" + (entry.version() == 0 ? "base" : Integer.toString(entry.version()))
+                + (entry.source().isPresent() ? " (" + entry.location() + ")" : " " + entry.location());
     }
 
     /**

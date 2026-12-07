@@ -3,7 +3,10 @@ package annotate4j.classfile.link;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.structure.attribute.CodeAttribute;
+import annotate4j.classfile.structure.attribute.UnknownAttribute;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
+import annotate4j.classfile.structure.constantpool.StringInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.structure.operation.AnewarrayOperation;
 import annotate4j.classfile.structure.operation.CheckcastOperation;
@@ -37,10 +40,11 @@ import java.util.TreeMap;
 
 /**
  * What the linker found in one class file: every {@link ReferenceSite} — the fields that
- * hold an index into the constant pool and the operands of the instructions — and, for
- * every {@code CONSTANT_Utf8_info} entry, the roles it is read in (plan tasks 3.1 and
- * 3.2). The file is walked once, by the {@link InstanceWalker}; nothing here is looked up
- * again.
+ * hold an index into the constant pool and the operands of the instructions — the roles
+ * of every {@code CONSTANT_Utf8_info} entry, the consumers of every
+ * {@code CONSTANT_NameAndType_info} entry, the uses of every {@code CONSTANT_String_info}
+ * entry, and what the linker can not see in the file (plan tasks 3.1 and 3.2). The file is
+ * walked once, by the {@link InstanceWalker}; nothing here is looked up again.
  *
  * @author Eugene Savin
  */
@@ -49,11 +53,21 @@ public final class FileSites {
     private final ClassFileEntry entry;
     private final List<ReferenceSite> sites;
     private final Map<Integer, Set<SiteKind>> roles;
+    private final Map<Integer, List<ReferenceSite>> roleSites;
+    private final Map<Integer, List<ReferenceSite>> nameAndTypeConsumers;
+    private final Map<Integer, List<ReferenceSite>> stringUses;
+    private final List<RenameProblem> problems;
 
-    private FileSites(ClassFileEntry entry, List<ReferenceSite> sites, Map<Integer, Set<SiteKind>> roles) {
+    private FileSites(ClassFileEntry entry, List<ReferenceSite> sites, Map<Integer, Set<SiteKind>> roles,
+                      Map<Integer, List<ReferenceSite>> roleSites, Map<Integer, List<ReferenceSite>> nameAndTypeConsumers,
+                      Map<Integer, List<ReferenceSite>> stringUses, List<RenameProblem> problems) {
         this.entry = entry;
         this.sites = Collections.unmodifiableList(sites);
-        this.roles = Collections.unmodifiableMap(roles);
+        this.roles = frozen(roles);
+        this.roleSites = frozen(roleSites);
+        this.nameAndTypeConsumers = frozen(nameAndTypeConsumers);
+        this.stringUses = frozen(stringUses);
+        this.problems = Collections.unmodifiableList(problems);
     }
 
     /** Walks the class file of the entry. */
@@ -62,11 +76,19 @@ public final class FileSites {
         List<ConstantPoolItem> pool = model.getConstantPoolList();
         ValidationContext context = ValidationContext.of(model);
         List<ReferenceSite> sites = new ArrayList<ReferenceSite>();
+        List<RenameProblem> problems = new ArrayList<RenameProblem>();
         InstanceWalker.walk(model, context, new InstanceWalker.Visitor() {
             @Override
             public void entering(Object structure, SiteAddress address) {
                 if (structure instanceof CodeAttribute code) {
                     instructions(entry, code, address, sites);
+                } else if (structure instanceof UnknownAttribute unknown) {
+                    // the body of an attribute the specification does not define may hold indexes of its own: nothing
+                    // of it is read, and whatever names it holds are outside what the renaming can rewrite
+                    problems.add(new RenameProblem(RenameProblem.OPAQUE_ATTRIBUTE, RenameProblem.Severity.WARNING,
+                            "the attribute «" + context.attributeName(unknown) + "» is not defined by the JVM specification:"
+                            + " its " + unknown.getInfo().length + " bytes are kept as they are and may name classes or"
+                            + " members the renaming can not rewrite", where(entry) + " / " + address.suffix()));
                 }
             }
 
@@ -77,19 +99,43 @@ public final class FileSites {
                         ReferenceSite.NO_INSTRUCTION, address));
             }
         });
-        // the roles of a Utf8 entry are the kinds of every field that points at it
+        // the roles of a Utf8 entry are the kinds of every field that points at it; the consumers of a NameAndType
+        // entry and the uses of a String entry are the fields and the operands that lead to it
         Map<Integer, Set<SiteKind>> roles = new TreeMap<Integer, Set<SiteKind>>();
+        Map<Integer, List<ReferenceSite>> roleSites = new TreeMap<Integer, List<ReferenceSite>>();
+        Map<Integer, List<ReferenceSite>> nameAndTypeConsumers = new TreeMap<Integer, List<ReferenceSite>>();
+        Map<Integer, List<ReferenceSite>> stringUses = new TreeMap<Integer, List<ReferenceSite>>();
         for (ReferenceSite site : sites) {
-            if (site.kind().isUtf8Role() && site.index() >= 1 && site.index() <= pool.size()
-                    && pool.get(site.index() - 1) instanceof Utf8Info) {
-                roles.computeIfAbsent(site.index(), key -> EnumSet.noneOf(SiteKind.class)).add(site.kind());
+            int index = site.index();
+            boolean leadsToPool = index >= 1 && index <= pool.size() && pool.get(index - 1) != null;
+            if (site.kind().isUtf8Role() && leadsToPool && pool.get(index - 1) instanceof Utf8Info) {
+                roles.computeIfAbsent(index, key -> EnumSet.noneOf(SiteKind.class)).add(site.kind());
+                roleSites.computeIfAbsent(index, key -> new ArrayList<ReferenceSite>()).add(site);
+            } else if (site.kind() == SiteKind.NAT_INDEX && leadsToPool
+                    && pool.get(index - 1) instanceof NameAndTypeInfo) {
+                nameAndTypeConsumers.computeIfAbsent(index, key -> new ArrayList<ReferenceSite>()).add(site);
+            } else if (site.kind() == SiteKind.CONSTANT_INDEX && leadsToPool
+                    && pool.get(index - 1) instanceof StringInfo) {
+                stringUses.computeIfAbsent(index, key -> new ArrayList<ReferenceSite>()).add(site);
             }
         }
-        Map<Integer, Set<SiteKind>> frozen = new TreeMap<Integer, Set<SiteKind>>();
-        for (Map.Entry<Integer, Set<SiteKind>> role : roles.entrySet()) {
-            frozen.put(role.getKey(), Collections.unmodifiableSet(role.getValue()));
+        return new FileSites(entry, sites, roles, roleSites, nameAndTypeConsumers, stringUses, problems);
+    }
+
+    private static <V> Map<Integer, V> frozen(Map<Integer, V> map) {
+        Map<Integer, V> frozen = new TreeMap<Integer, V>();
+        for (Map.Entry<Integer, V> entry : map.entrySet()) {
+            if (entry.getValue() instanceof List<?> list) {
+                frozen.put(entry.getKey(), (V) Collections.unmodifiableList(new ArrayList<>(list)));
+            } else {
+                frozen.put(entry.getKey(), (V) Collections.unmodifiableSet((Set<?>) entry.getValue()));
+            }
         }
-        return new FileSites(entry, sites, frozen);
+        return Collections.unmodifiableMap(frozen);
+    }
+
+    private static String where(ClassFileEntry entry) {
+        return ReferenceSite.where(entry);
     }
 
     /**
@@ -132,7 +178,7 @@ public final class FileSites {
      * @return the roles by index of the entry, an immutable map in the order of the indexes
      */
     public Map<Integer, Set<SiteKind>> roles() {
-        throw new UnsupportedOperationException("FileSites.roles comes with plan task 3.2");
+        return roles;
     }
 
     /**
@@ -143,7 +189,7 @@ public final class FileSites {
      * @return the sites, an immutable list in the order of the file
      */
     public List<ReferenceSite> roleSites(int utf8Index) {
-        throw new UnsupportedOperationException("FileSites.roleSites comes with plan task 3.2");
+        return orEmpty(roleSites.get(utf8Index));
     }
 
     /**
@@ -156,7 +202,16 @@ public final class FileSites {
      * @return {@code true} when the entry has roles and all of them are type roles
      */
     public boolean typeOnly(int utf8Index) {
-        throw new UnsupportedOperationException("FileSites.typeOnly comes with plan task 3.2");
+        Set<SiteKind> roles = this.roles.get(utf8Index);
+        if (roles == null || roles.isEmpty()) {
+            return false;
+        }
+        for (SiteKind kind : roles) {
+            if (!kind.isTypeRole()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -169,7 +224,7 @@ public final class FileSites {
      * @return {@code true} when the entry may be edited in place
      */
     public boolean editableInPlace(int utf8Index) {
-        throw new UnsupportedOperationException("FileSites.editableInPlace comes with plan task 3.2");
+        return !hasOpaqueAttributes() && typeOnly(utf8Index);
     }
 
     /**
@@ -182,7 +237,7 @@ public final class FileSites {
      * @return the consumers, an immutable list in the order of the file; empty for an index that is no entry or that nothing consumes
      */
     public List<ReferenceSite> nameAndTypeConsumers(int nameAndTypeIndex) {
-        throw new UnsupportedOperationException("FileSites.nameAndTypeConsumers comes with plan task 3.2");
+        return orEmpty(nameAndTypeConsumers.get(nameAndTypeIndex));
     }
 
     /**
@@ -194,7 +249,7 @@ public final class FileSites {
      * @return the uses, an immutable list in the order of the file; empty for an index that is no {@code String} entry or that nothing uses
      */
     public List<ReferenceSite> stringUses(int stringIndex) {
-        throw new UnsupportedOperationException("FileSites.stringUses comes with plan task 3.2");
+        return orEmpty(stringUses.get(stringIndex));
     }
 
     /**
@@ -205,7 +260,7 @@ public final class FileSites {
      * @return {@code true} when the file has an opaque attribute
      */
     public boolean hasOpaqueAttributes() {
-        throw new UnsupportedOperationException("FileSites.hasOpaqueAttributes comes with plan task 3.2");
+        return !problems.isEmpty();
     }
 
     /**
@@ -216,7 +271,11 @@ public final class FileSites {
      * @return the problems, an immutable list in the order of the file
      */
     public List<RenameProblem> problems() {
-        throw new UnsupportedOperationException("FileSites.problems comes with plan task 3.2");
+        return problems;
+    }
+
+    private static List<ReferenceSite> orEmpty(List<ReferenceSite> sites) {
+        return sites == null ? List.<ReferenceSite>of() : sites;
     }
 
     /** The operands of the instructions of a code array the model could decode. */

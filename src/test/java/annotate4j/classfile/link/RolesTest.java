@@ -190,22 +190,24 @@ public class RolesTest {
         ClassFileEntry entry = space.node(SharedPoolFixtures.STRING_CLASS).base().orElseThrow();
         ClassFile model = entry.classFile();
         FileSites file = space.linker().file(entry);
-        int shared = string(model, SharedPoolFixtures.SHARED_STRING).getStringIndex() & 0xFFFF;
+        int shared = pool(model).indexOf(string(model, SharedPoolFixtures.SHARED_STRING)) + 1;    // the CONSTANT_String_info
 
-        // loaded by ldc in names(), and an argument of the bootstrap methods of equals, hashCode and toString
+        // loaded by ldc in names(), and an argument of the bootstrap method of the record
         List<ReferenceSite> uses = file.stringUses(shared);
         ReferenceSite loaded = the(uses, ReferenceSite::isInstruction);
         Assert.assertEquals(loaded.kind(), SiteKind.CONSTANT_INDEX);
         Assert.assertTrue(loaded.owner() instanceof LdcOperation);
         Assert.assertTrue(loaded.location().endsWith("«names» () / attribute «Code» / code[0]"), loaded.location());
+        // javac writes one bootstrap method for the equals, hashCode and toString of a record: it takes the string once
         List<ReferenceSite> arguments = uses.stream().filter(site -> !site.isInstruction()).toList();
-        Assert.assertEquals(arguments.size(), 3, "three bootstrap methods take the string: " + arguments);
+        Assert.assertEquals(arguments.size(), 1, "the bootstrap method takes the string: " + arguments);
         for (ReferenceSite argument : arguments) {
             Assert.assertEquals(argument.kind(), SiteKind.CONSTANT_INDEX);
             Assert.assertEquals(argument.field(), "bootstrapArguments");
-            Assert.assertTrue(argument.location().contains("/ attribute «BootstrapMethods» / bootstrap_methods["),
-                    argument.location());
+            Assert.assertEquals(argument.location().endsWith(" / class / attribute «BootstrapMethods» / bootstrap_methods[0]"
+                    + " / bootstrap_arguments[1]"), Boolean.TRUE, argument.location());
         }
+        Assert.assertEquals(uses.size(), 2, "the ldc and the bootstrap argument");
 
         // the value of a constant field is a use of its String entry too
         Path classes = ClassFileFixtures.compileDirectory(Map.of("pkg/Const.java",
@@ -213,7 +215,7 @@ public class RolesTest {
         ClassSpace constants = ClassSpace.load(classes);
         ClassFileEntry constant = constants.entry("pkg/Const.class").map(e -> (ClassFileEntry) e).orElseThrow();
         FileSites constantFile = constants.linker().file(constant);
-        int value = string(constant.classFile(), "fixed").getStringIndex() & 0xFFFF;
+        int value = pool(constant.classFile()).indexOf(string(constant.classFile(), "fixed")) + 1;
         Assert.assertEquals(constantFile.stringUses(value).size(), 1, "one use: the ConstantValue attribute");
         ReferenceSite use = constantFile.stringUses(value).get(0);
         Assert.assertEquals(use.owner().getClass(), ConstantValueAttribute.class);
@@ -253,21 +255,37 @@ public class RolesTest {
         Assert.assertEquals(file.roles(shared), Set.of(SiteKind.DESCRIPTOR, SiteKind.STRING));
         Assert.assertFalse(file.typeOnly(shared));
         Assert.assertFalse(file.editableInPlace(shared));
-        Assert.assertEquals(file.roleSites(shared).size(), 2);
+        // both fields of the fixture are a String: two descriptors and one string constant point at the entry
+        Set<SiteKind> siteKinds = new java.util.TreeSet<SiteKind>();
+        for (ReferenceSite site : file.roleSites(shared)) {
+            siteKinds.add(site.kind());
+        }
+        Assert.assertEquals(siteKinds, Set.of(SiteKind.DESCRIPTOR, SiteKind.STRING));
+        Assert.assertEquals(file.roleSites(shared).size(), 3);
     }
 
     @Test
     public void testAnOpaqueAttributeHidesItsRolesAndMakesTheFilePreferCopies() throws Exception {
         // a class with an attribute the specification does not define, whose bytes happen to hold the index of the
-        // name of a class of the pool: the linker must not read a role into it
+        // name of a class of the pool and the index of the descriptor of a field: the linker must not read a role
+        // into them. The indexes are read from the class without the attribute; the builder numbers its entries the
+        // same way both times.
+        ClassFileBuilder plain = new ClassFileBuilder();
+        plain.classEntry(plain.utf8("sample/Other"));
+        plain.field(0x0001, "other", "Lsample/Other;");
+        ClassFile without = ClassFileFixtures.load(plain.build(52, 0));
+        int className = ((ClassInfo) pool(without).get((plainIndexOfClass(without, "sample/Other")) - 1)).getNameIndex() & 0xFFFF;
+        int described = field(without, "other").getDescriptorIndex() & 0xFFFF;
         ClassFileBuilder builder = new ClassFileBuilder();
-        int className = builder.classEntry(builder.utf8("sample/Other"));
-        int described = builder.utf8("Lsample/Other;");
+        builder.classEntry(builder.utf8("sample/Other"));
         builder.field(0x0001, "other", "Lsample/Other;");
         builder.attribute("Custom", new byte[]{(byte) (described >>> 8), (byte) described, 0, 0, (byte) (className >>> 8),
                 (byte) className});
         byte[] bytes = builder.build(52, 0);
-        ClassSpace space = new ClassSpace().addClass("sample/Sample", ClassFileFixtures.load(bytes));
+        ClassFile space2 = ClassFileFixtures.load(bytes);
+        Assert.assertEquals(field(space2, "other").getDescriptorIndex() & 0xFFFF, described, "the builder numbers its entries the same way twice");
+        Assert.assertEquals(text(space2, (short) className), "sample/Other");
+        ClassSpace space = new ClassSpace().addClass("sample/Sample", space2);
         ClassFileEntry entry = space.node("sample/Sample").base().orElseThrow();
         ClassFile model = entry.classFile();
         FileSites file = space.linker().file(entry);
@@ -275,14 +293,9 @@ public class RolesTest {
         Assert.assertTrue(file.hasOpaqueAttributes());
         Assert.assertTrue(model.getAttributeList().stream().anyMatch(attribute -> attribute instanceof UnknownAttribute), "the fixture has an unknown attribute");
         // the bytes of the attribute give no role: the name of the class is a CLASS_NAME and nothing else
-        int otherName = -1;
-        for (int i = 0; i < pool(model).size(); i++) {
-            if (pool(model).get(i) instanceof Utf8Info utf8 && utf8.getBytesStr().equals("sample/Other")) {
-                otherName = i + 1;
-            }
-        }
-        Assert.assertTrue(otherName > 0, "the fixture has the name of the class in its pool");
-        Assert.assertEquals(file.roles(otherName), Set.of(SiteKind.CLASS_NAME));
+        Assert.assertEquals(text(model, (short) className), "sample/Other", "the fixture has the name of the class in its pool");
+        Assert.assertEquals(text(model, (short) described), "Lsample/Other;");
+        Assert.assertEquals(file.roles(className), Set.of(SiteKind.CLASS_NAME));
         Assert.assertEquals(file.roles(described), Set.of(SiteKind.DESCRIPTOR));
 
         // the linker says what it can not see, with the address of the attribute
@@ -295,17 +308,17 @@ public class RolesTest {
         Assert.assertTrue(problem.message().contains("Custom"), problem.message());
 
         // a file with an opaque attribute prefers copies: the type entries are type-only, but not edited in place
-        Assert.assertTrue(file.typeOnly(otherName));
-        Assert.assertFalse(file.editableInPlace(otherName), "an opaque attribute may read the entry too: the entry is copied");
+        Assert.assertTrue(file.typeOnly(className));
+        Assert.assertFalse(file.editableInPlace(className), "an opaque attribute may read the entry too: the entry is copied");
         Assert.assertFalse(file.editableInPlace(described));
         // a file without an opaque attribute has nothing to report and edits its type entries in place
-        FileSites plain = file(SharedPoolFixtures.DESCRIPTOR_AND_STRING_CLASS, SharedPoolFixtures.descriptorAndString());
-        Assert.assertFalse(plain.hasOpaqueAttributes());
-        Assert.assertEquals(plain.problems(), List.of());
-        Assert.assertFalse(plain.editableInPlace(utf8(plain.entry().classFile(), SharedPoolFixtures.SHARED_DESCRIPTOR)),
+        FileSites plainFile = file(SharedPoolFixtures.DESCRIPTOR_AND_STRING_CLASS, SharedPoolFixtures.descriptorAndString());
+        Assert.assertFalse(plainFile.hasOpaqueAttributes());
+        Assert.assertEquals(plainFile.problems(), List.of());
+        Assert.assertFalse(plainFile.editableInPlace(utf8(plainFile.entry().classFile(), SharedPoolFixtures.SHARED_DESCRIPTOR)),
                 "shared with a string constant: not in place");
-        Assert.assertTrue(plain.editableInPlace(utf8(plain.entry().classFile(), "()V")), "a type-only entry: in place");
-        Assert.assertFalse(plain.editableInPlace(pool(plain.entry().classFile()).size() + 1), "no entry, nothing to edit");
+        Assert.assertTrue(plainFile.editableInPlace(utf8(plainFile.entry().classFile(), "()V")), "a type-only entry: in place");
+        Assert.assertFalse(plainFile.editableInPlace(pool(plainFile.entry().classFile()).size() + 1), "no entry, nothing to edit");
     }
 
     // ---- the fixtures ----
@@ -377,6 +390,16 @@ public class RolesTest {
             }
         }
         throw new AssertionError("no string " + value);
+    }
+
+    private static int plainIndexOfClass(ClassFile model, String name) {
+        for (int i = 0; i < pool(model).size(); i++) {
+            if (pool(model).get(i) instanceof ClassInfo classInfo
+                    && name.equals(text(model, classInfo.getNameIndex()))) {
+                return i + 1;
+            }
+        }
+        throw new AssertionError("no class " + name);
     }
 
     private static int utf8(ClassFile model, String text) {

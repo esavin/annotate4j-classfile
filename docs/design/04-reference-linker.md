@@ -18,7 +18,8 @@ stage 3:
   checked against the type graph of the model, and the walk over a loaded model turns every
   index into a `ReferenceSite` with its address.
 - **The reference sites and the roles of the entries** (plan task 3.2): where a file stores
-  an index, and in which roles a `Utf8`, a `NameAndType` and a `String` entry are read.
+  an index, in which roles a `Utf8` entry is read, who consumes a `NameAndType` entry, what
+  uses a `String` entry, and what an opaque attribute hides.
 - **The external declarations** (plan task 3.3): the classes the set does not hold, read
   from the running virtual machine through one interface.
 - **Resolution, selection and the runtime views** (plan task 3.4): what every member
@@ -197,16 +198,65 @@ public <T> T enclosing(Class<T> type)
   `invoke` instructions `MEMBER_REF_INDEX`, `invokedynamic` `CONSTANT_INDEX`, `new`,
   `anewarray`, `checkcast`, `instanceof` and `multianewarray` `CLASS_INDEX`. A `code[]`
   the model could not decode contributes no operand: the raw bytes stay what they are.
-- `roles(utf8Index)` is the set of the kinds of every field that points at the entry —
-  `{CLASS_NAME, STRING}` for a `Utf8` that is the name of a class and the value of a
-  string constant. An index that is 0, past the end of the pool or not a `Utf8` entry has
-  no roles: a zero the specification allows is seen as a site and is no reference.
+- **The roles of a `Utf8` entry** (`roles()`, `roles(utf8Index)`, `roleSites(utf8Index)`)
+  are the kinds of every field that points at it. The name of the class is a
+  `CLASS_NAME`; a descriptor a `DESCRIPTOR`; the name of a field that a string constant
+  spells is a `MEMBER_NAME` and a `STRING` on one entry; the class literal of an annotation
+  is a return descriptor — `Lpkg/Point;`, or `V` for `void.class` — read through
+  `ClassInfoIndex`; the string of an element of an annotation is an `ANNOTATION_STRING`,
+  not a string constant. An index that is 0, past the end of the pool or not a `Utf8` entry
+  has no roles: a zero the specification allows is seen as a site and is no reference.
+- **Type roles only** (`typeOnly(utf8Index)`): the entry has roles and all of them are
+  `CLASS_NAME`, `DESCRIPTOR` or `SIGNATURE`. Only such a text is rewritten by the grammars
+  of the [Renaming](./06-renaming.md) texts; an entry with any other role — a string
+  constant, a member name — is copied and the type sites are pointed at the copy.
+- **In place or a copy** (`editableInPlace(utf8Index)`): the entry is type-only and the
+  file has no opaque attribute. A custom attribute may read the same entry through an
+  index of its own that no table sees, so in a file that has one the type entries are
+  copied rather than edited in place.
+- **The consumers of a `NameAndType` entry** (`nameAndTypeConsumers(index)`): every
+  `NAT_INDEX` site that points at it — the member references, the dynamic constants and
+  the call sites, the `method_index` of an `EnclosingMethod` attribute. A member reference
+  and a call site can share one entry; the entry is exclusive only when one kind of
+  consumer wants the same name and descriptor.
+- **The uses of a `String` entry** (`stringUses(index)`): the operand of an `ldc`, the
+  `constantvalue_index` of a constant field and the arguments of a bootstrap method that
+  point at it.
+- **What the linker can not see** (`hasOpaqueAttributes()`, `problems()`): one
+  `W-OPAQUE-ATTRIBUTE` for every attribute the specification does not define, at the
+  address of the attribute. The bytes of such an attribute are kept as they are and give
+  no role: whatever names they hold are outside what the renaming can rewrite.
 
 **API / Interface:**
 ```java
 public ClassFileEntry entry()
 public List<ReferenceSite> sites()
+public Map<Integer, Set<SiteKind>> roles()
 public Set<SiteKind> roles(int utf8Index)
+public List<ReferenceSite> roleSites(int utf8Index)
+public boolean typeOnly(int utf8Index)
+public boolean editableInPlace(int utf8Index)
+public List<ReferenceSite> nameAndTypeConsumers(int nameAndTypeIndex)
+public List<ReferenceSite> stringUses(int stringIndex)
+public boolean hasOpaqueAttributes()
+public List<RenameProblem> problems()
+```
+
+### RenameProblem — a problem of the renaming
+**File:** src/main/java/annotate4j/classfile/rename/RenameProblem.java
+**Purpose:** one problem the renaming mechanism reports — what, how serious and where — in
+the form of a `Violation` of the validator, with the code of the plan in the place of the
+id of a rule. The reference linker is its first producer (`FileSites.problems()`); the
+`Renamer` of the plan's stage 5 builds its report of the same records.
+**Features:**
+- `Severity.ERROR` blocks the application of a set of requests; `Severity.WARNING` does
+  not.
+- `OPAQUE_ATTRIBUTE` is the code `W-OPAQUE-ATTRIBUTE`.
+
+**API / Interface:**
+```java
+public record RenameProblem(String code, Severity severity, String message, String location)
+public boolean isError()
 ```
 
 ## Design Decisions
@@ -260,6 +310,17 @@ public Set<SiteKind> roles(int utf8Index)
   holds an `AnnotationValue` that holds the annotation; the annotation is addressed as the
   value of the element (`... / value`), and its own elements as parts of it, rather than
   as `... / value / annotation`.
+- **A role is what a field makes of an entry, not what its text looks like.** The audit of
+  the plan found in every jar dozens of `Utf8` entries that are at once the name of a
+  member and the value of a string constant (62 in snakeyaml, 136 in jackson-core, 72 in
+  guava: the corpus test pins the three numbers). The text can not tell the two apart;
+  the fields that point at it can, so the roles are collected from the sites of the walk
+  and an entry is rewritten in place only when every site wants the same kind of change.
+- **An opaque attribute is reported, never guessed.** A custom attribute holds bytes the
+  model does not interpret; they may hold indexes into the pool. The linker reads nothing
+  into them — a class name that an opaque attribute happens to name keeps the one role
+  the table sees — and says so with a warning at the address of the attribute; the editor
+  prefers copies in such a file.
 - **The files are walked on demand.** A linker over a space of a thousand classes is
   cheap to create; a class file is walked the first time its sites are asked for and the
   result is kept.
@@ -273,18 +334,20 @@ public Set<SiteKind> roles(int utf8Index)
 - src/main/java/annotate4j/classfile/link/InstanceWalker.java - the walk over a loaded model
 - src/main/java/annotate4j/classfile/link/ReferenceSite.java - a place where an index is stored
 - src/main/java/annotate4j/classfile/link/SiteAddress.java - the path to a structure and its address
-- src/main/java/annotate4j/classfile/link/FileSites.java - the sites and the roles of one class file
+- src/main/java/annotate4j/classfile/link/FileSites.java - the sites, the roles, the consumers, the uses and the opaque attributes of one class file
+- src/main/java/annotate4j/classfile/rename/RenameProblem.java - a problem of the renaming: code, severity, message, location
 - src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
 - src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
 
 ### Tests
 - src/test/java/annotate4j/classfile/link/SiteTableTest.java - TestNG test: the table field by field, the scope of the self-check, a table without a row, the zero indexes
 - src/test/java/annotate4j/classfile/link/ReferenceSiteTest.java - TestNG test: the sites of a compiled class, the addresses through nested structures, the operands of the instructions, the two kinds of a constant of an annotation element, the zero indexes
+- src/test/java/annotate4j/classfile/link/RolesTest.java - TestNG test: the roles of the texts of a compiled class and of the shared entries of the fixtures, the consumers of a NameAndType, the uses of a String, the opaque attributes
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
-- src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle
+- src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM
 
 ---
 
 *Last updated: 2026-12-07*
-*Areas: annotate4j.classfile.link, annotate4j.classfile.space, annotate4j.classfile.validation*
+*Areas: annotate4j.classfile.link, annotate4j.classfile.rename, annotate4j.classfile.space, annotate4j.classfile.validation*

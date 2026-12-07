@@ -96,8 +96,13 @@ Java packages (all under the `annotate4j.classfile` root package):
   classification of every index field of the model, checked against its type graph),
   `InstanceWalker` (the walk over a loaded model), `ReferenceSite` and `SiteAddress`
   (a place where an index is stored, and its address), `FileSites` (what the walk found
-  in one class file).
+  in one class file: the sites, the roles of every `Utf8` entry, the consumers of a
+  `NameAndType`, the uses of a `String`, the opaque attributes).
   Files: `src/main/java/annotate4j/classfile/link/`.
+- `annotate4j.classfile.rename` — the renaming mechanism itself: `RenameProblem` (a
+  problem of the renaming: code, severity, message, location). The `Renamer` of the plan
+  joins it with stage 5.
+  Files: `src/main/java/annotate4j/classfile/rename/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
   (the acceptance run of the renaming plan over jars) and `ProblemKinds`, `ClassHandler`,
@@ -136,7 +141,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 - [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
-- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model and the sites of a class file
+- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file and the roles of the entries of its pool
 
 ---
 
