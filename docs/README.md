@@ -86,6 +86,9 @@ Java packages (all under the `annotate4j.classfile` root package):
   length table of §6.5), `ConstantPoolUtils`, and `TypeDecoder` / `TypeListIterator`
   (heuristics for printing types).
   Files: `src/main/java/annotate4j/classfile/utils/`.
+- `annotate4j.classfile.space` — the class space: `ClassSpace`, `ClassNode`,
+  `ClassFileEntry`, `StoredEntry`; the jar writer of a space.
+  Files: `src/main/java/annotate4j/classfile/space/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run) with `InstructionCheck` and `ProblemKinds`, `ClassHandler`,
   `JarHandler`, `StubGenerator`.
@@ -104,17 +107,21 @@ Java packages (all under the `annotate4j.classfile` root package):
   rules of the JVM specification over a loaded model, as a list of `Violation`.
 - `annotate4j.classfile.handler.ImageSweep` — the command line round-trip sweep over the
   image of the running JDK, a directory or an archive (see `README.md`).
+- `annotate4j.classfile.space.ClassSpace.load(Path)` — a jar, a directory or a class file
+  as one space of nodes and entries, where the classes see each other.
 
 ## Function Documentation
 
 - [Class File Loading and Dumping](./functions/01-class-file-loading-and-dumping.md) - read a class file of versions 48.0–69.0 into the model and write it back byte for byte
 - [Instruction Layer](./functions/02-instruction-layer.md) - the derived instruction list of a `code[]` array, with the offset and the length of every instruction
 - [Validator](./functions/03-validator.md) - the 22 rules of the JVM specification over a loaded class file, with the address of every violation
+- [Class Space and Jar Writing](./functions/04-class-space-and-jar-writing.md) - a set of class files as one space of nodes and entries
 
 ## Technical Design Documents
 
 - [One Model for Every Version](./design/01-one-model-for-every-version.md) - the model-superset, the `@Since` metadata, the lenient loader and the separate validator
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
+- [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 
 ---
 
