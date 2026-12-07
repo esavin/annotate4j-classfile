@@ -156,6 +156,83 @@ public final class JarFixtures {
         return entries;
     }
 
+    /**
+     * A zip with one name twice — what {@link ZipOutputStream} refuses to write and a
+     * class space must refuse to read: two entries under one path cannot be written back
+     * one by one. Both entries are stored uncompressed, with no time and no extra field.
+     *
+     * @param path   the name of both entries
+     * @param first  the content of the first entry
+     * @param second the content of the second entry
+     * @return the bytes of the zip
+     * @throws IOException never; the output is a buffer
+     */
+    public static byte[] zipWithOneNameTwice(String path, byte[] first, byte[] second) throws IOException {
+        byte[] name = path.getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        List<Integer> offsets = new ArrayList<Integer>();
+        for (byte[] content : new byte[][]{first, second}) {
+            offsets.add(out.size());
+            CRC32 crc = new CRC32();
+            crc.update(content);
+            little(out, 0x04034b50);                     // local file header
+            little16(out, 20);                           // version needed
+            little16(out, 0);                            // flags
+            little16(out, ZipEntry.STORED);
+            little16(out, 0);                            // time
+            little16(out, 0x21);                         // date: 1980-01-01
+            little(out, crc.getValue());
+            little(out, content.length);
+            little(out, content.length);
+            little16(out, name.length);
+            little16(out, 0);                            // extra
+            out.write(name);
+            out.write(content);
+        }
+        int central = out.size();
+        for (int offset : offsets) {
+            little(out, 0x02014b50);                     // central directory header
+            little16(out, 20);                           // version made by
+            little16(out, 20);                           // version needed
+            little16(out, 0);
+            little16(out, ZipEntry.STORED);
+            little16(out, 0);
+            little16(out, 0x21);
+            little(out, 0);                              // the CRC, the sizes: read again below
+            little(out, 0);
+            little(out, 0);
+            little16(out, name.length);
+            little16(out, 0);                            // extra
+            little16(out, 0);                            // comment
+            little16(out, 0);                            // disk
+            little16(out, 0);                            // internal attributes
+            little(out, 0);                              // external attributes
+            little(out, offset);
+            out.write(name);
+        }
+        int size = out.size() - central;
+        little(out, 0x06054b50);                         // end of central directory
+        little16(out, 0);
+        little16(out, 0);
+        little16(out, 2);
+        little16(out, 2);
+        little(out, size);
+        little(out, central);
+        little16(out, 0);
+        return out.toByteArray();
+    }
+
+    private static void little(ByteArrayOutputStream out, long value) throws IOException {
+        for (int i = 0; i < 4; i++) {
+            out.write((int) (value >> (8 * i)) & 0xFF);
+        }
+    }
+
+    private static void little16(ByteArrayOutputStream out, int value) throws IOException {
+        out.write(value & 0xFF);
+        out.write((value >> 8) & 0xFF);
+    }
+
     /** The alias of the key pair of the fixtures, and the password of its keystore: made up, for the tests only. */
     private static final String ALIAS = "fixture";
     private static final String PASSWORD = "fixture-password";
