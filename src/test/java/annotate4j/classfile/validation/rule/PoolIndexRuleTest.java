@@ -11,6 +11,8 @@ import annotate4j.classfile.structure.attribute.BootstrapMethodsAttribute;
 import annotate4j.classfile.structure.attribute.CodeAttribute;
 import annotate4j.classfile.structure.attribute.EnclosingMethodAttribute;
 import annotate4j.classfile.structure.attribute.InnerClassesAttribute;
+import annotate4j.classfile.structure.attribute.NestMembersAttribute;
+import annotate4j.classfile.structure.attribute.PermittedSubclassesAttribute;
 import annotate4j.classfile.structure.attribute.RuntimeVisibleAnnotationsAttribute;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.CommonDynamicInfo;
@@ -237,6 +239,76 @@ public class PoolIndexRuleTest {
         }
         Assert.assertTrue(dynamics > 0, "the lambda has a CONSTANT_InvokeDynamic_info");
         Assert.assertEquals(violationsFor(model), List.of(), "bootstrap_method_attr_index is no pool index");
+    }
+
+    @Test
+    public void testTheClassesOfANestAndOfASealedTypeArePoolIndexes() throws Exception {
+        // the two lists of class indexes whose name does not say Index (plan task 3.1): the heuristic by the name
+        // missed them, and an index that leads nowhere in them was not reported
+        Path classes = ClassFileFixtures.compileDirectory(Map.of(
+                "pkg/Host.java", "package pkg;\n\npublic class Host {\n"
+                        + "    public static final long BIG = 123456789012345L;\n"
+                        + "    static class Member {\n    }\n"
+                        + "    public static int member() {\n        return new Member().hashCode();\n    }\n}\n",
+                "pkg/Shape.java", "package pkg;\n\npublic sealed interface Shape permits pkg.Circle, pkg.Square {\n}\n",
+                "pkg/Circle.java", "package pkg;\n\npublic final class Circle implements Shape {\n}\n",
+                "pkg/Square.java", "package pkg;\n\npublic record Square(double side) implements Shape {\n}\n"),
+                "--release", "17");
+        ClassFile host = ClassFileFixtures.load(Files.readAllBytes(classes.resolve("pkg/Host.class")));
+        ClassFile shape = ClassFileFixtures.load(Files.readAllBytes(classes.resolve("pkg/Shape.class")));
+        NestMembersAttribute nest = attribute(host, NestMembersAttribute.class);
+        PermittedSubclassesAttribute permitted = attribute(shape, PermittedSubclassesAttribute.class);
+        Assert.assertEquals(nest.getClasses(), List.of((short) indexOfClass(host, "pkg/Host$Member")));
+        Assert.assertEquals(permitted.getClasses().size(), 2, "Circle and Square");
+        Assert.assertEquals(violationsFor(host), List.of(), "a correct nest is not reported");
+        Assert.assertEquals(violationsFor(shape), List.of(), "a correct sealed type is not reported");
+
+        // a zero in the classes of a nest
+        nest.getClasses().set(0, (short) 0);
+        List<Violation> violations = violationsFor(host);
+        Assert.assertEquals(violations.size(), 1, String.valueOf(violations));
+        Assert.assertEquals(violations.get(0).ruleId(), "S-06");
+        Assert.assertEquals(violations.get(0).location(), "class / attribute «NestMembers»", violations.get(0).location());
+        Assert.assertTrue(violations.get(0).message().contains("classes"), violations.get(0).message());
+
+        // an index past the end of the pool, and the second position of a CONSTANT_Long_info, in the classes of a sealed type
+        int longIndex = -1;
+        for (int i = 0; i < host.getConstantPoolList().size(); i++) {
+            if (longIndex < 0 && host.getConstantPoolList().get(i) instanceof LongInfo) {
+                longIndex = i + 1;
+            }
+        }
+        Assert.assertTrue(longIndex > 0, "the fixture has a CONSTANT_Long_info");
+        nest.getClasses().set(0, (short) (longIndex + 1));
+        violations = violationsFor(host);
+        Assert.assertEquals(violations.size(), 1, String.valueOf(violations));
+        Assert.assertTrue(violations.get(0).message().contains("CONSTANT_Long_info"), violations.get(0).message());
+
+        permitted.getClasses().set(1, (short) 400);
+        violations = violationsFor(shape);
+        Assert.assertEquals(violations.size(), 1, String.valueOf(violations));
+        Assert.assertEquals(violations.get(0).location(), "class / attribute «PermittedSubclasses»", violations.get(0).location());
+        Assert.assertTrue(violations.get(0).message().contains("400"), violations.get(0).message());
+        Assert.assertTrue(violations.get(0).message().contains("constant_pool_count"), violations.get(0).message());
+    }
+
+    private static <A extends Attribute> A attribute(ClassFile model, Class<A> type) {
+        for (Attribute attribute : model.getAttributeList()) {
+            if (type.isInstance(attribute)) {
+                return type.cast(attribute);
+            }
+        }
+        throw new AssertionError("no attribute " + type.getSimpleName());
+    }
+
+    private static int indexOfClass(ClassFile model, String name) {
+        for (int i = 0; i < model.getConstantPoolList().size(); i++) {
+            if (model.getConstantPoolList().get(i) instanceof ClassInfo classInfo
+                    && ((Utf8Info) model.getConstantPoolList().get((classInfo.getNameIndex() & 0xFFFF) - 1)).getBytesStr().equals(name)) {
+                return i + 1;
+            }
+        }
+        throw new AssertionError("no class " + name);
     }
 
     private static ClassFile rich() throws Exception {
