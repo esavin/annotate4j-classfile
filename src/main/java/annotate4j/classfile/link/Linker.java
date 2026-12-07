@@ -256,6 +256,29 @@ public final class Linker {
     }
 
     /**
+     * Every instruction of a file that invokes a method, in the order of the code.
+     *
+     * @param entry a class file of the space
+     * @return the invocations, an immutable list
+     */
+    public List<Invocation> invocations(ClassFileEntry entry) {
+        throw new UnsupportedOperationException("Linker.invocations comes with plan task 3.4");
+    }
+
+    /**
+     * What a virtual invocation selects in a view for every class of the space that the
+     * invocation may run on; for {@code invokespecial} and {@code invokestatic} the
+     * resolved method is the only one.
+     *
+     * @param view a view of the space that selects the file of the invocation
+     * @param site the operand of the instruction, from {@link #invocations(ClassFileEntry)}
+     * @return the selection
+     */
+    public Selection selection(RuntimeView view, ReferenceSite site) {
+        throw new UnsupportedOperationException("Linker.selection comes with plan task 3.4");
+    }
+
+    /**
      * A member of a class of the space by its owner, its name and its descriptor, with the
      * answer whether its declarations agree across the multi-release versions of the class.
      *
