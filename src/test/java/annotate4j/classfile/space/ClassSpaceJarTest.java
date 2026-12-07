@@ -266,7 +266,10 @@ public class ClassSpaceJarTest {
                 .add(JarFixtures.file("META-INF/versions/9/pkg/Alpha.class", alpha))
                 .writeTo(directory);
         ClassSpace space = load(withResource);
-        Assert.assertEquals(space.node("pkg/Alpha").base().orElseThrow().version(), 9, "9 is a strict version");
+        ClassNode versioned = space.node("pkg/Alpha");
+        Assert.assertTrue(versioned.base().isEmpty(), "the class exists as a versioned file only");
+        Assert.assertEquals(versioned.files().size(), 1);
+        Assert.assertEquals(versioned.files().get(0).version(), 9, "9 is a strict version");
         StoredEntry resource = space.entry("META-INF/versions/09/readme.txt").orElseThrow();
         Assert.assertFalse(resource.isClassFile());
         Assert.assertEquals(resource.outputPath(), "META-INF/versions/09/readme.txt");

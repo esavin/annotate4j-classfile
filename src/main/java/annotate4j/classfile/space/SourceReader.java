@@ -6,15 +6,20 @@ import annotate4j.core.bin.exceptions.FieldReadException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 
 /**
  * Reads one source of a {@link ClassSpace} into its entries before anything is attached
@@ -59,14 +64,13 @@ final class SourceReader {
         if (!Files.exists(source)) {
             throw new NoSuchFileException(source.toString());
         }
-        String name = source.getFileName() == null ? "" : source.getFileName().toString().toLowerCase(Locale.ROOT);
+        String fileName = source.getFileName() == null ? "" : source.getFileName().toString();
+        String name = fileName.toLowerCase(Locale.ROOT);
         if (name.endsWith(".jar") || name.endsWith(".zip")) {
             return readJar();
         }
         if (name.endsWith(".class")) {
-            Path file = source;
-            return List.of(classFile(source.getFileName().toString(), 0, Files.readAllBytes(file),
-                    Files.getLastModifiedTime(file), null, -1));
+            return List.of(classFile(fileName, 0, Files.readAllBytes(source), Files.getLastModifiedTime(source), null, -1));
         }
         throw new ClassSpaceException(source + " is neither a jar or zip file, a directory nor a class file");
     }
@@ -94,18 +98,73 @@ final class SourceReader {
         return entries;
     }
 
-    /** The entries of a jar in the order of its central directory. */
-    private List<StoredEntry> readJar() {
-        throw new UnsupportedOperationException("jars are read with ClassSpaceJarTest (plan task 1.1)");
+    /**
+     * The entries of a jar in the order of its central directory: the directory entries, the
+     * class files, and — unless only the classes are wanted — the resources.
+     */
+    private List<StoredEntry> readJar() throws IOException, FieldReadException, ClassSpaceException {
+        List<StoredEntry> entries = new ArrayList<StoredEntry>();
+        try (ZipFile zip = openJar()) {
+            int ordinal = 0;
+            for (ZipEntry zipEntry : Collections.list(zip.entries())) {
+                String path = zipEntry.getName();
+                if (zipEntry.isDirectory()) {
+                    if (withResources) {
+                        entries.add(new StoredEntry(source, path, sequence, ordinal, true, null,
+                                zipEntry.getLastModifiedTime(), zipEntry.getComment(), zipEntry.getMethod()));
+                    }
+                } else {
+                    byte[] bytes = read(zip, zipEntry, path);
+                    if (path.endsWith(".class")) {
+                        entries.add(classFile(path, ordinal, bytes, zipEntry));
+                    } else if (withResources) {
+                        entries.add(new StoredEntry(source, path, sequence, ordinal, false, bytes,
+                                zipEntry.getLastModifiedTime(), zipEntry.getComment(), zipEntry.getMethod()));
+                    }
+                }
+                ordinal++;
+            }
+        }
+        return entries;
     }
 
     private StoredEntry resource(String path, int ordinal, byte[] bytes, FileTime time, String comment, int method) {
         return new StoredEntry(source, path, sequence, ordinal, false, bytes, time, comment, method);
     }
 
+    /** Opens the source as a zip file; one that is no zip file is refused with a message of its own. */
+    private ZipFile openJar() throws ClassSpaceException {
+        try {
+            return new ZipFile(source.toFile());
+        } catch (ZipException e) {
+            throw new ClassSpaceException(source + " is not a jar or zip file that can be read: " + e.getMessage(), e);
+        } catch (IOException e) {
+            throw new ClassSpaceException(source + " cannot be opened as a jar: " + e.getMessage(), e);
+        }
+    }
+
+    /** The content of one entry; an entry that cannot be read is named in the message. */
+    private static byte[] read(ZipFile zip, ZipEntry zipEntry, String path) throws IOException, ClassSpaceException {
+        try (InputStream in = zip.getInputStream(zipEntry)) {
+            return in.readAllBytes();
+        } catch (ZipException e) {
+            throw new ClassSpaceException("the entry '" + path + "' of " + zip.getName() + " cannot be read: " + e.getMessage(), e);
+        }
+    }
+
     /**
-     * Reads a class file: the model is loaded from the bytes, and the name of the node —
-     * the binary name of the class or the name of the module — is taken from the model.
+     * Reads a class file of a jar: the model from its bytes, the multi-release version from
+     * its path, the name of the node from the model.
+     */
+    private ClassFileEntry classFile(String path, int ordinal, byte[] bytes, ZipEntry zipEntry)
+            throws FieldReadException, ClassSpaceException {
+        return classFile(path, ordinal, bytes, zipEntry.getLastModifiedTime(), zipEntry.getComment(), zipEntry.getMethod());
+    }
+
+    /**
+     * Reads a class file: the model is loaded from the bytes, the multi-release version is
+     * taken from the path, and the name of the node — the binary name of the class or the
+     * name of the module — is taken from the model.
      */
     private ClassFileEntry classFile(String path, int ordinal, byte[] bytes, FileTime time, String comment, int method)
             throws FieldReadException, ClassSpaceException {
@@ -123,7 +182,7 @@ final class SourceReader {
                     + (module ? "its module: Module.module_name_index leads nowhere in the constant pool"
                     : "its class: this_class leads nowhere in the constant pool"));
         }
-        int version = 0;
+        int version = MultiReleasePaths.classVersion(path, source + "!" + path);
         return new ClassFileEntry(source, path, sequence, ordinal, bytes, time, comment, method, model, version, module, name);
     }
 }

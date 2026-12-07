@@ -59,7 +59,8 @@ a module descriptor, by the real name of the module.
 as it was stored.
 **Features:**
 - `StoredEntry`: the source, the original path, the sequence number of the source and the
-  ordinal in it, the original bytes, the time, the comment, the compression method.
+  ordinal in it, the original bytes, the time, the comment, the compression method; a
+  directory entry has no bytes.
 - `ClassFileEntry`: the model, the multi-release version, the flag of a module
   descriptor, the original binary name, the flag "changed".
 - `outputPath()`: the original path of an entry that keeps the name of its class — even
@@ -69,9 +70,22 @@ as it was stored.
 
 ### The reader of a source
 **File:** src/main/java/annotate4j/classfile/space/SourceReader.java
-**Purpose:** read a source into its entries without touching the space: the files of a
-directory by their relative paths, a single class file. Every class file is read with the
-loader of the project; a failure names the entry it comes from.
+**Purpose:** read a source into its entries without touching the space: the entries of a
+jar in the order of its central directory, the files of a directory by their relative
+paths, a single class file. Every class file is read with the loader of the project; a
+failure names the entry it comes from — a `FieldReadException` for a file the model
+cannot read, a `ClassSpaceException` for a file that names neither its class nor its
+module or that sits in an ambiguous multi-release path. The ordinal of an entry is its
+position in the source, the entries a reader leaves out included.
+
+### The multi-release paths
+**File:** src/main/java/annotate4j/classfile/space/MultiReleasePaths.java
+**Purpose:** say which multi-release version a path names. Only the strict form
+{@code META-INF/versions/<N>/<rest>} names one — {@code N} is a decimal number of 9 or
+above without leading zeros and {@code <rest>} is not empty — because a virtual machine
+selects a versioned entry by comparing the directory name with the decimal string of its
+own major version. The version of a class file is its path's version, 0 outside
+{@code META-INF/versions/}; a class file under the prefix in any other form is refused.
 
 ### The names
 **File:** src/main/java/annotate4j/classfile/space/ClassNames.java
@@ -88,6 +102,18 @@ the name of the module behind the {@code Module} attribute.
 - **The node is keyed by the class, not by the path.** A class file can be stored under
   any path; what defines the class is {@code this_class}. The path is kept as metadata of
   the entry and is what the entry is written under as long as the class keeps its name.
+- **A module descriptor is keyed by its module.** The {@code this_class} of every module
+  descriptor is {@code module-info}; keying by it would make every modular jar collide
+  with every other. The real name is in the {@code Module} attribute.
+- **A multi-release class is one node, whatever its files declare.** The versioned files
+  of a class may declare other members than the base file; the space keeps every file as
+  the class file of its own version and does not merge them. Which file a runtime would
+  select is not a property of the space: the layout is analyzed as it is stored, whether
+  or not the manifest says {@code Multi-Release}.
+- **Only the strict path names a version.** A path under {@code META-INF/versions/} that
+  is not of the strict form is refused for a class file: its entry would change meaning
+  when written and read again. The rule is the one a virtual machine applies when it
+  selects a versioned entry, so that what the space reads is what a runtime would run.
 - **All or nothing.** A half-added source would be a space no analysis can trust; the
   source is read into a list first, the list is checked as a whole, and one change
   attaches it.
@@ -104,7 +130,10 @@ the name of the module behind the {@code Module} attribute.
 - src/main/java/annotate4j/classfile/space/ClassSpaceException.java - the space refuses a source
 - src/main/java/annotate4j/classfile/space/SourceReader.java - reads a source into entries
 - src/main/java/annotate4j/classfile/space/ClassNames.java - the names a model declares
+- src/main/java/annotate4j/classfile/space/MultiReleasePaths.java - the strict form of a versioned path
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
+- src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors
+- src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts of the corpus
 
 ---
 *Last updated: 2026-12-07*
