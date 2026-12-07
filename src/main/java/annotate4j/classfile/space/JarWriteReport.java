@@ -16,6 +16,9 @@ public final class JarWriteReport {
     /** The entries of a signature that were not carried over because a class file changed or was added. */
     public static final String SIGNATURES_REMOVED = "W-SIGNATURES-REMOVED";
 
+    /** The output holds versioned entries of a multi-release layout, but its manifest does not say {@code Multi-Release: true}. */
+    public static final String MULTI_RELEASE_MANIFEST = "W-MR-MANIFEST";
+
     /** The code of a problem: {@code W-SIGNATURES-REMOVED}, ... */
     private final List<Problem> problems;
 

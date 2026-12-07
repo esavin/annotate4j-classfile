@@ -103,6 +103,13 @@ models and everything else as it was stored.
   each with a code that starts with {@code W-}, a message and the path of the entry it is
   about; `removedSignatures()` gives the paths of the entries of a signature the writer did
   not carry over.
+- **Versioned entries without the attribute.** The multi-release layout of a source is
+  analyzed as it is stored, whatever its manifest says; whether a runtime would select the
+  versioned files is another question — it does so only when the manifest says
+  {@code Multi-Release: true}. An output that holds versioned class entries and whose
+  manifest does not say it — a jar built that way, or the classes of a multi-release jar
+  added with `addClasses`, without their manifest — is reported with `W-MR-MANIFEST`; the
+  manifest is not rewritten.
 
 ## Related Documentation
 
@@ -123,6 +130,7 @@ models and everything else as it was stored.
 - src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: duplicates, colliding paths, nameless class files, unreadable class files, a failed source leaves the space as it was, `markChanged`
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts: jackson-core, snakeyaml and lucene-core with their nodes and entries
 - src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a jar and a directory written back entry by entry
+- src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promised level and no further, a content-only change keeps the path, the identity of the nodes after a reload, a module descriptor keeps its path, `W-MR-MANIFEST`
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
 - src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level

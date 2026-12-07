@@ -3,8 +3,10 @@ package annotate4j.classfile.space;
 import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.jar.Manifest;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -44,6 +46,9 @@ import java.util.zip.ZipOutputStream;
  */
 public final class JarWriter {
 
+    /** Where the manifest of a jar lives. */
+    private static final String MANIFEST = "META-INF/MANIFEST.MF";
+
     private final ClassSpace space;
     private Hook hook = new Hook() {
     };
@@ -68,6 +73,13 @@ public final class JarWriter {
         Path target = destination.toAbsolutePath().normalize();
         List<StoredEntry> entries = space.entries();
         List<JarWriteReport.Problem> problems = new ArrayList<JarWriteReport.Problem>();
+        int versioned = countVersionedClassFiles(entries);
+        if (versioned > 0 && !saysMultiRelease(entries)) {
+            problems.add(new JarWriteReport.Problem(JarWriteReport.MULTI_RELEASE_MANIFEST, "the jar holds " + versioned
+                    + " versioned class " + (versioned == 1 ? "entry" : "entries") + " under " + MultiReleasePaths.PREFIX
+                    + ", but its manifest does not say Multi-Release: true: a virtual machine reads the base files only;"
+                    + " the manifest is not rewritten", manifestPath(entries)));
+        }
         Path temporary = temporaryFile(target);
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temporary))) {
             for (StoredEntry entry : entries) {
@@ -119,6 +131,45 @@ public final class JarWriter {
         } catch (AtomicMoveNotSupportedException noAtomicMove) {
             Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    /** How many class files of the output are versioned entries of a multi-release layout. */
+    private static int countVersionedClassFiles(List<StoredEntry> entries) {
+        int versioned = 0;
+        for (StoredEntry entry : entries) {
+            if (entry instanceof ClassFileEntry file && file.version() > 0) {
+                versioned++;
+            }
+        }
+        return versioned;
+    }
+
+    /**
+     * Whether the manifest of the output makes the jar a multi-release jar: the main
+     * attribute {@code Multi-Release} of its {@code META-INF/MANIFEST.MF}. A jar without a
+     * manifest, or with one that cannot be read, does not.
+     */
+    private static boolean saysMultiRelease(List<StoredEntry> entries) {
+        for (StoredEntry entry : entries) {
+            if (!entry.isClassFile() && MANIFEST.equals(entry.outputPath()) && entry.bytes() != null) {
+                try {
+                    String value = new Manifest(new ByteArrayInputStream(entry.bytes())).getMainAttributes().getValue("Multi-Release");
+                    return value != null && Boolean.parseBoolean(value.trim());
+                } catch (IOException malformed) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String manifestPath(List<StoredEntry> entries) {
+        for (StoredEntry entry : entries) {
+            if (MANIFEST.equals(entry.outputPath())) {
+                return MANIFEST;
+            }
+        }
+        return "(no manifest)";
     }
 
     /** The bytes of the entry as they are written: the original bytes, or the dump of a changed model. */
