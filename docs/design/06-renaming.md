@@ -13,9 +13,12 @@ the reference linker finds every place a name is written, and the pool editor ap
 change to the constant pool.
 
 This document starts with the texts the layers share (plan tasks 2.1–2.3): the encoding of
-the strings of a class file, and the grammars that say where a class name stands inside a
-descriptor and inside a signature. The signatures, the reference linker, the pool editor and
-the edit plan are added here with the plan tasks that build them.
+the strings of a class file, and the two grammars that say where a class name stands inside
+a descriptor and inside a signature. Both grammars are checked over the whole test corpus:
+every descriptor and every signature of every corpus file is read and comes back unchanged
+from the identity (`src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java`).
+The reference linker, the pool editor and the edit plan are added here with the plan tasks
+that build them.
 
 ## Architecture / Components
 
@@ -75,6 +78,46 @@ public static Optional<List<String>> classNames(String descriptor)
 public static Optional<String> rewrite(String descriptor, UnaryOperator<String> classNames)
 ```
 
+### Signatures
+**File:** src/main/java/annotate4j/classfile/utils/Signatures.java
+**Purpose:** find the class names inside a signature — the text of a `CONSTANT_Utf8_info`
+structure that the `signature_index` of a `Signature` attribute, on a class, a field, a
+method or a record component, or of a local variable type table row points at — and rewrite
+the signature with other names.
+**Features:**
+- The text is read by a recursive descent over the grammar of the JVM specification, SE 25,
+  section 4.7.9.1. The first characters say which signature it is: a method signature starts
+  with `(` or with its type parameters, a class signature with `L` or with its type
+  parameters, and the signature of a field, of a local variable or of a record component is
+  one reference type signature.
+- A class type signature is read as one binary name, the way the section maps it to the
+  class it denotes: every suffix after a dot is joined with `$`, the type arguments are
+  erased. `Lpkg/Outer<TT;>.Inner;` names `pkg/Outer$Inner` and `Lpkg/Outer$Entry.1;` names
+  `pkg/Outer$Entry$1`; a type variable names nothing.
+- The names are given in the order in which the class types start in the text: a class type
+  before the class types of its type arguments.
+- A class type that is renamed is printed in the binary form of its new name with its own
+  type arguments, without the ones of its outer classes: `Lpkg/Outer<Lo/x/D;>.Inner<Le/y/F;>;`
+  with `pkg/Outer$Inner` renamed to `b/In` becomes `Lb/In<Le/y/F;>;`.
+- A class type of which only an outer class was renamed keeps its name and is printed in the
+  binary form of that name: `Lpkg/Outer<TT;>.Inner;` with `pkg/Outer` renamed becomes
+  `Lpkg/Outer$Inner;`.
+- A class type that keeps its name and its outer classes stays as it was written; only the
+  class types inside its type arguments are rewritten in place.
+- The operator receives the full binary name of a class type and then the binary name of
+  every outer class its suffix form names; it must give back names a signature can spell:
+  identifiers without `. ; [ < > :`.
+- An identifier of the grammar has at least one code point and none of `. ; [ / < > :`. A
+  text the grammar does not read is `Optional.empty()` from both methods — a type argument
+  list without an argument, a class signature without its superclass, a method signature
+  without its result, an array in a throws clause.
+
+**API / Interface:**
+```java
+public static Optional<List<String>> classNames(String signature)
+public static Optional<String> rewrite(String signature, UnaryOperator<String> classNames)
+```
+
 ## Design Decisions
 
 - **The JDK is the oracle of the encoding.** `DataOutputStream.writeUTF` writes exactly the
@@ -91,26 +134,38 @@ public static Optional<String> rewrite(String descriptor, UnaryOperator<String> 
   observation 2) tried to find class types by the characters allowed before an `L` and missed
   three kinds of them: a type after a primitive (`ZL…;`), a type after the formal type
   parameters of a signature (`>L…;`), and the suffix form of a nested class. Only the
-  position in the grammar was exact. `Descriptors` therefore reads the text from its first
-  character and never searches.
+  position in the grammar was exact. `Descriptors` and `Signatures` therefore read the text
+  from its first character and never search.
 - **A text that is not read is empty, not unchanged.** The result is an `Optional`, so a
-  caller that has a broken descriptor cannot take it for one without classes; the plan turns
-  the empty result into `E-UNPARSABLE-TEXT` for a text a rewrite needs, and into
-  `W-UNPARSABLE-TEXT` for a text it only inspects.
+  caller that has a broken descriptor or signature cannot take it for one without classes;
+  the plan turns the empty result into `E-UNPARSABLE-TEXT` for a text a rewrite needs, and
+  into `W-UNPARSABLE-TEXT` for a text it only inspects.
 - **The older type utilities are not reused.** `TypeDecoder` and `TypeListIterator` print
   types for the `toString()` methods of the model; they are heuristics without a position in
   the grammar and without a diagnostic, and a utility of the renaming must say exactly what
   it read and where.
+- **A nested class is renamed only when it is named.** The binary name of an inner class
+  contains the name of its outer class, and they are two classes: renaming `pkg/Outer` leaves
+  `pkg/Outer$Inner` what it is. A signature written in the suffix form names the outer class
+  on its own, with type arguments — so when the outer class is renamed, the class type is
+  rewritten to the binary form of the inner class, otherwise the text would go on naming
+  a class that no longer has that name.
+- **The binary form carries only the own type arguments.** A class type printed as
+  `L<binary name><own arguments>;` has no place for the type arguments of its outer classes;
+  they are dropped. The result is a rawer signature of the same class — valid, with less
+  information — where keeping the suffix form would keep the old name.
 
 ## Source Files
 
 - src/main/java/annotate4j/classfile/utils/ModifiedUtf8.java - the modified UTF-8 of section 4.4.7, decoding and encoding
 - src/main/java/annotate4j/classfile/utils/Descriptors.java - the class names inside a descriptor, by the grammar of section 4.3
+- src/main/java/annotate4j/classfile/utils/Signatures.java - the class names inside a signature, by the grammar of section 4.7.9.1
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes
 - src/test/java/annotate4j/classfile/utils/DescriptorsTest.java - TestNG test: the forms of a descriptor, the names in their order, the texts that are not read
+- src/test/java/annotate4j/classfile/utils/SignaturesTest.java - TestNG test: the three signatures of the grammar, the binary name of a nested class, the binary form of a renamed class type, the texts that are not read
 - src/test/java/annotate4j/classfile/tests/corpus/ClassFileTexts.java - a direct walk of a loaded model that reports every descriptor site and every signature site
-- src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java - TestNG test over the corpus: every descriptor read, and rewritten to itself
+- src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java - TestNG test over the corpus: every descriptor and every signature read, and rewritten to itself
 
 ---
 

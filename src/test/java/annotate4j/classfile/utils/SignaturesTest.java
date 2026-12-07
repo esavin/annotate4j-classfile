@@ -59,7 +59,7 @@ public class SignaturesTest {
         Assert.assertEquals(names("Lpkg/Outer$Entry.1;"), List.of("pkg/Outer$Entry$1"));
         Assert.assertEquals(names("Lcom/google/common/collect/AbstractBiMap$EntrySet.1;"),
                 List.of("com/google/common/collect/AbstractBiMap$EntrySet$1"));
-        Assert.assertEquals(names("La/A<TT;>.B<UU;>.C;"), List.of("a/A$B$C"));
+        Assert.assertEquals(names("La/A<TT;>.B<TU;>.C;"), List.of("a/A$B$C"));
         Assert.assertEquals(names("Ljava/util/Map$Entry<Lx/K;Lx/V;>;"), List.of("java/util/Map$Entry", "x/K", "x/V"));
     }
 
@@ -90,7 +90,7 @@ public class SignaturesTest {
         Assert.assertEquals(names("(Ljava/lang/Class<TT;>;)TT;"), List.of("java/lang/Class"));
         Assert.assertEquals(names("<U:Ljava/lang/Object;>(TU;)TU;"), List.of("java/lang/Object"));
         Assert.assertEquals(names("(TT;)V^Lx/E;"), List.of("x/E"));
-        Assert.assertEquals(names("(Lx/A;)^Lx/B<Lx/C;>;"), List.of("x/A", "x/B", "x/C"));
+        Assert.assertEquals(names("(Lx/A;)V^Lx/B<Lx/C;>;"), List.of("x/A", "x/B", "x/C"));
         Assert.assertEquals(names("<T:Ljava/lang/Object;>(TT;[Ljava/lang/String;Ljava/util/List<*>;)TT;^TT;"),
                 List.of("java/lang/Object", "java/lang/String", "java/util/List"));
         Assert.assertEquals(names("([Lpkg/Outer<TT;>.Inner;Lx/A;)V^Lx/B;"),
@@ -111,7 +111,7 @@ public class SignaturesTest {
     @Test
     public void testARenamedClassTypeIsPrintedInTheBinaryFormOfItsNewName() {
         Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner;", rename("pkg/Outer$Inner", "b/In")), "Lb/In;");
-        Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner<UU;>;", rename("pkg/Outer$Inner", "b/In")), "Lb/In<UU;>;");
+        Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner<TU;>;", rename("pkg/Outer$Inner", "b/In")), "Lb/In<TU;>;");
         // the type arguments of the outer class are dropped, the own ones are kept
         Assert.assertEquals(rewritten("Lpkg/Outer<Lo/x/D;>.Inner<Le/y/F;>;", rename("pkg/Outer$Inner", "b/In")),
                 "Lb/In<Le/y/F;>;");
@@ -119,17 +119,17 @@ public class SignaturesTest {
                 rename("pkg/Outer$Inner", "b/In", "e/y/F", "f/G")), "Lb/In<Lf/G;>;");
         Assert.assertEquals(rewritten("Ljava/util/List<+Lpkg/Outer<TT;>.Inner;>;", rename("pkg/Outer$Inner", "b/In")),
                 "Ljava/util/List<+Lb/In;>;");
-        Assert.assertEquals(rewritten("La/A<TT;>.B<UU;>.C;", rename("a/A$B$C", "x/C")), "Lx/C;");
+        Assert.assertEquals(rewritten("La/A<TT;>.B<TU;>.C;", rename("a/A$B$C", "x/C")), "Lx/C;");
     }
 
     @Test
     public void testARenamedOuterClassPrintsTheClassTypeInTheBinaryFormOfItsUnchangedName() {
         // the inner class keeps its name, but the text must not name the old outer class any more
         Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner;", rename("pkg/Outer", "a/Out")), "Lpkg/Outer$Inner;");
-        Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner<UU;>;", rename("pkg/Outer", "a/Out")), "Lpkg/Outer$Inner<UU;>;");
+        Assert.assertEquals(rewritten("Lpkg/Outer<TT;>.Inner<TU;>;", rename("pkg/Outer", "a/Out")), "Lpkg/Outer$Inner<TU;>;");
         Assert.assertEquals(rewritten("Lpkg/Outer<Lo/x/D;>.Inner;", rename("pkg/Outer", "a/Out")), "Lpkg/Outer$Inner;");
-        Assert.assertEquals(rewritten("La/A<TT;>.B<UU;>.C<VV;>;", rename("a/A", "x/Y")), "La/A$B$C<VV;>;");
-        Assert.assertEquals(rewritten("La/A<TT;>.B<UU;>.C<VV;>;", rename("a/A$B", "x/B")), "La/A$B$C<VV;>;");
+        Assert.assertEquals(rewritten("La/A<TT;>.B<TU;>.C<TV;>;", rename("a/A", "x/Y")), "La/A$B$C<TV;>;");
+        Assert.assertEquals(rewritten("La/A<TT;>.B<TU;>.C<TV;>;", rename("a/A$B", "x/B")), "La/A$B$C<TV;>;");
         Assert.assertEquals(rewritten("Lpkg/Outer$Entry.1;", rename("pkg/Outer$Entry", "x/E")), "Lpkg/Outer$Entry$1;");
         Assert.assertEquals(rewritten("([Lpkg/Outer<TT;>.Inner;)V", rename("pkg/Outer", "a/Out")), "([Lpkg/Outer$Inner;)V");
     }
@@ -167,8 +167,8 @@ public class SignaturesTest {
 
     @Test
     public void testNothingChangedGivesTheOriginalText() {
-        for (String signature : new String[]{"Lpkg/Outer<TT;>.Inner;", "<T:Ljava/lang/Object;>(TT;^TT;)V",
-                "Ljava/util/Map<Ljava/lang/String;Ljava/util/List<+Lx/A;>;>;", "La/A<TT;>.B<UU;>.C;", "TT;", "()V"}) {
+        for (String signature : new String[]{"Lpkg/Outer<TT;>.Inner;", "<T:Ljava/lang/Object;>(TT;)V^TT;",
+                "Ljava/util/Map<Ljava/lang/String;Ljava/util/List<+Lx/A;>;>;", "La/A<TT;>.B<TU;>.C;", "TT;", "()V"}) {
             Assert.assertEquals(rewritten(signature, UnaryOperator.identity()), signature);
             Assert.assertEquals(rewritten(signature, n -> n.equals("no/such/Class") ? "Q" : n), signature);
             Assert.assertEquals(rewritten(signature, n -> n.replace("x/", "x/")), signature, "an equal name is no change");
@@ -185,7 +185,7 @@ public class SignaturesTest {
                 "Ljava/util/List<>;", "Ljava/util/List<+>;", "Ljava/util/List<+*>;",
                 "Ljava/util/List<+Ljava/lang/String;", "Ljava/util/Map<Ljava/lang/String;>", "Ljava/util/Map<Ljava/lang/String;,>",
                 "T", "TT", "[", "[[", "[V", "V",
-                "<T:Ljava/lang/Object;", "<T:>", "<T:Ljava/lang/Object;>V", "<T:>V", "<T::>",
+                "<>Ljava/lang/Object;", "<T:Ljava/lang/Object;", "<T:>", "<T:Ljava/lang/Object;>V", "<T:>V", "<T::>",
                 "()", "(TT;", "(I)", "<T:Ljava/lang/Object;>()", "(V)V", "()VI", "()V^", "()V^[",
                 "()V^Lx/A;^[", "(TT;)V^Lx/A", "Ljava/lang/Object;;",
                 "Ljava/lang/String;Ljava/lang/Object", "Ljava/lang/String;TT;", "Ljava/lang/String;[I",
@@ -212,7 +212,7 @@ public class SignaturesTest {
         Assert.assertEquals(received, List.of("pkg/Outer$Entry$1", "pkg/Outer$Entry"));
 
         received.clear();
-        rewritten("La/A<TT;>.B<UU;>.C;", n -> {
+        rewritten("La/A<TT;>.B<TU;>.C;", n -> {
             received.add(n);
             return n;
         });

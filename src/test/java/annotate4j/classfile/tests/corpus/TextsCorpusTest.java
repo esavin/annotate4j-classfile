@@ -162,6 +162,9 @@ public class TextsCorpusTest {
         List<String> readBack = Signatures.classNames(renamed.get()).orElse(null);
         // without a suffix form with type arguments no class is dropped: the names must be exactly the renamed ones
         boolean exact = !text.contains(OUTER_ARGUMENTS_END);
+        if (!exact) {
+            counts.signaturesWithOuterArguments.incrementAndGet();
+        }
         boolean wrong = readBack == null || (exact ? !readBack.equals(expected) : !inOrder(readBack, expected));
         if (wrong) {
             failures.add(where + " renamed to " + quote(renamed.get()) + ", which names " + readBack + " instead of "
@@ -207,6 +210,7 @@ public class TextsCorpusTest {
         private final AtomicInteger descriptorsChanged = new AtomicInteger();
         private final AtomicInteger signaturesNotRead = new AtomicInteger();
         private final AtomicInteger signaturesChanged = new AtomicInteger();
+        private final AtomicInteger signaturesWithOuterArguments = new AtomicInteger();
 
         void descriptor(DescriptorSite site) {
             descriptorSites.incrementAndGet(site.ordinal());
@@ -226,7 +230,8 @@ public class TextsCorpusTest {
         }
 
         String signatures() {
-            return total(signatureSites) + " (" + sites(signatureSites, SignatureSite.values()) + "not read "
+            return total(signatureSites) + " (" + sites(signatureSites, SignatureSite.values()) + "with a nested class"
+                    + " behind the type arguments of its outer class " + signaturesWithOuterArguments + ", not read "
                     + signaturesNotRead + ", changed by the identity " + signaturesChanged + ")";
         }
 

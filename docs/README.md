@@ -83,6 +83,7 @@ Java packages (all under the `annotate4j.classfile` root package):
   Files: `src/main/java/annotate4j/classfile/version/`.
 - `annotate4j.classfile.utils` — `ModifiedUtf8` (the modified UTF-8 of §4.4.7, decoding and
   encoding), `Descriptors` (the class names inside a descriptor, by the grammar of §4.3),
+  `Signatures` (the class names inside a signature, by the grammar of §4.7.9.1),
   `OpcodeMap` (the mnemonics of §6.5), `InstructionWalker` (an independent decoder of `code[]` by the
   length table of §6.5), `ConstantPoolUtils`, and `TypeDecoder` / `TypeListIterator`
   (heuristics for printing types).
@@ -127,7 +128,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [One Model for Every Version](./design/01-one-model-for-every-version.md) - the model-superset, the `@Since` metadata, the lenient loader and the separate validator
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
-- [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor
+- [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
 
 ---
 
@@ -158,9 +159,9 @@ examples of `README.md` and `docs/functions/`.
 > **Provenance:** the initial map was written at commit `643f82b` and verified against the
 > sources on 2026-12-07; the package `space` and `RenameSweep` came with the first stage of
 > the renaming plan (`classfile-rename-plan/stage-1-class-space-and-jar.md`) on the same
-> day, and the encoding of the modified UTF-8 with its second stage
-> (`classfile-rename-plan/stage-2-texts.md`). Since then the map is maintained manually
-> together with the code.
+> day, and the texts of its second stage — the encoding of `ModifiedUtf8`, `Descriptors`
+> and `Signatures` (`classfile-rename-plan/stage-2-texts.md`) — with that stage. Since then
+> the map is maintained manually together with the code.
 
 *Last updated: 2026-12-07*
 *Areas: annotate4j-classfile*
