@@ -2,6 +2,7 @@ package annotate4j.classfile;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -153,6 +154,87 @@ public final class JarFixtures {
             entries.add(file(path, Files.readAllBytes(classes.resolve(relative))));
         }
         return entries;
+    }
+
+    /** The alias of the key pair of the fixtures, and the password of its keystore: made up, for the tests only. */
+    private static final String ALIAS = "fixture";
+    private static final String PASSWORD = "fixture-password";
+
+    /** The keystore with the key pair of the fixtures, made by keytool the first time a test signs a jar. */
+    private static Path keystore;
+
+    /**
+     * Signs the jar in place with {@code jarsigner}, with a self-signed certificate that
+     * {@code keytool} makes the first time a test asks for it. The two tools are run from
+     * the {@code bin} of the running JDK; a runtime without them signs nothing.
+     *
+     * @param jar the jar to sign; the signed jar replaces it
+     * @return whether the jar was signed
+     * @throws IOException when a tool cannot be run or fails
+     */
+    public static synchronized boolean sign(Path jar) throws IOException {
+        Path keytool = tool("keytool");
+        Path jarsigner = tool("jarsigner");
+        if (keytool == null || jarsigner == null) {
+            return false;
+        }
+        if (keystore == null) {
+            keystore = Files.createTempDirectory("jarfixtures-keystore").resolve("keystore.p12");
+            run(keytool, "-genkeypair", "-keystore", keystore.toString(), "-storetype", "PKCS12",
+                    "-storepass", PASSWORD, "-keypass", PASSWORD, "-alias", ALIAS, "-keyalg", "RSA",
+                    "-keysize", "2048", "-validity", "2", "-dname", "CN=JarFixtures, O=annotate4j, C=XX");
+        }
+        run(jarsigner, "-keystore", keystore.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD,
+                jar.toString(), ALIAS);
+        return true;
+    }
+
+    /**
+     * What {@code jarsigner -verify} says about a jar: the real verification of the
+     * signature, not the presence of the signature files — {@code jar verified.} for a
+     * signed jar whose content is as it was signed, {@code jar is unsigned.} for a jar
+     * without a signature, a digest error for a changed entry.
+     *
+     * @param jar the jar to verify
+     * @return what the tool printed, with its exit code when it is not 0; {@code null}
+     *         when the running JDK has no {@code jarsigner}
+     * @throws IOException when the tool cannot be run
+     */
+    public static String verification(Path jar) throws IOException {
+        Path jarsigner = tool("jarsigner");
+        if (jarsigner == null) {
+            return null;
+        }
+        return run(jarsigner, "-verify", jar.toString());
+    }
+
+    /** A tool of the {@code bin} of the running JDK, or {@code null} when it is not there. */
+    private static Path tool(String name) {
+        Path binary = Path.of(System.getProperty("java.home"), "bin", name);
+        return Files.isRegularFile(binary) && Files.isExecutable(binary) ? binary : null;
+    }
+
+    /** Runs a tool and returns what it printed; a tool that fails is an exception with its output. */
+    private static String run(Path tool, String... arguments) throws IOException {
+        List<String> command = new ArrayList<String>();
+        command.add(tool.toString());
+        command.addAll(List.of(arguments));
+        Process process;
+        try {
+            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String output;
+            try (InputStream in = process.getInputStream()) {
+                output = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            int exit = process.waitFor();
+            if (exit != 0) {
+                throw new IOException(tool.getFileName() + " exited with " + exit + ": " + output);
+            }
+            return output;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException(tool.getFileName() + " was interrupted", e);
+        }
     }
 
     /**
