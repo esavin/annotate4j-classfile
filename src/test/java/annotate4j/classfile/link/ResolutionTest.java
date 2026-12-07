@@ -77,6 +77,7 @@ public class ResolutionTest {
                     + "    private int helper() {\n        return 1;\n    }\n\n    static int statich() {\n        return 2;\n    }\n}\n",
             "PSChild", "public interface PSChild extends PS {\n}\n",
             "Sub", "public class Sub extends java.util.ArrayList<String> {\n}\n",
+            "MyList", "public abstract class MyList extends java.util.AbstractList<String> {\n}\n",
             "Sized", "public interface Sized {\n    int size();\n}\n",
             "OutsideFirst", "public class OutsideFirst extends java.util.ArrayList<String> implements Sized {\n}\n",
             "Caller", """
@@ -99,6 +100,10 @@ public class ResolutionTest {
 
                         static String text(Sub sub) {
                             return sub.toString();
+                        }
+
+                        static boolean same(MyList list, Object other) {
+                            return list.equals(other);
                         }
 
                         static int[] copy(int[] values) {
@@ -309,7 +314,13 @@ public class ResolutionTest {
 
     @Test
     public void testAnInternalClassFindsAMethodOfTheJdkInTheAncestorThatDeclaresIt() {
-        // plan task 3.3, item (g): Sub extends ArrayList; toString is declared by AbstractCollection, two levels up
+        // plan task 3.3, item (g): MyList extends AbstractList, whose equals an internal subclass refers to
+        Invocation equals = invocation("res/Caller", "invokevirtual", RES + "MyList", "equals", "(Ljava/lang/Object;)Z");
+        Resolution inAbstractList = resolution(equals);
+        Assert.assertEquals(inAbstractList.status(), Resolution.Status.RESOLVED);
+        Assert.assertEquals(inAbstractList.targets(), List.of(MemberKey.of("java/util/AbstractList", "equals", "(Ljava/lang/Object;)Z")));
+        Assert.assertEquals(inAbstractList.origin(), Resolution.Origin.EXTERNAL_ANCESTOR);
+        // two external levels: Sub extends ArrayList, and toString is declared by AbstractCollection, two levels up
         Invocation call = invocation("res/Caller", "invokevirtual", RES + "Sub", "toString", "()Ljava/lang/String;");
         Resolution resolution = resolution(call);
         Assert.assertEquals(resolution.status(), Resolution.Status.RESOLVED);
@@ -371,7 +382,7 @@ public class ResolutionTest {
         // the constructor of Caller invokes the constructor of Object with invokespecial
         Assert.assertEquals(invocations.stream().map(Invocation::mnemonic).distinct().sorted().toList(),
                 List.of("invokeinterface", "invokespecial", "invokevirtual"));
-        Assert.assertEquals(invocations.size(), 7, "<init>, throughC, throughI, throughAmbiguous, throughMost, text, copy");
+        Assert.assertEquals(invocations.size(), 8, "<init>, throughC, throughI, throughAmbiguous, throughMost, text, same, copy");
         for (Invocation invocation : invocations) {
             Assert.assertTrue(invocation.site().isInstruction());
             Assert.assertEquals(invocation.mnemonic(), ((Operation) invocation.site().owner()).getMnemonic());
