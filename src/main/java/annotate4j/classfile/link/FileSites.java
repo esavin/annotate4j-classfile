@@ -82,13 +82,21 @@ public final class FileSites {
             public void entering(Object structure, SiteAddress address) {
                 if (structure instanceof CodeAttribute code) {
                     instructions(entry, code, address, sites);
+                    if (code.getOperationListError() != null) {
+                        // the instructions of the method can not be read: how they use the references of the file is not
+                        // known, and a renaming that changes the file, or relies on those uses, is refused (decision D19)
+                        problems.add(new RenameProblem(RenameProblem.UNPARSABLE_CODE, RenameProblem.Severity.ERROR,
+                                "the code[] of the method can not be decoded: " + code.getOperationListError().getMessage()
+                                        + "; whether its instructions use a member of the space can not be told",
+                                ReferenceSite.where(entry) + " / " + address.parent().suffix()));
+                    }
                 } else if (structure instanceof UnknownAttribute unknown) {
                     // the body of an attribute the specification does not define may hold indexes of its own: nothing
                     // of it is read, and whatever names it holds are outside what the renaming can rewrite
                     problems.add(new RenameProblem(RenameProblem.OPAQUE_ATTRIBUTE, RenameProblem.Severity.WARNING,
                             "the attribute «" + context.attributeName(unknown) + "» is not defined by the JVM specification:"
                             + " its " + unknown.getInfo().length + " bytes are kept as they are and may name classes or"
-                            + " members the renaming can not rewrite", where(entry) + " / " + address.suffix()));
+                            + " members the renaming can not rewrite", ReferenceSite.where(entry) + " / " + address.suffix()));
                 }
             }
 
@@ -134,9 +142,6 @@ public final class FileSites {
         return Collections.unmodifiableMap(frozen);
     }
 
-    private static String where(ClassFileEntry entry) {
-        return ReferenceSite.where(entry);
-    }
 
     /**
      * The class file the sites are in.
@@ -260,13 +265,15 @@ public final class FileSites {
      * @return {@code true} when the file has an opaque attribute
      */
     public boolean hasOpaqueAttributes() {
-        return !problems.isEmpty();
+        return problems.stream().anyMatch(problem -> problem.code().equals(RenameProblem.OPAQUE_ATTRIBUTE));
     }
 
     /**
      * What the linker can not see in the file, with the address of the place: one
-     * {@code W-OPAQUE-ATTRIBUTE} for every attribute the specification does not define.
-     * The renaming adds these problems to its report when it changes a text of the file.
+     * {@code W-OPAQUE-ATTRIBUTE} for every attribute the specification does not define, and
+     * one {@code E-UNPARSABLE-CODE} for every method whose {@code code[]} the model could
+     * not decode, at the address of the method. The renaming adds the first kind to its
+     * report when it changes a text of the file, and refuses the file for the second.
      *
      * @return the problems, an immutable list in the order of the file
      */

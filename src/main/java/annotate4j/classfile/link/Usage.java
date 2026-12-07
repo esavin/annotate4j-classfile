@@ -25,6 +25,7 @@ public record Usage(UsageKind kind, MemberKey member, ReferenceSite site, Runtim
 
     @Override
     public String toString() {
-        throw new UnsupportedOperationException("Usage comes with plan task 3.5");
+        return kind + " of " + member + (view == null ? "" : " in " + view.name())
+                + (runtimeClass == null ? "" : " on " + runtimeClass) + " at " + location();
     }
 }

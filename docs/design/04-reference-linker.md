@@ -28,8 +28,8 @@ stage 3:
   member reference means by section 5.4.3 of the JVM specification in every view, and when
   the versions of a class disagree.
 - **The usage index and the post-link snapshot** (plan task 3.5): every place a class or a
-  member is named or used, and the state of every reference the edit plan compares before
-  and after a change.
+  member is named or used, in one deterministic order, and the state of every reference
+  in plain data the edit plan compares before and after a change.
 
 This document grows with the tasks; the texts it relies on — the grammars of a descriptor
 and of a signature — are [Renaming](./06-renaming.md).
@@ -562,6 +562,107 @@ public List<MemberKey> selected(String runtimeClass)
 public boolean isIndefinite()
 ```
 
+### Usage — one use of a member
+**File:** src/main/java/annotate4j/classfile/link/Usage.java,
+src/main/java/annotate4j/classfile/link/UsageKind.java
+**Purpose:** what `Linker.uses(MemberKey)` returns: how a place uses a member, where, and —
+for a use the rules of the specification decide — in which view, and for a selection on
+which run-time class.
+**Features — the kinds of a use:**
+- `RESOLUTION`: a member reference of the constant pool resolves to the member in a view.
+  The place is the {@code name_and_type_index} site of the reference entry — the address
+  of the entry of the pool, also for a file whose {@code code[]} can not be decoded.
+- `CANDIDATE`: the reference resolves to a set the specification lets a machine choose
+  from, and the member is one of the candidates.
+- `SELECTION`: a {@code invokevirtual} or {@code invokeinterface} selects the member for a
+  run-time class of the space; the place is the operand of the instruction, the class is
+  named. This is what tells a use of a method declared in an ancestor apart from the
+  reference: the reference may be named through a descendant, and the invocation is what
+  the renaming has to keep consistent.
+- `INVOCATION`: an {@code invokespecial} or an {@code invokestatic} resolves to the member.
+- `METHOD_HANDLE`: a {@code CONSTANT_MethodHandle_info} — a bootstrap method, or an argument
+  of one — refers to the member.
+- `ENCLOSING_METHOD`, `ANNOTATION_ELEMENT`, `ENUM_CONSTANT`: facts of a file that name a
+  member without a reference to it — the method an {@code EnclosingMethod} attribute says a
+  class is declared in, the method of an annotation type that declares an element, the
+  field of an enumeration a constant of an annotation element names. They belong to no
+  view, and they are indexed under the physical key of every file of the class, because
+  the annotation element or the constant is the same in every version.
+- `UNKNOWN`: the file has a {@code code[]} the model could not decode; its references are
+  resolved — the pool is read all the same — and whether its instructions use the member
+  can not be told (decision D19 of the plan). The file reports
+  {@code E-UNPARSABLE-CODE} at the address of the method (`Linker.problems(entry)`), and
+  the renaming refuses a request that changes the file or relies on what its code does.
+- A dynamic call site is not a use of a method: a {@code CONSTANT_InvokeDynamic_info} that
+  shares its {@code NameAndType} entry with a method reference is a consumer of that entry
+  (`FileSites.nameAndTypeConsumers`) and nothing more — its name is the name of a call
+  site, not of a member (decision D5 of the plan).
+
+**API / Interface:**
+```java
+public record Usage(UsageKind kind, MemberKey member, ReferenceSite site, RuntimeView view, String runtimeClass)
+public String location()
+```
+```java
+public List<Usage> uses(MemberKey member)
+```
+
+### mentions — where a class is named
+**File:** src/main/java/annotate4j/classfile/link/UsageIndex.java (through `Linker.mentions`)
+**Purpose:** every site that names a class: a {@code CONSTANT_Class_info} entry — through
+any field or instruction that holds its index, an array of the class included — a
+descriptor that contains it, and a signature that names it by its full binary name or as
+the outer class of a suffix form. A string constant that spells the name is not a place
+where the class is named; that is a warning of the renaming ({@code W-STRING-OLD-NAME}),
+and the plan keeps the two apart.
+
+**API / Interface:**
+```java
+public List<ReferenceSite> mentions(String className)
+```
+
+### LinkSnapshot — the state of every reference, to compare
+**File:** src/main/java/annotate4j/classfile/link/LinkSnapshot.java,
+src/main/java/annotate4j/classfile/link/SiteRef.java,
+src/main/java/annotate4j/classfile/link/ResolutionState.java,
+src/main/java/annotate4j/classfile/link/SelectionState.java,
+src/main/java/annotate4j/classfile/link/UsageState.java
+**Purpose:** the state of every reference, every invocation and every use at one version
+stamp, as plain data: no live object of the linker, so the state a linker finds after a
+  renaming can be compared with the state before it.
+**Features:**
+- A place is named by a {@code SiteRef}: the position of its file in the space, the class
+  with the identity of its version, and the position of the site in the file. These are
+  coordinates a renaming does not move — the position of a site depends on the structure
+  of the file, not on the texts of its pool. The address is asked from the linker:
+  {@code Linker.address(SiteRef)}.
+- `ResolutionState`: the reference, the view, the status and the targets — physical keys
+  with the identity of the multi-release file. `SelectionState`: the resolved method and
+  the method every run-time class selects. `UsageState`: kind, member, place, view,
+  run-time class.
+- **One order for everything:** the file in the space, the view, the site of the file, the
+  kind of the use. It is the order of `Linker.files()`, of `Linker.resolutions(entry)` and
+  of `Linker.uses(...)`, so a report and the snapshot read the same way, and two snapshots
+  of one space are equal.
+- `renamed(classNames, members)` is the state an edit plan expects after a renaming: the
+  classes and the members mapped — a reference is mapped as a member too, and a
+  declaration keeps the file that declares it — and the files and the places the same.
+
+**API / Interface:**
+```java
+public record LinkSnapshot(long versionStamp, List<ResolutionState> resolutions, List<SelectionState> selections,
+                           List<UsageState> usages)
+public LinkSnapshot renamed(UnaryOperator<String> classNames, UnaryOperator<MemberKey> members)
+```
+```java
+public record SiteRef(int file, String entry, int site)
+```
+```java
+public LinkSnapshot snapshot()
+public String address(SiteRef site)
+public List<RenameProblem> problems(ClassFileEntry entry)
+```
+
 ## Design Decisions
 
 - **An explicit table, not a heuristic by the name.** The validator's rule S-06 finds the
@@ -661,6 +762,26 @@ public boolean isIndefinite()
   and the selection computes what each candidate would select; a renaming that could keep
   only some of them consistent is refused in the plan's stage 6, never resolved by
   dropping a candidate.
+- **The order of the snapshot is the order of the space, not the order of the names.** The
+  first index sorted its states by the name of the file, and the corpus test found it:
+  {@code CharMatcher$10} comes before {@code CharMatcher$1} as a string, and a thousand
+  files of guava had their states in another order than the linker answered in. The place
+  of a site now carries the position of its file in the space, and everything the index
+  gives — mentions, uses, the snapshot — is in the order of the files of the space, then
+  the views, then the sites.
+- **A fact of a file belongs to the member in every version of its class.** An annotation
+  element is named in files that have nothing to do with the annotation type, and the
+  method of the annotation type may be declared in several multi-release files; the use is
+  indexed under the physical key of each declaration, so that a renaming addressed to one
+  file or to the logical member finds it either way. For an annotation element the
+  descriptor of the method is derived from the type of the value — the same derivation the
+  compiler makes when it declares the method of the annotation type.
+- **A file with an unreadable {@code code[]} is opaque as a whole.** Its constant pool is
+  read and its references are resolved, so the entries of the pool are still uses; but
+  what its instructions do with them is not known, and every reference of the file is
+  reported a second time as a use of an unknown kind. The methods of the file whose code
+  could be decoded still give their invocations — a fact is a fact — and the file reports
+  {@code E-UNPARSABLE-CODE} for each method that could not.
 - **A divergence is refused, not resolved.** When two files of one class declare a member
   differently, or when the class changes its superclass between two versions, the renaming
   can not rename "the" member: the plan's rule is to refuse with `E-MR-DIVERGES` and the
@@ -698,6 +819,14 @@ public boolean isIndefinite()
 - src/main/java/annotate4j/classfile/link/LogicalMember.java - a member of the space across its multi-release files
 - src/main/java/annotate4j/classfile/link/Invocation.java - an instruction that invokes a method
 - src/main/java/annotate4j/classfile/link/Selection.java - what a virtual invocation selects in a view
+- src/main/java/annotate4j/classfile/link/UsageIndex.java - the index of what the space names and uses, in one order
+- src/main/java/annotate4j/classfile/link/Usage.java - one use of a member
+- src/main/java/annotate4j/classfile/link/UsageKind.java - how a place uses a member
+- src/main/java/annotate4j/classfile/link/LinkSnapshot.java - the state of every reference, to compare
+- src/main/java/annotate4j/classfile/link/SiteRef.java - the coordinates of a place
+- src/main/java/annotate4j/classfile/link/ResolutionState.java - the state of a reference
+- src/main/java/annotate4j/classfile/link/SelectionState.java - the state of a virtual invocation
+- src/main/java/annotate4j/classfile/link/UsageState.java - one use in the snapshot
 - src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
 - src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
 
@@ -710,6 +839,8 @@ public boolean isIndefinite()
 - src/test/java/annotate4j/classfile/link/RuntimeViewTest.java - TestNG test: the views of a multi-release jar built from sources per release, a base caller with a versioned callee, a member that diverges between the versions
 - src/test/java/annotate4j/classfile/link/ResolutionTest.java - TestNG test: the rules of the field, method and interface method lookup, candidate sets, signature-polymorphic methods, arrays, and the selection of a virtual invocation
 - src/test/java/annotate4j/classfile/tests/corpus/ResolutionCorpusTest.java - TestNG test over the corpus: the four outcomes against the numbers of the audit, every file resolved in every view that selects it, the multi-release members of jackson-core
+- src/test/java/annotate4j/classfile/link/UsageIndexTest.java - TestNG test: the mentions of a class against an independent walk and with the suffix form of a signature, the uses of a method declared in an ancestor, annotation elements, an enclosing method, a dynamic call site, the snapshot and its renaming, a file with an unreadable code[]
+- src/test/java/annotate4j/classfile/tests/corpus/UsageIndexCorpusTest.java - TestNG test over the corpus: the index is deterministic and agrees with the linker on three artifacts
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM

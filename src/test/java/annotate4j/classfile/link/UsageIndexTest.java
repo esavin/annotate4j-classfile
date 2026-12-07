@@ -147,12 +147,15 @@ public class UsageIndexTest {
                 + " / element_value_pairs[3] «nested» / value / element_value_pairs[1] «type» / value"), "the nested annotation");
         Assert.assertTrue(sub.contains(annotated + "field #1 «field» / attribute «RuntimeVisibleAnnotations» / annotations[0]"
                 + " / element_value_pairs[1] «type» / value"), String.join("\n", sub));
-        Assert.assertTrue(sub.contains(annotated + "method #2 «method» (I) / attribute «RuntimeVisibleParameterAnnotations»"
-                + " / parameter_annotations[0] / annotations[0] / element_value_pairs[1] «type» / value"), String.join("\n", sub));
+        // the class literal of the annotation of a parameter names Base here
+        Assert.assertTrue(addresses(linker.mentions(USE + "Base")).contains(annotated + "method #2 «method» (I)"
+                + " / attribute «RuntimeVisibleParameterAnnotations» / parameter_annotations[0] / annotations[0]"
+                + " / element_value_pairs[1] «type» / value"), "the annotation of the parameter");
         // the name of the class in the pool, and the signature of the field of a list of it
         Assert.assertEquals(sub.stream().filter(location -> location.startsWith(annotated) && location.endsWith(" / field #2 «generic» / attribute «Signature»")).count(), 1);
-        Assert.assertEquals(sub.stream().filter(location -> location.startsWith(annotated) && location.matches(".* / constant_pool #\\d+")).count(), 1,
-                "one CONSTANT_Class_info entry names the class in the file: " + sub);
+        // a class literal of an annotation is a return descriptor, and makes no CONSTANT_Class_info entry: the four
+        // places above are every place the file names the class
+        Assert.assertEquals(sub.stream().filter(location -> location.startsWith(annotated)).count(), 4, String.join("\n", sub));
 
         // the suffix form of a signature names the outer class on its own: Luse/Outer<TT;>.Inner;
         List<String> outer = addresses(linker.mentions(USE + "Outer"));
@@ -176,9 +179,7 @@ public class UsageIndexTest {
         for (ClassFileEntry entry : linker.files()) {
             ClassFile model = entry.classFile();
             for (ReferenceSite site : linker.file(entry).sites()) {
-                if (site.isInstruction()) {
-                    continue;
-                }
+                // instructions included: new, anewarray, checkcast, instanceof and ldc name a class through their operand
                 List<ConstantPoolItem> pool = model.getConstantPoolList();
                 ConstantPoolItem item = site.index() >= 1 && site.index() <= pool.size() ? pool.get(site.index() - 1) : null;
                 List<String> named = switch (site.kind()) {
@@ -199,7 +200,13 @@ public class UsageIndexTest {
         for (Map.Entry<String, Set<String>> mentions : expected.entrySet()) {
             List<String> found = new ArrayList<String>(new TreeSet<String>(addresses(linker.mentions(mentions.getKey()))));
             List<String> wanted = new ArrayList<String>(new TreeSet<String>(mentions.getValue()));
-            Assert.assertEquals(found, wanted, "the mentions of " + mentions.getKey());
+            if (!found.equals(wanted)) {
+                Set<String> missing = new TreeSet<String>(wanted);
+                missing.removeAll(found);
+                Set<String> extra = new TreeSet<String>(found);
+                extra.removeAll(wanted);
+                Assert.fail("the mentions of " + mentions.getKey() + ": missing " + missing + ", extra " + extra);
+            }
             Assert.assertFalse(wanted.isEmpty(), "the fixture names " + mentions.getKey());
         }
         Assert.assertTrue(linker.mentions(USE + "Nobody").isEmpty());
@@ -263,8 +270,10 @@ public class UsageIndexTest {
         Assert.assertEquals(runtimes.keySet().stream().sorted().toList(), List.of(USE + "Base", USE + "Sub"));
         Assert.assertEquals(runtimes.get(USE + "Base").size(), 1, "viaBase: " + runtimes);
         Assert.assertEquals(runtimes.get(USE + "Sub").size(), 3, "call, viaBase and viaSub: " + runtimes);
-        Assert.assertTrue(runtimes.get(USE + "Sub").stream().anyMatch(location -> location.contains("method #2 «call» ()I / attribute «Code» / code[1]")));
-        Assert.assertTrue(runtimes.get(USE + "Base").get(0).contains("method #1 «viaBase» (Luse/Base;)I / attribute «Code» / code[1]"));
+        Assert.assertTrue(runtimes.get(USE + "Sub").stream().anyMatch(location -> location.contains("method #2 «call» () / attribute «Code» / code[1]")),
+                String.valueOf(runtimes));
+        Assert.assertTrue(runtimes.get(USE + "Base").get(0).contains("method #2 «viaBase» (Luse/Base;) / attribute «Code» / code[1]"),
+                String.valueOf(runtimes));
 
         // a static method is invoked, not selected
         List<Usage> helper = linker.uses(MemberKey.of(USE + "Base", "helper", "()I"));
@@ -272,7 +281,7 @@ public class UsageIndexTest {
         Assert.assertEquals(helperKinds.get(UsageKind.RESOLUTION).size(), 1);
         Assert.assertEquals(helperKinds.get(UsageKind.INVOCATION).size(), 1, String.valueOf(helperKinds));
         Assert.assertNull(helperKinds.get(UsageKind.SELECTION));
-        Assert.assertTrue(helperKinds.get(UsageKind.INVOCATION).get(0).endsWith("method #3 «stat» ()I / attribute «Code» / code[0]"),
+        Assert.assertTrue(helperKinds.get(UsageKind.INVOCATION).get(0).endsWith("method #3 «stat» () / attribute «Code» / code[0]"),
                 helperKinds.get(UsageKind.INVOCATION).get(0));
         // the physical key of the base file names the same uses; the key of a field nobody references is unused
         Assert.assertEquals(locations(linker.uses(MemberKey.of(USE + "Base", "inherited", "()I").in(0))), locations(inherited));
@@ -298,7 +307,7 @@ public class UsageIndexTest {
         Assert.assertEquals(new TreeSet<String>(locations(nestedName)), new TreeSet<String>(List.of(
                 where(USE + "Annotated") + " / class / attribute «RuntimeVisibleAnnotations» / annotations[0]"
                         + " / element_value_pairs[3] «nested» / value / element_value_pairs[0] «name»",
-                where(USE + "Marker") + " / method #4 «nested» ()Luse/Nested; / attribute «AnnotationDefault» / default_value"
+                where(USE + "Marker") + " / method #4 «nested» () / attribute «AnnotationDefault» / default_value"
                         + " / element_value_pairs[0] «name»")), locations(nestedName).toString());
         Assert.assertEquals(linker.uses(MemberKey.of(USE + "Marker", "level", "()Luse/Level;")).size(), 1, "level = HIGH on the class");
         Assert.assertEquals(linker.uses(MemberKey.of(USE + "Marker", "type", "()Ljava/lang/Class;")).size(), 3);
@@ -306,12 +315,18 @@ public class UsageIndexTest {
 
         // an enum constant is named by the element of an annotation that takes it
         List<Usage> high = linker.uses(MemberKey.of(USE + "Level", "HIGH", "Luse/Level;"));
-        Assert.assertEquals(high.size(), 1, locations(high).toString());
-        Assert.assertEquals(high.get(0).kind(), UsageKind.ENUM_CONSTANT);
-        Assert.assertEquals(high.get(0).site().field(), "constNameIndex");
-        Assert.assertEquals(high.get(0).member(), MemberKey.of(USE + "Level", "HIGH", "Luse/Level;").in(0));
-        Assert.assertTrue(linker.uses(MemberKey.of(USE + "Level", "LOW", "Luse/Level;")).stream()
-                .noneMatch(usage -> usage.kind() == UsageKind.ENUM_CONSTANT), "LOW is the default, written nowhere in the fixture");
+        // and the enumeration reads its own constants to build the array of them: that is a resolution of the field
+        Assert.assertEquals(byKind(high).keySet().stream().sorted().toList(), List.of(UsageKind.RESOLUTION, UsageKind.ENUM_CONSTANT));
+        Usage constant = high.stream().filter(usage -> usage.kind() == UsageKind.ENUM_CONSTANT).findFirst().orElseThrow();
+        Assert.assertEquals(byKind(high).get(UsageKind.ENUM_CONSTANT).size(), 1, locations(high).toString());
+        Assert.assertEquals(constant.site().field(), "constNameIndex");
+        Assert.assertEquals(constant.member(), MemberKey.of(USE + "Level", "HIGH", "Luse/Level;").in(0));
+        Assert.assertNull(constant.view());
+        // LOW is the default of the element, written in the AnnotationDefault of the annotation type
+        List<Usage> low = linker.uses(MemberKey.of(USE + "Level", "LOW", "Luse/Level;")).stream()
+                .filter(usage -> usage.kind() == UsageKind.ENUM_CONSTANT).toList();
+        Assert.assertEquals(locations(low), List.of(where(USE + "Marker")
+                + " / method #2 «level» () / attribute «AnnotationDefault» / default_value"), locations(low).toString());
     }
 
     @Test
@@ -372,8 +387,9 @@ public class UsageIndexTest {
         Assert.assertEquals(views.snapshot(), snapshot, "deterministic: the same snapshot twice");
 
         // the one reference of D, resolved in every view that selects D
+        // the references of D: its constructor names Object, and call() names B.foo — in both views
         List<ResolutionState> foo = snapshot.resolutions().stream()
-                .filter(state -> state.name().equals("foo") && state.site().entry().equals("use/D@base")).toList();
+                .filter(state -> state.owner().equals(USE + "B") && state.site().entry().equals("use/D@base")).toList();
         Assert.assertEquals(foo.stream().map(ResolutionState::runtime).toList(), List.of(0, 17));
         Assert.assertEquals(foo.get(0).targets(), List.of(MemberKey.of(USE + "B", "foo", "()I").in(0)));
         Assert.assertEquals(foo.get(1).targets(), List.of(MemberKey.of(USE + "B", "foo", "()I").in(17)), "the identity of the file of the version 17");
@@ -396,7 +412,7 @@ public class UsageIndexTest {
             Assert.assertEquals(inherited.get(i).runtime(), uses.get(i).view() == null ? -1 : uses.get(i).view().runtimeVersion());
             Assert.assertEquals(inherited.get(i).runtimeClass(), uses.get(i).runtimeClass());
         }
-        // sorted: by the entry of the space, the site, the runtime and the kind
+        // sorted: by the file in the space, the view, the site and the kind
         List<UsageState> all = linker.snapshot().usages();
         List<UsageState> sorted = new ArrayList<UsageState>(all);
         sorted.sort(UsageState::compareTo);
@@ -407,7 +423,7 @@ public class UsageIndexTest {
         LinkSnapshot renamed = snapshot.renamed(classes, key -> MemberKey.of(classes.apply(key.owner()), key.name() + "2", key.descriptor())
                 .in(key.entryVersion() >= 0 ? key.entryVersion() : MemberKey.LOGICAL));
         List<ResolutionState> renamedFoo = renamed.resolutions().stream()
-                .filter(state -> state.name().equals("foo") && state.site().entry().equals("use/D@base")).toList();
+                .filter(state -> state.owner().equals(USE + "X") && state.site().entry().equals("use/D@base")).toList();
         Assert.assertEquals(renamedFoo.get(1).targets(), List.of(MemberKey.of(USE + "X", "foo2", "()I").in(17)));
         Assert.assertEquals(renamedFoo.get(1).owner(), USE + "X");
         Assert.assertEquals(renamedFoo.get(1).name(), "foo2", "the reference is mapped as a member too");
@@ -468,7 +484,7 @@ public class UsageIndexTest {
         Assert.assertEquals(problems.size(), 1, String.valueOf(problems));
         Assert.assertEquals(problems.get(0).code(), RenameProblem.UNPARSABLE_CODE);
         Assert.assertEquals(problems.get(0).severity(), RenameProblem.Severity.ERROR);
-        Assert.assertEquals(problems.get(0).location(), where(sub) + " / method #2 «call» ()I");
+        Assert.assertEquals(problems.get(0).location(), where(sub) + " / method #2 «call» ()");
         Assert.assertTrue(problems.get(0).message().contains("code[]"), problems.get(0).message());
         Assert.assertEquals(opaque.problems(opaqueSpace.node(USE + "Base").base().orElseThrow()), List.of());
         // the mentions of the class are not affected: the structures of the file are read all the same

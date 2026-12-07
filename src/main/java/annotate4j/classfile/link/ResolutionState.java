@@ -20,8 +20,13 @@ import java.util.List;
 public record ResolutionState(SiteRef site, int runtime, RefKind kind, String owner, String name, String descriptor,
                               Resolution.Status status, List<MemberKey> targets) implements Comparable<ResolutionState> {
 
+    /** The order of the snapshot: the file in the space, the view, the site of the file. */
     @Override
     public int compareTo(ResolutionState other) {
-        throw new UnsupportedOperationException("ResolutionState comes with plan task 3.5");
+        int compared = Integer.compare(site.file(), other.site.file());
+        if (compared == 0) {
+            compared = Integer.compare(runtime, other.runtime);
+        }
+        return compared != 0 ? compared : Integer.compare(site.site(), other.site.site());
     }
 }

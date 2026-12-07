@@ -1,6 +1,10 @@
 package annotate4j.classfile.link;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 
 /**
@@ -31,6 +35,47 @@ public record LinkSnapshot(long versionStamp, List<ResolutionState> resolutions,
      * @return the expected state after the renaming
      */
     public LinkSnapshot renamed(UnaryOperator<String> classNames, UnaryOperator<MemberKey> members) {
-        throw new UnsupportedOperationException("LinkSnapshot comes with plan task 3.5");
+        List<ResolutionState> renamedResolutions = new ArrayList<ResolutionState>();
+        for (ResolutionState state : resolutions) {
+            // the reference is a member too: its owner, its name and its descriptor are what the member becomes
+            MemberKey reference = members.apply(MemberKey.of(state.owner(), state.name(), state.descriptor()));
+            renamedResolutions.add(new ResolutionState(renamed(state.site(), classNames), state.runtime(), state.kind(),
+                    reference.owner(), reference.name(), reference.descriptor(), state.status(),
+                    renamed(state.targets(), classNames, members)));
+        }
+        List<SelectionState> renamedSelections = new ArrayList<SelectionState>();
+        for (SelectionState state : selections) {
+            TreeMap<String, List<MemberKey>> selected = new TreeMap<String, List<MemberKey>>();
+            for (Map.Entry<String, List<MemberKey>> each : state.selected().entrySet()) {
+                selected.put(classNames.apply(each.getKey()), renamed(each.getValue(), classNames, members));
+            }
+            renamedSelections.add(new SelectionState(renamed(state.site(), classNames), state.runtime(), state.mnemonic(),
+                    state.resolved() == null ? null : renamed(List.of(state.resolved()), classNames, members).get(0),
+                    Collections.unmodifiableSortedMap(selected)));
+        }
+        List<UsageState> renamedUsages = new ArrayList<UsageState>();
+        for (UsageState state : usages) {
+            renamedUsages.add(new UsageState(state.kind(), renamed(List.of(state.member()), classNames, members).get(0),
+                    renamed(state.site(), classNames), state.runtime(),
+                    state.runtimeClass() == null ? null : classNames.apply(state.runtimeClass())));
+        }
+        return new LinkSnapshot(versionStamp, List.copyOf(renamedResolutions), List.copyOf(renamedSelections),
+                List.copyOf(renamedUsages));
+    }
+
+    /** The file of the place under the class it becomes; the position of the place is what it was. */
+    private static SiteRef renamed(SiteRef site, UnaryOperator<String> classNames) {
+        int at = site.entry().lastIndexOf('@');
+        return new SiteRef(site.file(), classNames.apply(site.entry().substring(0, at)) + site.entry().substring(at), site.site());
+    }
+
+    /** The declarations under the member they become; a declaration keeps the file that declares it. */
+    private static List<MemberKey> renamed(List<MemberKey> keys, UnaryOperator<String> classNames, UnaryOperator<MemberKey> members) {
+        List<MemberKey> renamedKeys = new ArrayList<MemberKey>();
+        for (MemberKey key : keys) {
+            MemberKey renamedKey = members.apply(key.logical());
+            renamedKeys.add(key.isPhysical() ? renamedKey.in(key.entryVersion()) : renamedKey);
+        }
+        return List.copyOf(renamedKeys);
     }
 }

@@ -58,6 +58,8 @@ public final class Linker {
     private final ConcurrentMap<String, LogicalMember> members = new ConcurrentHashMap<String, LogicalMember>();
     /** The instructions of a file that invoke a method. */
     private final ConcurrentMap<ClassFileEntry, List<Invocation>> invocations = new ConcurrentHashMap<ClassFileEntry, List<Invocation>>();
+    /** The index of what the space names and uses, built on demand. */
+    private volatile UsageIndex index;
     /** The mnemonics of the four instructions that invoke a method (the JVM specification, section 6.5). */
     private static final Set<String> INVOKES = Set.of("invokevirtual", "invokespecial", "invokestatic", "invokeinterface");
 
@@ -334,7 +336,8 @@ public final class Linker {
      * @return the places, an immutable list in the order of the entries of the space and of the sites of a file
      */
     public List<ReferenceSite> mentions(String className) {
-        throw new UnsupportedOperationException("Linker.mentions comes with plan task 3.5");
+        Objects.requireNonNull(className, "className");
+        return index().mentions(className);
     }
 
     /**
@@ -348,7 +351,8 @@ public final class Linker {
      * @return the uses, an immutable list in the order of the entries of the space and of the sites of a file
      */
     public List<Usage> uses(MemberKey member) {
-        throw new UnsupportedOperationException("Linker.uses comes with plan task 3.5");
+        Objects.requireNonNull(member, "member");
+        return index().uses(member);
     }
 
     /**
@@ -362,7 +366,7 @@ public final class Linker {
      * @return the problems, an immutable list in the order of the file
      */
     public List<RenameProblem> problems(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("Linker.problems comes with plan task 3.5");
+        return file(entry).problems();
     }
 
     /**
@@ -372,7 +376,7 @@ public final class Linker {
      * @return the snapshot
      */
     public LinkSnapshot snapshot() {
-        throw new UnsupportedOperationException("Linker.snapshot comes with plan task 3.5");
+        return index().snapshot();
     }
 
     /**
@@ -382,7 +386,23 @@ public final class Linker {
      * @return the location of the site
      */
     public String address(SiteRef site) {
-        throw new UnsupportedOperationException("Linker.address comes with plan task 3.5");
+        Objects.requireNonNull(site, "site");
+        return index().address(site);
+    }
+
+    /** The index of what the space names and uses, built the first time it is asked for. */
+    private UsageIndex index() {
+        UsageIndex current = index;
+        if (current == null) {
+            synchronized (this) {
+                current = index;
+                if (current == null) {
+                    current = UsageIndex.of(this);
+                    index = current;
+                }
+            }
+        }
+        return current;
     }
 
     /**

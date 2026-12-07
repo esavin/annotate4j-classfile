@@ -18,8 +18,13 @@ import java.util.SortedMap;
 public record SelectionState(SiteRef site, int runtime, String mnemonic, MemberKey resolved,
                              SortedMap<String, List<MemberKey>> selected) implements Comparable<SelectionState> {
 
+    /** The order of the snapshot: the file in the space, the view, the site of the file. */
     @Override
     public int compareTo(SelectionState other) {
-        throw new UnsupportedOperationException("SelectionState comes with plan task 3.5");
+        int compared = Integer.compare(site.file(), other.site.file());
+        if (compared == 0) {
+            compared = Integer.compare(runtime, other.runtime);
+        }
+        return compared != 0 ? compared : Integer.compare(site.site(), other.site.site());
     }
 }

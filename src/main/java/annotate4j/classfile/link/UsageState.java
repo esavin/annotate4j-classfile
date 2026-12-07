@@ -18,6 +18,23 @@ public record UsageState(UsageKind kind, MemberKey member, SiteRef site, int run
 
     @Override
     public int compareTo(UsageState other) {
-        throw new UnsupportedOperationException("UsageState comes with plan task 3.5");
+        // the file in the space, the view, the site of the file, the kind of the use, the member, the run-time class
+        int compared = Integer.compare(site.file(), other.site.file());
+        if (compared == 0) {
+            compared = Integer.compare(runtime, other.runtime);
+        }
+        if (compared == 0) {
+            compared = Integer.compare(site.site(), other.site.site());
+        }
+        if (compared == 0) {
+            compared = kind.compareTo(other.kind);
+        }
+        if (compared == 0) {
+            compared = member.compareTo(other.member);
+        }
+        if (compared == 0 && runtimeClass != null && other.runtimeClass != null) {
+            compared = runtimeClass.compareTo(other.runtimeClass);
+        }
+        return compared;
     }
 }

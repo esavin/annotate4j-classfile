@@ -34,6 +34,7 @@ public enum UsageKind {
      * @return {@code true} for a use that depends on the view
      */
     public boolean dependsOnView() {
-        throw new UnsupportedOperationException("UsageKind comes with plan task 3.5");
+        return this == RESOLUTION || this == CANDIDATE || this == SELECTION || this == INVOCATION || this == METHOD_HANDLE
+                || this == UNKNOWN;
     }
 }
