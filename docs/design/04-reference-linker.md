@@ -1,0 +1,290 @@
+# Reference Linker Design
+
+## Overview
+
+The renaming mechanism of the plan (`classfile-rename-plan.md`, a sibling of the
+repository) renames a class, a method or a field in every file of a set at once — where the
+member is declared and in every class that refers to it. The reference linker is the layer
+that knows where every name is written and what every reference means: it is built over the
+class space of [Class Space and Jar Writer](./03-class-space-and-jar-writer.md), it changes
+no model, and the renaming mechanism — the pool editor, the edit plan and the `Renamer` of
+the plan's stages 4 to 6 — asks it what to change and what a change must preserve.
+
+The linker is built in the package `annotate4j.classfile.link` in the order of the plan's
+stage 3:
+
+- **The classification of the index fields** (plan task 3.1): every field of the model that
+  can hold an index into the constant pool has one `SiteKind`, the table of the kinds is
+  checked against the type graph of the model, and the walk over a loaded model turns every
+  index into a `ReferenceSite` with its address.
+- **The reference sites and the roles of the entries** (plan task 3.2): where a file stores
+  an index, and in which roles a `Utf8`, a `NameAndType` and a `String` entry are read.
+- **The external declarations** (plan task 3.3): the classes the set does not hold, read
+  from the running virtual machine through one interface.
+- **Resolution, selection and the runtime views** (plan task 3.4): what every member
+  reference means by section 5.4.3 of the JVM specification, in every multi-release view of
+  the set.
+- **The usage index and the post-link snapshot** (plan task 3.5): every place a class or a
+  member is named or used, and the state of every reference the edit plan compares before
+  and after a change.
+
+This document grows with the tasks; the texts it relies on — the grammars of a descriptor
+and of a signature — are [Renaming](./06-renaming.md).
+
+## Architecture / Components
+
+### SiteKind — what a `u2` field of the model is
+**File:** src/main/java/annotate4j/classfile/link/SiteKind.java
+**Purpose:** the classification of every ordered field of the model whose type can hold an
+index into the constant pool. An index is a `u2`, so only a field of the type `short`,
+`short[]` or `List<Short>` can be one; a field of the type `byte`, `int` or `long` is never
+an index and has no kind at all.
+**Features:**
+- `NOT_POOL` — a counter, a length, a flag word, a version, an offset or the slot of a
+  local variable: a `u2` that does not address the constant pool.
+- The kinds of an index, which say what the entry at the index must be: `CLASS_INDEX` a
+  `CONSTANT_Class_info`, `NAT_INDEX` a `CONSTANT_NameAndType_info`, `MEMBER_REF_INDEX` one
+  of the three member references, `METHOD_HANDLE_INDEX`, `CONSTANT_INDEX` (a loadable
+  constant, a dynamic constant, or the bootstrap argument whose tag selects the kind),
+  `MODULE_INDEX`, `PACKAGE_INDEX`.
+- The roles of a `CONSTANT_Utf8_info` entry, which say what its text is: `CLASS_NAME`,
+  `DESCRIPTOR`, `SIGNATURE` — the three **type roles**, the texts that name classes by a
+  grammar — and `MEMBER_NAME`, `ANNOTATION_ELEMENT`, `ENUM_CONSTANT`, `INNER_NAME`,
+  `STRING`, `ANNOTATION_STRING`, `TEXT`.
+- `isPoolIndex()`, `isTypeRole()` and `isUtf8Role()` answer the three questions the rest of
+  the mechanism asks of a kind.
+
+**API / Interface:**
+```java
+public boolean isPoolIndex()
+public boolean isTypeRole()
+public boolean isUtf8Role()
+```
+
+### SiteTable — the table and its self-check
+**File:** src/main/java/annotate4j/classfile/link/SiteTable.java
+**Purpose:** one row `<declaring class>#<field>` → `SiteKind` for every ordered field of
+the type `short`, `short[]` or `List<Short>` that is reachable from `ClassFile` — 143 fields
+in 71 classes — and the eight fields the specification allows to be zero.
+**Features:**
+- The rows are keyed by the class that *declares* the field, so a row of a base class —
+  `Attribute#attributeNameIndex`, `CommonRefInfo#classIndex` — covers every subclass.
+- Two lists whose name does not say `Index` are rows like the others: the `classes` of
+  `NestMembers` and of `PermittedSubclasses`, and so are the lists of the `Module`
+  attribute and the bootstrap arguments.
+- One field has two kinds: `ConstValueIndex#constValueIndex` is `ANNOTATION_STRING` when
+  the tag of the element value is `'s'`, and `CONSTANT_INDEX` for every other tag; the
+  table has the second, and the linker tells them apart when it walks the instance.
+- The fields the specification allows to be zero: `super_class` of `java.lang.Object`,
+  `outer_class_info_index` and `inner_name_index` of an `InnerClasses` entry,
+  `method_index` of `EnclosingMethod`, `module_version_index`, `requires_version_index`,
+  `catch_type` of a catch-all handler and the `name_index` of an unnamed parameter. A zero
+  there is no reference; a zero anywhere else is an index that leads nowhere.
+- **The self-check.** The scope of the table is computed from the model itself: the
+  `TypeGraphWalker` of core walks the type graph from `ClassFile` — the fields with
+  `@FieldOrder`, the types of the fields, the arguments of the containers and the
+  subclasses of the polymorphic structures — and every ordered field of one of the three
+  index types it meets must have a row. A field without one is an `IllegalStateException`
+  that names the class and the field; the linker runs the check when it is created, so a
+  structure the model gains later without a row can not go unnoticed.
+
+**API / Interface:**
+```java
+public static SiteKind kind(String row)
+public static SiteKind kind(Class<?> owner, String field)
+public static boolean zeroAllowed(String row)
+public static boolean zeroAllowed(Class<?> owner, String field)
+public static Map<String, SiteKind> rows()
+public static Set<String> scope()
+public static void check()
+```
+
+### Linker — the entry point
+**File:** src/main/java/annotate4j/classfile/link/Linker.java
+**Purpose:** built once over a class space (`ClassSpace.linker()`), it changes no model
+and answers what the renaming asks: for every class file of the space, its
+`FileSites`. The linker is created only when `SiteTable.check()` passes; it carries the
+`versionStamp()` of the space it was built for, and `ClassSpace.linker()` gives the
+linker of the current stamp.
+**Features:**
+- `files()` — every class file of the space, base files and versioned files alike, in
+  the order of the entries of the space.
+- `file(ClassFileEntry)` — the sites and the roles of one class file; walked the first
+  time it is asked for, and kept from then on.
+
+**API / Interface:**
+```java
+public Linker(ClassSpace space)
+public ClassSpace space()
+public long versionStamp()
+public List<ClassFileEntry> files()
+public FileSites file(ClassFileEntry entry)
+```
+
+### InstanceWalker — the walk over a loaded model
+**File:** src/main/java/annotate4j/classfile/link/InstanceWalker.java
+**Purpose:** one pass over a loaded `ClassFile` that meets every structure — the constant
+pool, the fields and the methods with their attributes, the instructions' `Code`
+attributes with their exception tables and their own attributes, the annotations down to
+the value of an element, the stack map frames — and reports every index field it meets.
+**Features:**
+- The walk is driven by the types of the model and by the site table, never by a name:
+  for a structure it takes the ordered fields (`@FieldOrder`) of its class and of every
+  superclass, superclass first, by their index; a field that can hold an index is a
+  site; a field that holds a structure is descended into; a list of structures is walked
+  element by element; a tag, an array of bytes, a counter of four bytes and a decoded
+  text are skipped.
+- The steps of a class are computed once per class of the model and shared by every
+  instance.
+- The context of a site is the path of the structures that hold it (`SiteAddress`), so a
+  visitor knows the annotation an element belongs to, the method of a code array, the
+  attribute a row belongs to.
+- The kind of one field depends on the instance: `ConstValueIndex#constValueIndex` is
+  `ANNOTATION_STRING` when the tag of the element value is `'s'`.
+- The walk refuses what it does not know: a field that can hold an index without a row
+  in the table, a list whose element type can not be resolved, or a structure that holds
+  another one under a field the walk has no label for is an `IllegalStateException` that
+  names the class and the field — a structure the model gains can not be skipped
+  silently.
+
+**API / Interface** (package-private):
+```java
+static void walk(ClassFile file, ValidationContext context, Visitor visitor)
+```
+
+### ReferenceSite and SiteAddress — where an index is stored
+**File:** src/main/java/annotate4j/classfile/link/ReferenceSite.java,
+src/main/java/annotate4j/classfile/link/SiteAddress.java
+**Purpose:** one place of a class file where a number that can address the constant pool
+is stored: the structure that holds the field, the field of the model, the value, and the
+address.
+**Features:**
+- A site is a scalar field (`element` is `NO_ELEMENT`) or one element of an array or a
+  list of indexes (its position). The operand of an instruction is a site whose owner is
+  the instruction and whose `instructionOffset` is the offset of its opcode in `code[]`.
+- The index is unsigned: a `u1` or a `u2` kept in a signed `byte` or `short`.
+- The address of a site is its binary name with its multi-release identity, its source,
+  and the address of the structure in the format of the validator:
+  `org/yaml/snakeyaml/nodes/Node@base (<source>!<path>) / method #3 «tag» ()V / attribute «Code» / code[4]`.
+  The element of a list adds its position: `... / attribute «Module» / uses_index[0]`.
+- `SiteAddress` is the path from the class file to the structure; `enclosing(Class)`
+  gives the nearest structure of a class on it — the `Code` attribute of an instruction,
+  the method of a local variable table.
+
+**API / Interface:**
+```java
+public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, String field, int element, int index,
+                            int instructionOffset, SiteAddress address)
+public boolean isInstruction()
+public String location()
+public <T> T enclosing(Class<T> type)
+```
+```java
+public SiteAddress parent()
+public Object structure()
+public String label()
+public String suffix()
+public <T> T enclosing(Class<T> type)
+```
+
+### FileSites — what the walk found in one class file
+**File:** src/main/java/annotate4j/classfile/link/FileSites.java
+**Purpose:** the sites of one class file in a fixed order, and the roles of every
+`CONSTANT_Utf8_info` entry of its pool.
+**Features:**
+- `sites()` holds the operands of the instructions of a `Code` attribute the model could
+  decode: `ldc`, `ldc_w` and `ldc2_w` are `CONSTANT_INDEX`, the member accesses and the
+  `invoke` instructions `MEMBER_REF_INDEX`, `invokedynamic` `CONSTANT_INDEX`, `new`,
+  `anewarray`, `checkcast`, `instanceof` and `multianewarray` `CLASS_INDEX`. A `code[]`
+  the model could not decode contributes no operand: the raw bytes stay what they are.
+- `roles(utf8Index)` is the set of the kinds of every field that points at the entry —
+  `{CLASS_NAME, STRING}` for a `Utf8` that is the name of a class and the value of a
+  string constant. An index that is 0, past the end of the pool or not a `Utf8` entry has
+  no roles: a zero the specification allows is seen as a site and is no reference.
+
+**API / Interface:**
+```java
+public ClassFileEntry entry()
+public List<ReferenceSite> sites()
+public Set<SiteKind> roles(int utf8Index)
+```
+
+## Design Decisions
+
+- **An explicit table, not a heuristic by the name.** The validator's rule S-06 finds the
+  index fields of the model by the name `Index` plus a short list of exceptions, and that
+  heuristic missed the two `classes` lists. The linker can not afford a miss — a name that
+  is not rewritten stays in the file — so its table is written out field by field from the
+  specification, and its completeness is proved against the type graph, not against names.
+- **The self-check is a property of the model, not of the table.** `scope()` is what the
+  model *is*; `rows()` is what the table says. Equality of the two is the check, so a field
+  that leaves the model makes a row of the table orphaned — visible in `rows()` — and a
+  field that enters it makes the check fail.
+- **143 fields in 71 classes, not 144 in 72.** The audit of the plan counted the ordered
+  index fields of the sources and found 144 in 72 classes. The scope of the self-check is
+  the type graph from `ClassFile`, and one of the classes of the count —
+  `ConstantPoolContainer`, with its `constantPoolCount` — is not in that graph: nothing of
+  the model holds or uses it. The test of the table pins both numbers.
+- **A field of the type `byte`, `int` or `long` has no row.** The plan's table of section
+  4.3.1 lists such fields under `NOT_POOL` — `attribute_length`, the `tag` of a constant,
+  the indexes of the `target_info` that are a `u1` — to say that they are not indexes. The
+  self-check scope excludes them by type, so a row for them would be a row nothing reads;
+  the linker skips them by their type.
+
+- **The walk is generic, its proof is not.** The walk over a loaded model knows nothing
+  of the model but its types, which is what makes it complete by construction — but a
+  generic walk can skip a structure nobody told it about and still look complete. The
+  completeness is therefore proved against an independent oracle:
+  `src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java` lists the index
+  fields of a class file structure by structure with the typed accessors of the model and
+  a chain of `instanceof` over every class, and `LinkerCorpusTest` pairs the two lists
+  over every class file of the corpus: every index the oracle finds must be a site of the
+  linker with the same owner, the same kind and the same value, and the linker must find
+  nothing else. Removing a row from the table is caught by the self-check; skipping a
+  nested list is caught by the oracle.
+- **A field the walk does not know is refused, not skipped.** The labels of the structures
+  are the one place where the walk enumerates the model by class; a new structure there
+  would make the walk fail with the class and the field, the same way a field without a
+  row does. A silent skip would be a name the renaming never rewrites.
+- **The addresses are those of the validator.** The linker builds them with
+  `ValidationContext.of(ClassFile)`, so `method #3 «tag» ()V / attribute «Code»` means
+  the same place in a violation of the validator and in a problem of the renaming; the
+  structures the validator addresses as a whole (the rows of a local variable table, the
+  element values of an annotation) get a row or a part appended, and an instruction is
+  `code[offset]`.
+- **An element of a list of indexes stands out by its position.** The validator reports
+  a broken index of `interfaces` or of `bootstrap_arguments` at the address of the
+  structure; the renaming redirects one element of such a list, so its site adds
+  `uses_index[0]` — the field as the specification spells it and the position.
+- **A nested annotation takes the address of its value.** `element_value_pairs[4] «nested»`
+  holds an `AnnotationValue` that holds the annotation; the annotation is addressed as the
+  value of the element (`... / value`), and its own elements as parts of it, rather than
+  as `... / value / annotation`.
+- **The files are walked on demand.** A linker over a space of a thousand classes is
+  cheap to create; a class file is walked the first time its sites are asked for and the
+  result is kept.
+
+## Source Files
+
+### Main
+- src/main/java/annotate4j/classfile/link/SiteKind.java - the kinds of a `u2` field of the model
+- src/main/java/annotate4j/classfile/link/SiteTable.java - the table of the kinds and its self-check against the type graph
+- src/main/java/annotate4j/classfile/link/Linker.java - the linker of a class space
+- src/main/java/annotate4j/classfile/link/InstanceWalker.java - the walk over a loaded model
+- src/main/java/annotate4j/classfile/link/ReferenceSite.java - a place where an index is stored
+- src/main/java/annotate4j/classfile/link/SiteAddress.java - the path to a structure and its address
+- src/main/java/annotate4j/classfile/link/FileSites.java - the sites and the roles of one class file
+- src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
+- src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
+
+### Tests
+- src/test/java/annotate4j/classfile/link/SiteTableTest.java - TestNG test: the table field by field, the scope of the self-check, a table without a row, the zero indexes
+- src/test/java/annotate4j/classfile/link/ReferenceSiteTest.java - TestNG test: the sites of a compiled class, the addresses through nested structures, the operands of the instructions, the two kinds of a constant of an annotation element, the zero indexes
+- src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
+- src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle
+- src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM
+
+---
+
+*Last updated: 2026-12-07*
+*Areas: annotate4j.classfile.link, annotate4j.classfile.space, annotate4j.classfile.validation*

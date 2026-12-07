@@ -46,12 +46,40 @@ public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, S
     /**
      * Where the site is: the binary name of the class with its multi-release identity, the
      * source it comes from, and the address of the structure in the file —
-     * {@code org/yaml/snakeyaml/nodes/Node@base (<source>!<path>) / method #3 «tag» ()V / attribute «Code» / code[4]}.
+     * {@code org/yaml/snakeyaml/nodes/Node@base (<source>!<path>) / method #3 «tag» ()V / attribute «Code» / code[4]};
+     * the element of a list or an array of indexes adds its position:
+     * {@code ... / attribute «Module» / uses_index[0]}.
      *
      * @return the address of the site
      */
     public String location() {
-        throw new UnsupportedOperationException("ReferenceSite comes with plan task 3.1");
+        ClassFileEntry file = entry();
+        String where = file.binaryName() + "@" + (file.version() == 0 ? "base" : Integer.toString(file.version()))
+                + (file.source().isPresent() ? " (" + file.location() + ")" : " " + file.location())
+                + " / " + address.suffix();
+        // the element of a list or an array of indexes stands out by its position: uses_index[0], bootstrap_arguments[2]
+        return element == NO_ELEMENT ? where : where + " / " + itemName(field) + "[" + element + "]";
+    }
+
+    /**
+     * The name of a field of the model the way the specification writes the item:
+     * {@code usesIndex} is {@code uses_index}, {@code exceptionIndexTable} is
+     * {@code exception_index_table}, {@code interfaceIndexList} is {@code interface_index}.
+     */
+    static String itemName(String field) {
+        StringBuilder name = new StringBuilder();
+        for (int i = 0; i < field.length(); i++) {
+            char c = field.charAt(i);
+            if (Character.isUpperCase(c)) {
+                name.append('_').append(Character.toLowerCase(c));
+            } else {
+                name.append(c);
+            }
+        }
+        if (name.toString().endsWith("_list")) {
+            name.setLength(name.length() - "_list".length());
+        }
+        return name.toString();
     }
 
     /**
@@ -61,7 +89,7 @@ public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, S
      * @return the nearest structure of that class, or {@code null}
      */
     public <T> T enclosing(Class<T> type) {
-        throw new UnsupportedOperationException("ReferenceSite comes with plan task 3.1");
+        return address.enclosing(type);
     }
 
     @Override

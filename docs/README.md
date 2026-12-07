@@ -91,6 +91,13 @@ Java packages (all under the `annotate4j.classfile` root package):
 - `annotate4j.classfile.space` — the class space: `ClassSpace`, `ClassNode`,
   `ClassFileEntry`, `StoredEntry`; the jar writer of a space.
   Files: `src/main/java/annotate4j/classfile/space/`.
+- `annotate4j.classfile.link` — the reference linker of the renaming mechanism: `Linker`
+  (built over a class space, changes nothing), `SiteKind` and `SiteTable` (the
+  classification of every index field of the model, checked against its type graph),
+  `InstanceWalker` (the walk over a loaded model), `ReferenceSite` and `SiteAddress`
+  (a place where an index is stored, and its address), `FileSites` (what the walk found
+  in one class file).
+  Files: `src/main/java/annotate4j/classfile/link/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
   (the acceptance run of the renaming plan over jars) and `ProblemKinds`, `ClassHandler`,
@@ -129,6 +136,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 - [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
+- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model and the sites of a class file
 
 ---
 
@@ -159,9 +167,11 @@ examples of `README.md` and `docs/functions/`.
 > **Provenance:** the initial map was written at commit `643f82b` and verified against the
 > sources on 2026-12-07; the package `space` and `RenameSweep` came with the first stage of
 > the renaming plan (`classfile-rename-plan/stage-1-class-space-and-jar.md`) on the same
-> day, and the texts of its second stage — the encoding of `ModifiedUtf8`, `Descriptors`
-> and `Signatures` (`classfile-rename-plan/stage-2-texts.md`) — with that stage. Since then
-> the map is maintained manually together with the code.
+> day, the texts of its second stage — the encoding of `ModifiedUtf8`, `Descriptors`
+> and `Signatures` (`classfile-rename-plan/stage-2-texts.md`) — with that stage, and the
+> reference linker of its third stage — the package `link`
+> (`classfile-rename-plan/stage-3-linker.md`) — with that stage. Since then the map is
+> maintained manually together with the code.
 
 *Last updated: 2026-12-07*
 *Areas: annotate4j-classfile*

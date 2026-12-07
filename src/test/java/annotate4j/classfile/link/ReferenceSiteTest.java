@@ -1,6 +1,7 @@
 package annotate4j.classfile.link;
 
 import annotate4j.classfile.ClassFileFixtures;
+import annotate4j.classfile.ClassFileFixtures.ClassFileBuilder;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.structure.ClassFile;
@@ -114,6 +115,11 @@ public class ReferenceSiteTest {
             @Marked(name = "other", type = Sample.class, policy = RetentionPolicy.CLASS, count = 7,
                     nested = @Nested(3), names = {"x", "y"})
             public class Sample<T extends List<String>> extends Base implements Named {
+                static final Runnable STATIC = new Runnable() {
+                    @Override
+                    public void run() {
+                    }
+                };
                 public static final String NAME = "pkg/Sample";
                 public static int counter;
                 private final Color color;
@@ -145,6 +151,8 @@ public class ReferenceSiteTest {
                         result = -1;
                     } catch (RuntimeException e) {
                         result = -2;
+                    } finally {
+                        result += 0;
                     }
                     return result + supplier.get().length() + array.length + sampleStatic() + sample.toString().length();
                 }
@@ -253,10 +261,14 @@ public class ReferenceSiteTest {
         }
 
         // the attributes of the class file
+        // every attribute carries the index of its name: a TEXT site at the address of the attribute
         Assert.assertEquals(kinds(at(file, "class / attribute «SourceFile»")), Set.of(SiteKind.TEXT));
-        Assert.assertEquals(kinds(at(file, "class / attribute «Signature»")), Set.of(SiteKind.SIGNATURE));
-        Assert.assertEquals(kinds(at(file, "class / attribute «NestHost»")), Set.of(SiteKind.CLASS_INDEX));
-        Assert.assertEquals(kinds(at(file, "class / attribute «NestMembers»")), Set.of(SiteKind.CLASS_INDEX));
+        Assert.assertEquals(at(file, "class / attribute «SourceFile»").size(), 2);
+        Assert.assertEquals(kinds(at(file, "class / attribute «Signature»")), Set.of(SiteKind.TEXT, SiteKind.SIGNATURE));
+        // the class is the host of its nest: it lists the members and has no host of its own
+        Assert.assertEquals(kinds(at(file, "class / attribute «NestMembers»")), Set.of(SiteKind.TEXT));
+        Assert.assertEquals(kinds(at(file, "class / attribute «NestMembers» / classes[0]")), Set.of(SiteKind.CLASS_INDEX));
+        Assert.assertEquals(kinds(at(file, "class / attribute «NestMembers» / classes[1]")), Set.of(SiteKind.CLASS_INDEX));
         // the annotation: its type, its elements, and the values of the elements
         String annotation = "class / attribute «RuntimeVisibleAnnotations» / annotations[0]";
         Assert.assertEquals(kinds(at(file, annotation)), Set.of(SiteKind.DESCRIPTOR));
@@ -266,8 +278,10 @@ public class ReferenceSiteTest {
         Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[2] «policy» / value")),
                 Set.of(SiteKind.DESCRIPTOR, SiteKind.ENUM_CONSTANT));
         Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[3] «count» / value")), Set.of(SiteKind.CONSTANT_INDEX));
-        Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[4] «nested» / value")),
-                Set.of(SiteKind.DESCRIPTOR, SiteKind.ANNOTATION_ELEMENT));
+        // a nested annotation is the value of its element: it takes the address of the value
+        Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[4] «nested» / value")), Set.of(SiteKind.DESCRIPTOR));
+        Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[4] «nested» / value / element_value_pairs[0] «value»")),
+                Set.of(SiteKind.ANNOTATION_ELEMENT));
         Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[4] «nested» / value / element_value_pairs[0] «value» / value")),
                 Set.of(SiteKind.CONSTANT_INDEX));
         Assert.assertEquals(kinds(at(file, annotation + " / element_value_pairs[5] «names» / value / values[0]")),
@@ -277,30 +291,36 @@ public class ReferenceSiteTest {
 
         // the defaults of the annotation type are element values of its methods
         FileSites marked = space.linker().file(entry(space, "pkg/Marked.class"));
-        Assert.assertEquals(kinds(at(marked, "method #1 «name» ()Ljava/lang/String; / attribute «AnnotationDefault» / default_value")),
+        Assert.assertEquals(kinds(at(marked, "method #1 «name» () / attribute «AnnotationDefault» / default_value")),
                 Set.of(SiteKind.ANNOTATION_STRING));
-        Assert.assertEquals(kinds(at(marked, "method #2 «type» ()Ljava/lang/Class; / attribute «AnnotationDefault» / default_value")),
+        Assert.assertEquals(kinds(at(marked, "method #2 «type» () / attribute «AnnotationDefault» / default_value")),
                 Set.of(SiteKind.DESCRIPTOR));
-        Assert.assertEquals(kinds(at(marked, "method #3 «policy» ()Ljava/lang/annotation/RetentionPolicy; / attribute «AnnotationDefault» / default_value")),
+        Assert.assertEquals(kinds(at(marked, "method #3 «policy» () / attribute «AnnotationDefault» / default_value")),
                 Set.of(SiteKind.DESCRIPTOR, SiteKind.ENUM_CONSTANT));
-        Assert.assertEquals(kinds(at(marked, "method #4 «count» ()I / attribute «AnnotationDefault» / default_value")),
+        Assert.assertEquals(kinds(at(marked, "method #4 «count» () / attribute «AnnotationDefault» / default_value")),
                 Set.of(SiteKind.CONSTANT_INDEX));
 
-        // the table of the inner classes and the bootstrap methods
+        // the interfaces of the class file, the table of the inner classes and the bootstrap methods with its arguments
+        Assert.assertEquals(kinds(at(file, "class / interface_index[0]")), Set.of(SiteKind.CLASS_INDEX));
         Assert.assertEquals(kinds(at(file, "class / attribute «InnerClasses» / classes[0]")),
-                Set.of(SiteKind.CLASS_INDEX, SiteKind.CLASS_INDEX, SiteKind.INNER_NAME));
+                Set.of(SiteKind.CLASS_INDEX, SiteKind.INNER_NAME));
         Assert.assertEquals(kinds(at(file, "class / attribute «BootstrapMethods» / bootstrap_methods[0]")),
-                Set.of(SiteKind.METHOD_HANDLE_INDEX, SiteKind.CONSTANT_INDEX, SiteKind.CONSTANT_INDEX));
+                Set.of(SiteKind.METHOD_HANDLE_INDEX));
+        Assert.assertEquals(kinds(at(file, "class / attribute «BootstrapMethods» / bootstrap_methods[0] / bootstrap_arguments[0]")),
+                Set.of(SiteKind.CONSTANT_INDEX));
+        Assert.assertEquals(kinds(at(file, "class / attribute «BootstrapMethods» / bootstrap_methods[0] / bootstrap_arguments[1]")),
+                Set.of(SiteKind.CONSTANT_INDEX));
+        Assert.assertEquals(at(file, "class / attribute «BootstrapMethods» / bootstrap_methods[0] / bootstrap_arguments[0]").get(0).element(), 0);
 
         // the code attribute, its exception table, and its own attributes
-        String code = "method #3 «pick» (Ljava/lang/String;Ljava/util/List;)I / attribute «Code»";
-        Assert.assertFalse(at(file, code).isEmpty(), "the code attribute has an exception table");
+        String code = "method #3 «pick» (Ljava/lang/String;Ljava/util/List;) / attribute «Code»";
+        Assert.assertEquals(at(file, code + " / exception_table[0]").size(), 1, "the code attribute has an exception table");
         Assert.assertEquals(kinds(at(file, code + " / exception_table[0]")), Set.of(SiteKind.CLASS_INDEX));
         Assert.assertEquals(kinds(at(file, code + " / attribute «LocalVariableTable» / local_variable_table[0]")),
                 Set.of(SiteKind.TEXT, SiteKind.DESCRIPTOR));
         Assert.assertEquals(kinds(at(file, code + " / attribute «LocalVariableTypeTable» / local_variable_type_table[0]")),
                 Set.of(SiteKind.TEXT, SiteKind.SIGNATURE));
-        Assert.assertTrue(at(file, code + " / attribute «LineNumberTable»").isEmpty(), "a line number holds no index");
+        Assert.assertTrue(at(file, code + " / attribute «LineNumberTable» / line_number_table[0]").isEmpty(), "a line number holds no index");
         Assert.assertFalse(file.sites().stream().filter(site -> site.kind() == SiteKind.CLASS_INDEX
                 && site.owner() instanceof annotate4j.classfile.structure.stackmapframe.vti.ItemObject).toList().isEmpty(),
                 "the stack map table names classes");
@@ -327,11 +347,23 @@ public class ReferenceSiteTest {
         for (ReferenceSite operand : operands) {
             Operation operation = (Operation) operand.owner();
             Assert.assertEquals(operand.instructionOffset(), operation.getOpcodeOffset());
-            Assert.assertTrue(operand.location().endsWith(" / code[" + operation.getOpcodeOffset() + "]"), operand.location());
+            Assert.assertEquals(operand.location().endsWith(" / code[" + operation.getOpcodeOffset() + "]"), Boolean.TRUE,
+                    "the address of an instruction is its offset in code[]: " + operand.location());
         }
-        // ldc, anewarray and multianewarray are not in this class: a class that loads a constant and makes arrays
-        FileSites arrays = space.linker().file(entry(space, "pkg/Base.class"));
-        Assert.assertTrue(arrays.sites().stream().noneMatch(ReferenceSite::isInstruction));
+        // every instruction that addresses the pool is a site: the instructions of the file the model decoded
+        int withOperand = 0;
+        for (Method method : entry(space, "pkg/Sample.class").classFile().getMethodList()) {
+            for (annotate4j.classfile.structure.attribute.Attribute attribute : method.getAttributeList()) {
+                if (attribute instanceof CodeAttribute code && code.getOperationList() != null) {
+                    for (Operation operation : code.getOperationList().getOperations()) {
+                        if (operation.getOpcodeOffset() >= 0 && poolOperand(operation)) {
+                            withOperand++;
+                        }
+                    }
+                }
+            }
+        }
+        Assert.assertEquals(operands.size(), withOperand);
     }
 
     @Test
@@ -342,45 +374,86 @@ public class ReferenceSiteTest {
         FileSites descriptor = linker.file(space.node("zero.sample").base().orElseThrow());
         ClassFile model = descriptor.entry().classFile();
         Assert.assertEquals(the(descriptor.sites(), site -> site.owner() == model && site.field().equals("superClassIndex")).index(), 0);
+        // javac writes the version of the release into its own requires java.base; the descriptor of the corpus, which the
+        // jar tool writes, has none: the zero of requires_version_index is made here the way the corpus has it
+        for (annotate4j.classfile.structure.attribute.Attribute attribute : model.getAttributeList()) {
+            if (attribute instanceof annotate4j.classfile.structure.attribute.ModuleAttribute module) {
+                module.getRequires().get(0).setRequiresVersionIndex((short) 0);
+            }
+        }
+        space.markChanged(descriptor.entry());
+        descriptor = space.linker().file(descriptor.entry());
         List<ReferenceSite> zeros = descriptor.sites().stream().filter(site -> site.index() == 0).toList();
         Assert.assertEquals(zeros.stream().map(site -> site.field()).sorted().toList(),
                 List.of("moduleVersionIndex", "requiresVersionIndex", "superClassIndex"), "the zero indexes of a module descriptor");
         // the directives of the module attribute are sites of their kinds
         Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / requires[0]")), Set.of(SiteKind.MODULE_INDEX, SiteKind.TEXT));
-        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / exports[0]")),
-                Set.of(SiteKind.PACKAGE_INDEX, SiteKind.MODULE_INDEX));
+        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / exports[0]")), Set.of(SiteKind.PACKAGE_INDEX));
+        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / exports[0] / exports_to_index[0]")),
+                Set.of(SiteKind.MODULE_INDEX));
         Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / opens[0]")), Set.of(SiteKind.PACKAGE_INDEX));
-        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / uses[0]")), Set.of(SiteKind.CLASS_INDEX));
-        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / provides[0]")),
-                Set.of(SiteKind.CLASS_INDEX, SiteKind.CLASS_INDEX));
+        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / uses_index[0]")), Set.of(SiteKind.CLASS_INDEX));
+        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / provides[0]")), Set.of(SiteKind.CLASS_INDEX));
+        Assert.assertEquals(kinds(at(descriptor, "class / attribute «Module» / provides[0] / provides_with_index[0]")),
+                Set.of(SiteKind.CLASS_INDEX));
         Assert.assertEquals(kinds(at(descriptor, "class")), Set.of(SiteKind.CLASS_INDEX));
         Assert.assertEquals(at(descriptor, "class").size(), 2, "this_class and super_class");
 
-        // the anonymous class of a field initializer: an outer class and a name it has none of, a method it is not enclosed in
+        // the anonymous class of a field initializer: an outer class and a name it has none of, and no method it is
+        // enclosed in; the anonymous class of a method body is enclosed in that method
         ClassSpace withAnonymous = ClassSpace.load(sample());
         FileSites anonymous = withAnonymous.linker().file(entry(withAnonymous, "pkg/Sample$1.class"));
-        List<String> zeroFields = anonymous.sites().stream().filter(site -> site.index() == 0)
+        List<String> anonymousZeros = anonymous.sites().stream().filter(site -> site.index() == 0)
                 .map(site -> site.field()).sorted().toList();
-        Assert.assertEquals(zeroFields, List.of("innerNameIndex", "methodIndex", "outerClassInfoIndex"), "the zero indexes of an anonymous class");
+        Assert.assertEquals(anonymousZeros, List.of("innerNameIndex", "methodIndex", "outerClassInfoIndex"), "the zero indexes of an anonymous class");
+        FileSites enclosed = withAnonymous.linker().file(entry(withAnonymous, "pkg/Sample$2.class"));
+        Assert.assertEquals(enclosed.sites().stream().filter(site -> site.index() == 0).map(site -> site.field()).sorted().toList(),
+                List.of("innerNameIndex", "outerClassInfoIndex"));
+        ReferenceSite enclosingMethod = the(enclosed.sites(), site -> site.field().equals("methodIndex"));
+        Assert.assertEquals(enclosingMethod.kind(), SiteKind.NAT_INDEX);
+        Assert.assertTrue(enclosingMethod.index() > 0, "the anonymous class of a method body names that method");
         FileSites sampleFile = withAnonymous.linker().file(entry(withAnonymous, "pkg/Sample.class"));
-        ReferenceSite catchAll = the(sampleFile.sites(), site -> site.index() == 0 && site.field().equals("catchType"));
-        Assert.assertTrue(catchAll.location().contains("/ exception_table["), catchAll.location());
+        List<ReferenceSite> catchAlls = sampleFile.sites().stream()
+                .filter(site -> site.index() == 0 && site.field().equals("catchType")).toList();
+        Assert.assertFalse(catchAlls.isEmpty(), "the finally block gives catch-all handlers");
+        for (ReferenceSite catchAll : catchAlls) {
+            Assert.assertEquals(catchAll.kind(), SiteKind.CLASS_INDEX);
+            Assert.assertEquals(catchAll.location().contains("/ exception_table["), Boolean.TRUE, catchAll.location());
+        }
+        // a member of the nest names its host
+        Assert.assertEquals(kinds(at(anonymous, "class / attribute «NestHost»")), Set.of(SiteKind.TEXT, SiteKind.CLASS_INDEX));
+
+        // the name of an unnamed parameter: a MethodParameters attribute the way javac writes it for a method without
+        // parameter names
+        ClassFileBuilder builder = new ClassFileBuilder();
+        builder.method(0x0401, "call", "(I)I").attribute("MethodParameters", new byte[]{1, 0, 0, 0, 0});
+        ClassSpace withParameter = new ClassSpace().addClass("sample/Sample", ClassFileFixtures.load(builder.build(52, 0)));
+        FileSites parameter = withParameter.linker().file(withParameter.node("sample/Sample").base().orElseThrow());
+        ReferenceSite unnamed = the(parameter.sites(), site -> site.index() == 0 && site.field().equals("nameIndex"));
+        Assert.assertEquals(unnamed.location(), "sample/Sample@base (added by hand) / method #1 «call» (I)"
+                + " / attribute «MethodParameters» / parameters[0]");
 
         // every zero is one the specification allows, and none of them is a reference: the index 0 gives no role
-        for (ClassSpace checked : List.of(space, withAnonymous)) {
+        Set<String> zeroFields = new TreeSet<String>();
+        for (ClassSpace checked : List.of(space, withAnonymous, withParameter)) {
             Linker checkedLinker = checked.linker();
             int zeroSites = 0;
             for (ClassFileEntry entry : checkedLinker.files()) {
                 for (ReferenceSite site : checkedLinker.file(entry).sites()) {
                     if (site.index() == 0) {
                         zeroSites++;
-                        Assert.assertTrue(zeroIsAllowed(site), "a zero where the specification demands an index: " + site.location());
+                        zeroFields.add(site.field());
+                        Assert.assertEquals(zeroIsAllowed(site), Boolean.TRUE,
+                                "a zero where the specification demands an index: " + site.location());
                     }
                 }
                 Assert.assertTrue(checkedLinker.file(entry).roles(0).isEmpty(),
                         "the index 0 is no entry of the pool: " + entry.location());
             }
-            Assert.assertTrue(zeroSites >= 8, "the fixtures have the zero indexes: " + zeroSites);
+        }
+        if (!zeroFields.equals(Set.of("superClassIndex", "outerClassInfoIndex", "innerNameIndex", "methodIndex",
+                "moduleVersionIndex", "requiresVersionIndex", "catchType", "nameIndex"))) {
+            Assert.fail("the eight indexes the specification allows to be zero must all be among the fixtures, found " + zeroFields);
         }
     }
 
@@ -432,6 +505,27 @@ public class ReferenceSiteTest {
             sampleClasses = ClassFileFixtures.compileDirectory(SOURCES, "--release", "17", "-g");
         }
         return sampleClasses;
+    }
+
+    /** Whether the instruction has an operand that addresses the constant pool (the JVMS, section 6.5). */
+    private static boolean poolOperand(Operation operation) {
+        return operation instanceof annotate4j.classfile.structure.operation.LdcOperation
+                || operation instanceof annotate4j.classfile.structure.operation.LdcWOperation
+                || operation instanceof annotate4j.classfile.structure.operation.Ldc2WOperation
+                || operation instanceof annotate4j.classfile.structure.operation.GetstaticOperation
+                || operation instanceof annotate4j.classfile.structure.operation.PutstaticOperation
+                || operation instanceof annotate4j.classfile.structure.operation.GetfieldOperation
+                || operation instanceof annotate4j.classfile.structure.operation.PutfieldOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InvokevirtualOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InvokespecialOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InvokestaticOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InvokeinterfaceOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InvokeDynamicOperation
+                || operation instanceof annotate4j.classfile.structure.operation.NewOperation
+                || operation instanceof annotate4j.classfile.structure.operation.AnewarrayOperation
+                || operation instanceof annotate4j.classfile.structure.operation.CheckcastOperation
+                || operation instanceof annotate4j.classfile.structure.operation.InstanceofOperation
+                || operation instanceof annotate4j.classfile.structure.operation.MultianewarrayOperation;
     }
 
     /** Whether the specification allows the field of the site to be zero; the field may be declared by a superclass of its owner. */

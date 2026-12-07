@@ -70,7 +70,7 @@ public final class ValidationContext {
      * @return the context
      */
     public static ValidationContext of(ClassFile classFile) {
-        throw new UnsupportedOperationException("ValidationContext.of comes with plan task 3.1");
+        return new ValidationContext(classFile);
     }
 
     /**

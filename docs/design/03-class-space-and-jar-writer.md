@@ -40,6 +40,7 @@ public List<StoredEntry> entries()
 public Optional<StoredEntry> entry(String path)
 public long versionStamp()
 public void markChanged(ClassFileEntry entry)
+public Linker linker()
 ```
 
 ### The node
@@ -182,6 +183,8 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - **The stamp is the currency of caches.** An analysis over the space (the reference
   linker of the plan, an edit plan) remembers the stamp it was built for and refuses to
   answer for another one; every change of the space advances the stamp by exactly one.
+  `ClassSpace.linker()` keeps the [reference linker](./04-reference-linker.md) of the
+  current stamp and builds a new one when the stamp has moved on.
 
 ## Source Files
 

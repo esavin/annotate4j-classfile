@@ -2,8 +2,17 @@ package annotate4j.classfile.link;
 
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.space.StoredEntry;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * The reference linker of the renaming mechanism: built once over a class space, it
@@ -20,6 +29,13 @@ import java.util.List;
  */
 public final class Linker {
 
+    private final ClassSpace space;
+    private final long versionStamp;
+    private final List<ClassFileEntry> files;
+    private final Set<ClassFileEntry> known = Collections.newSetFromMap(new IdentityHashMap<ClassFileEntry, Boolean>());
+    /** The sites and the roles of a class file, built the first time they are asked for. */
+    private final ConcurrentMap<ClassFileEntry, FileSites> walked = new ConcurrentHashMap<ClassFileEntry, FileSites>();
+
     /**
      * The linker of a space; the classes the space does not hold are read from the
      * platform of the running virtual machine.
@@ -28,7 +44,18 @@ public final class Linker {
      * @throws IllegalStateException when the site table does not cover the type graph of the model
      */
     public Linker(ClassSpace space) {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.1");
+        Objects.requireNonNull(space, "space");
+        SiteTable.check();
+        this.space = space;
+        this.versionStamp = space.versionStamp();
+        List<ClassFileEntry> files = new ArrayList<ClassFileEntry>();
+        for (StoredEntry entry : space.entries()) {
+            if (entry instanceof ClassFileEntry file) {
+                files.add(file);
+            }
+        }
+        this.files = List.copyOf(files);
+        known.addAll(files);
     }
 
     /**
@@ -37,7 +64,7 @@ public final class Linker {
      * @return the space
      */
     public ClassSpace space() {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.1");
+        return space;
     }
 
     /**
@@ -48,7 +75,7 @@ public final class Linker {
      * @return the stamp
      */
     public long versionStamp() {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.1");
+        return versionStamp;
     }
 
     /**
@@ -58,7 +85,7 @@ public final class Linker {
      * @return the class file entries, an immutable list
      */
     public List<ClassFileEntry> files() {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.1");
+        return files;
     }
 
     /**
@@ -69,6 +96,10 @@ public final class Linker {
      * @throws IllegalArgumentException when the entry is not a class file of the space
      */
     public FileSites file(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("Linker comes with plan task 3.1");
+        Objects.requireNonNull(entry, "entry");
+        if (!known.contains(entry)) {
+            throw new IllegalArgumentException(entry.location() + " is not a class file of the space");
+        }
+        return walked.computeIfAbsent(entry, FileSites::of);
     }
 }

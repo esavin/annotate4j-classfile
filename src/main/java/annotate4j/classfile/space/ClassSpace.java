@@ -59,6 +59,8 @@ public final class ClassSpace {
     /** The sequence number of the source added last; the next one gets {@code lastSequence + 1}. */
     private int lastSequence = -1;
     private long versionStamp;
+    /** The linker of the space at {@link #versionStamp}, built on demand. */
+    private Linker linker;
 
     /** An empty space. */
     public ClassSpace() {
@@ -233,7 +235,12 @@ public final class ClassSpace {
      * @throws IllegalStateException when the site table of the linker does not cover the model
      */
     public Linker linker() {
-        throw new UnsupportedOperationException("ClassSpace.linker comes with plan task 3.1");
+        Linker current = linker;
+        if (current == null || current.versionStamp() != versionStamp) {
+            current = new Linker(this);
+            linker = current;
+        }
+        return current;
     }
 
     /**

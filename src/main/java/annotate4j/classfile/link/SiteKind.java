@@ -83,7 +83,7 @@ public enum SiteKind {
      * @return {@code true} for every kind but {@link #NOT_POOL}
      */
     public boolean isPoolIndex() {
-        throw new UnsupportedOperationException("SiteKind comes with plan task 3.1");
+        return this != NOT_POOL;
     }
 
     /**
@@ -94,7 +94,7 @@ public enum SiteKind {
      * @return {@code true} for a type role
      */
     public boolean isTypeRole() {
-        throw new UnsupportedOperationException("SiteKind comes with plan task 3.1");
+        return this == CLASS_NAME || this == DESCRIPTOR || this == SIGNATURE;
     }
 
     /**
@@ -104,6 +104,7 @@ public enum SiteKind {
      * @return {@code true} when the entry at the index is a {@code Utf8} constant
      */
     public boolean isUtf8Role() {
-        throw new UnsupportedOperationException("SiteKind comes with plan task 3.1");
+        return isTypeRole() || this == MEMBER_NAME || this == ANNOTATION_ELEMENT || this == ENUM_CONSTANT
+                || this == INNER_NAME || this == STRING || this == ANNOTATION_STRING || this == TEXT;
     }
 }

@@ -48,6 +48,11 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
   at the file.
 - **No state.** The validator holds no state between calls: it can be shared and used
   from several threads.
+- **The addresses for other tools.** `ValidationContext.of(ClassFile)` gives the context
+  that builds the addresses to a tool that is not a rule: the reference linker of the
+  renaming mechanism ([Reference Linker](../design/04-reference-linker.md)) addresses
+  every index of a class file the way the validator addresses a violation, so that a
+  report of the one and a report of the other name the same place the same way.
 - **The five attribute tables.** `AttributeSite` names the tables an attribute can be
   defined for: the class file, a field, a method, a `Code` attribute, a record
   component (table 4.7-C of the specification).
@@ -197,6 +202,7 @@ if (version.isSupported()) {
 ```
 
 ```java
+public static ValidationContext of(ClassFile classFile)
 public boolean defines(Class<?> structureType)
 public ConstantPoolItem poolEntry(short index)
 public String utf8(short index)

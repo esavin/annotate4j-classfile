@@ -173,7 +173,10 @@ public class StoredEntry {
      * @return the address of the entry
      */
     public String location() {
-        return source == null ? originalPath + " (added by hand)" : source + "!" + originalPath;
+        if (source != null) {
+            return source + "!" + originalPath;
+        }
+        return originalPath == null ? "(added by hand)" : originalPath + " (added by hand)";
     }
 
     @Override
