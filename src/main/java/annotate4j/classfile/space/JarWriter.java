@@ -15,6 +15,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.zip.CRC32;
@@ -49,6 +50,9 @@ public final class JarWriter {
     /** Where the manifest of a jar lives. */
     private static final String MANIFEST = "META-INF/MANIFEST.MF";
 
+    /** The directory the entries of a signature live in. */
+    private static final String META_INF = "META-INF/";
+
     private final ClassSpace space;
     private Hook hook = new Hook() {
     };
@@ -73,6 +77,22 @@ public final class JarWriter {
         Path target = destination.toAbsolutePath().normalize();
         List<StoredEntry> entries = space.entries();
         List<JarWriteReport.Problem> problems = new ArrayList<JarWriteReport.Problem>();
+        List<StoredEntry> written = entries;
+        int changed = countChangedClassFiles(entries);
+        if (changed > 0) {
+            // the signature of the source covers class files that are no longer what was signed
+            written = new ArrayList<StoredEntry>(entries.size());
+            for (StoredEntry entry : entries) {
+                if (isSignatureFile(entry.outputPath())) {
+                    problems.add(new JarWriteReport.Problem(JarWriteReport.SIGNATURES_REMOVED, "the entry of a signature"
+                            + " is not carried over: " + changed + " class " + (changed == 1 ? "file" : "files")
+                            + " changed or " + (changed == 1 ? "was" : "were") + " added, the jar is written unsigned and"
+                            + " the manifest with its digests is not rewritten", entry.outputPath()));
+                } else {
+                    written.add(entry);
+                }
+            }
+        }
         int versioned = countVersionedClassFiles(entries);
         if (versioned > 0 && !saysMultiRelease(entries)) {
             problems.add(new JarWriteReport.Problem(JarWriteReport.MULTI_RELEASE_MANIFEST, "the jar holds " + versioned
@@ -82,7 +102,7 @@ public final class JarWriter {
         }
         Path temporary = temporaryFile(target);
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temporary))) {
-            for (StoredEntry entry : entries) {
+            for (StoredEntry entry : written) {
                 byte[] content = content(entry);
                 out.putNextEntry(zipEntry(entry, content));
                 out.write(content);
@@ -131,6 +151,39 @@ public final class JarWriter {
         } catch (AtomicMoveNotSupportedException noAtomicMove) {
             Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    /**
+     * How many class files were changed or added by hand — the class files the signature of
+     * the source, if there is one, no longer covers.
+     */
+    private static int countChangedClassFiles(List<StoredEntry> entries) {
+        int changed = 0;
+        for (StoredEntry entry : entries) {
+            if (entry instanceof ClassFileEntry file && (file.isChanged() || entry.bytes() == null)) {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Whether a path is the path of an entry of a signature, as a virtual machine sees
+     * one: a direct child of {@code META-INF/} whose name — without regard to case —
+     * starts with {@code SIG-} or ends with {@code .SF}, {@code .RSA}, {@code .DSA} or
+     * {@code .EC}. A file with such a name anywhere else is an ordinary file.
+     */
+    static boolean isSignatureFile(String path) {
+        String upper = path.toUpperCase(Locale.ROOT);
+        if (!upper.startsWith(META_INF)) {
+            return false;
+        }
+        String name = upper.substring(META_INF.length());
+        if (name.isEmpty() || name.indexOf('/') >= 0) {
+            return false;
+        }
+        return name.startsWith("SIG-") || name.endsWith(".SF") || name.endsWith(".RSA") || name.endsWith(".DSA")
+                || name.endsWith(".EC");
     }
 
     /** How many class files of the output are versioned entries of a multi-release layout. */

@@ -99,6 +99,14 @@ models and everything else as it was stored.
   goes to a temporary file next to the destination and is moved into place — atomically
   when the file system can — only when it is complete; when anything fails, the temporary
   file is gone and a destination that existed still holds what it held.
+- **Signatures.** A signed jar that was not changed — no class file changed, none added
+  by hand — keeps every entry of its signature and still verifies. When at least one class
+  file changed or was added, the entries of a signature are not carried over — the direct
+  children of `META-INF/` whose name, without regard to case, starts with `SIG-` or ends
+  with `.SF`, `.RSA`, `.DSA` or `.EC` — because the signature covers class files that are
+  no longer what was signed; each is reported with `W-SIGNATURES-REMOVED`. The manifest,
+  with its digest attributes, is not rewritten: the output is an unsigned jar. A file with
+  such a name anywhere else is an ordinary file and stays.
 - **The report.** `JarWriteReport.problems()` gives what the writer found worth reporting,
   each with a code that starts with {@code W-}, a message and the path of the entry it is
   about; `removedSignatures()` gives the paths of the entries of a signature the writer did
@@ -131,6 +139,7 @@ models and everything else as it was stored.
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts: jackson-core, snakeyaml and lucene-core with their nodes and entries
 - src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a jar and a directory written back entry by entry
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promised level and no further, a content-only change keeps the path, the identity of the nodes after a reload, a module descriptor keeps its path, `W-MR-MANIFEST`
+- src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: a signed jar that was not changed still verifies; a changed one loses the signature files and is unsigned
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
 - src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level

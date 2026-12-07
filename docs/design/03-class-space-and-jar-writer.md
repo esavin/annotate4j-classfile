@@ -107,6 +107,10 @@ from its original bytes, a changed class file and a class added by hand from the
 - The jar goes to a temporary file next to the destination, created as an ordinary new
   file; it is moved into place when it is closed and complete — with `ATOMIC_MOVE` when
   the file system can, with a replace otherwise — and deleted whenever anything fails.
+- A signature covers the class files it was made for. The writer does not try to sign
+  anything: as long as no class file changed, every entry is written from its original
+  bytes and the signature still verifies; when one did, the entries of the signature would
+  state something untrue about the output, so they are left out and reported.
 - The physical layout and the runtime are two things: the space reads every versioned
   entry whatever the manifest says, and the writer reports an output whose versioned class
   entries a runtime would ignore — the manifest does not say {@code Multi-Release: true}
@@ -179,6 +183,7 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts of the corpus
 - src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a space written back entry by entry
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promises of the writer and a changed space
+- src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: the signatures
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 
 ---
