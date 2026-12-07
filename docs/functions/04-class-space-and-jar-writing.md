@@ -89,6 +89,13 @@ models and everything else as it was stored.
   only its content changed. The canonical path, `<binary name>.class` or
   `META-INF/versions/N/<binary name>.class`, is given to a class whose name changed and to
   a class added by hand. A module descriptor always keeps its path.
+- **The paths are checked before anything is written.** Two entries that would be written
+  under one path — a zip with one name twice is refused already when it is read — and a
+  path that would change the version of a class when written and read again: a base file
+  under `META-INF/versions/N/`, or a file of one version under the directory of another.
+  The space refuses a class added by hand under such a path, and the writer checks every
+  path again before it creates a destination or a temporary file: a `ClassSpaceException`
+  that names the path, and nothing is written.
 - **What is promised.** The names of the entries and their order, the unpacked content of
   every entry, the last modified time to the second, the comment of an entry, and which
   entries are directories. Not promised: the compression method (kept when the source
@@ -137,6 +144,7 @@ models and everything else as it was stored.
 - src/main/java/annotate4j/classfile/space/ClassSpaceException.java - a source cannot become part of a space
 - src/main/java/annotate4j/classfile/space/JarWriter.java - writes the entries of a space to a jar
 - src/main/java/annotate4j/classfile/space/JarWriteReport.java - what the writer found worth reporting
+- src/main/java/annotate4j/classfile/space/OutputPaths.java - the rule a path of the output must follow so that write and read again give the same space
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors, ambiguous paths, the order of several sources
 - src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: duplicates, colliding paths, nameless class files, unreadable class files, a failed source leaves the space as it was, `markChanged`
@@ -145,6 +153,7 @@ models and everything else as it was stored.
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promised level and no further, a content-only change keeps the path, the identity of the nodes after a reload, a module descriptor keeps its path, `W-MR-MANIFEST`
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: a signed jar that was not changed still verifies; a changed one loses the signature files and is unsigned
 - src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: a model that cannot be dumped, a lost disk, a failing move, the fallback without an atomic move, writing over the source, an unusable destination
+- src/test/java/annotate4j/classfile/space/JarWriterPreflightTest.java - TestNG test: two entries under one path, a path that would change the version of a class, a zip with one name twice
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
 - src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level

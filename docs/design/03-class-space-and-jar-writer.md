@@ -87,6 +87,17 @@ selects a versioned entry by comparing the directory name with the decimal strin
 own major version. The version of a class file is its path's version, 0 outside
 {@code META-INF/versions/}; a class file under the prefix in any other form is refused.
 
+### The rule of the output paths
+**File:** src/main/java/annotate4j/classfile/space/OutputPaths.java
+**Purpose:** the one rule a path of the output must follow so that writing a space and
+reading it again gives the same space: the path a class file is written under must read
+back as a file of the same multi-release version. A base file outside
+`META-INF/versions/`, a file of the version N under `META-INF/versions/N/` — anything else
+would silently make the file a file of another version, or of none.
+**Features:**
+- Applied by the space when it attaches a class added by hand.
+- Applied by the jar writer over every entry it is about to write.
+
 ### The names
 **File:** src/main/java/annotate4j/classfile/space/ClassNames.java
 **Purpose:** what a model says about the class or the module it declares, answered
@@ -115,6 +126,11 @@ from its original bytes, a changed class file and a class added by hand from the
   entry whatever the manifest says, and the writer reports an output whose versioned class
   entries a runtime would ignore — the manifest does not say {@code Multi-Release: true}
   — with `W-MR-MANIFEST`, at the path of the manifest.
+- The preflight: before a destination or a temporary file exists, no two entries under
+  one path, and the path of every class file reads back as a file of the same
+  multi-release version (`OutputPaths`). The space checks the same rule when it attaches
+  entries; a rename through the models can change a path afterwards, so the writer does
+  not trust the space and checks again.
 - The hook of the tests: what happens after an entry, the atomic move, and how the
   finished file is moved into place. The tests inject a lost disk after some entries, a
   failing move and a file system without an atomic move with it — a model that cannot be
@@ -187,6 +203,8 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promises of the writer and a changed space
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: the signatures
 - src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: nothing partial when the writer fails
+- src/test/java/annotate4j/classfile/space/OutputPaths.java - the rule of the output paths
+- src/test/java/annotate4j/classfile/space/JarWriterPreflightTest.java - TestNG test: the paths are checked before anything is written
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 
 ---

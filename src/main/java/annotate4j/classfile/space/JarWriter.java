@@ -14,7 +14,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
@@ -93,6 +95,7 @@ public final class JarWriter {
                 }
             }
         }
+        checkOutputPaths(written);
         int versioned = countVersionedClassFiles(entries);
         if (versioned > 0 && !saysMultiRelease(entries)) {
             problems.add(new JarWriteReport.Problem(JarWriteReport.MULTI_RELEASE_MANIFEST, "the jar holds " + versioned
@@ -154,6 +157,26 @@ public final class JarWriter {
     JarWriter hook(Hook hook) {
         this.hook = Objects.requireNonNull(hook, "hook");
         return this;
+    }
+
+    /**
+     * The preflight of the writer, before a destination or a temporary file exists: no two
+     * entries under one path, and the path of every class file reads back as a file of the
+     * same multi-release version. The space checks both when it attaches entries; a
+     * rename through the models can change a path afterwards, so the writer checks again.
+     */
+    private static void checkOutputPaths(List<StoredEntry> entries) throws ClassSpaceException {
+        Map<String, StoredEntry> firsts = new HashMap<String, StoredEntry>();
+        for (StoredEntry entry : entries) {
+            if (entry instanceof ClassFileEntry file) {
+                OutputPaths.checkMultiRelease(file);
+            }
+            StoredEntry first = firsts.putIfAbsent(entry.outputPath(), entry);
+            if (first != null) {
+                throw new ClassSpaceException("two entries would be written under the path '" + entry.outputPath()
+                        + "': " + first.location() + " and " + entry.location());
+            }
+        }
     }
 
     /**

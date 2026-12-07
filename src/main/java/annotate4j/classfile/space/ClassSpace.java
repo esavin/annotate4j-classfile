@@ -252,6 +252,10 @@ public final class ClassSpace {
         Map<String, ClassFileEntry> byClassAndVersion = new HashMap<String, ClassFileEntry>();
         for (StoredEntry entry : added) {
             if (entry instanceof ClassFileEntry file) {
+                // the path the file would be written under must read back as a file of the same version
+                OutputPaths.checkMultiRelease(file);
+            }
+            if (entry instanceof ClassFileEntry file) {
                 String key = file.binaryName() + "#" + file.version();
                 ClassFileEntry first = byClassAndVersion.get(key);
                 if (first == null) {
