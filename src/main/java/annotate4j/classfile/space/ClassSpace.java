@@ -1,5 +1,6 @@
 package annotate4j.classfile.space;
 
+import annotate4j.classfile.link.Linker;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import annotate4j.core.bin.exceptions.FieldReadException;
@@ -220,6 +221,19 @@ public final class ClassSpace {
         }
         entry.markChanged();
         versionStamp++;
+    }
+
+    /**
+     * The reference linker of the space: the index of every place a name is written and
+     * of what every reference means, built for the current {@link #versionStamp()} and
+     * cached until the space changes. The linker changes nothing; the renaming mechanism
+     * asks it what to change.
+     *
+     * @return the linker of the space at its current stamp
+     * @throws IllegalStateException when the site table of the linker does not cover the model
+     */
+    public Linker linker() {
+        throw new UnsupportedOperationException("ClassSpace.linker comes with plan task 3.1");
     }
 
     /**

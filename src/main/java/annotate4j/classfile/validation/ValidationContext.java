@@ -61,6 +61,19 @@ public final class ValidationContext {
     }
 
     /**
+     * A context over a loaded model, for a tool that is not a rule of the validator but
+     * writes the addresses the validator writes: the reference linker of the renaming
+     * mechanism builds the address of every site of a file with the address methods of
+     * this class. The context holds no state but its violations.
+     *
+     * @param classFile the model of a class file
+     * @return the context
+     */
+    public static ValidationContext of(ClassFile classFile) {
+        throw new UnsupportedOperationException("ValidationContext.of comes with plan task 3.1");
+    }
+
+    /**
      * The class file under validation.
      *
      * @return the model as it was read
