@@ -120,20 +120,31 @@ public class SharedPoolFixturesTest {
         Assert.assertEquals(utf8(file, ((StringInfo) file.getConstantPoolList().get(shared - 1)).getStringIndex()),
                 SharedPoolFixtures.SHARED_STRING);
 
-        // and the ObjectMethods bootstrap of the record takes the same String entry as an argument
-        List<Integer> arguments = new ArrayList<Integer>();
+        // and the ObjectMethods bootstrap of the record takes the same String entry as an argument:
+        // one bootstrap method, the one the call site of toString points at
+        List<Integer> bootstrapsTakingIt = new ArrayList<Integer>();
         for (Attribute attribute : file.getAttributeList()) {
-            if (attribute instanceof BootstrapMethodsAttribute bootstraps) {
-                for (BootstrapMethod bootstrap : bootstraps.getBootstrapMethods()) {
-                    for (Short argument : bootstrap.getBootstrapArguments()) {
+            if (attribute instanceof BootstrapMethodsAttribute table) {
+                for (int i = 0; i < table.getBootstrapMethods().size(); i++) {
+                    for (Short argument : table.getBootstrapMethods().get(i).getBootstrapArguments()) {
                         if ((argument & 0xFFFF) == shared) {
-                            arguments.add(bootstrap.getBootstrapArguments().indexOf(argument));
+                            bootstrapsTakingIt.add(i);
                         }
                     }
                 }
             }
         }
-        Assert.assertEquals(arguments.size(), 3, "the bootstrap methods of equals, hashCode and toString each take the String");
+        Assert.assertEquals(bootstrapsTakingIt.size(), 1, "one bootstrap method takes the String as an argument");
+        List<Integer> callSites = new ArrayList<Integer>();
+        for (ConstantPoolItem item : file.getConstantPoolList()) {
+            if (item instanceof InvokeDynamicInfo callSite) {
+                callSites.add(callSite.getBootstrapMethodAttrIndex() & 0xFFFF);
+            }
+        }
+        Assert.assertEquals(callSites.size(), 3, "the call sites of equals, hashCode and toString");
+        for (int callSite : callSites) {
+            Assert.assertEquals(callSite, bootstrapsTakingIt.get(0), "every call site of the record uses the bootstrap method that takes the String");
+        }
     }
 
     // ---- what the tests derive from the bytes

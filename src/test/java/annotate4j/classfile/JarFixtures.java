@@ -190,7 +190,10 @@ public final class JarFixtures {
             out.write(content);
         }
         int central = out.size();
-        for (int offset : offsets) {
+        for (int i = 0; i < offsets.size(); i++) {
+            byte[] content = i == 0 ? first : second;
+            CRC32 crc = new CRC32();
+            crc.update(content);
             little(out, 0x02014b50);                     // central directory header
             little16(out, 20);                           // version made by
             little16(out, 20);                           // version needed
@@ -198,16 +201,16 @@ public final class JarFixtures {
             little16(out, ZipEntry.STORED);
             little16(out, 0);
             little16(out, 0x21);
-            little(out, 0);                              // the CRC, the sizes: read again below
-            little(out, 0);
-            little(out, 0);
+            little(out, crc.getValue());                 // what a reader takes from the central directory
+            little(out, content.length);
+            little(out, content.length);
             little16(out, name.length);
             little16(out, 0);                            // extra
             little16(out, 0);                            // comment
             little16(out, 0);                            // disk
             little16(out, 0);                            // internal attributes
             little(out, 0);                              // external attributes
-            little(out, offset);
+            little(out, (long) offsets.get(i).intValue());
             out.write(name);
         }
         int size = out.size() - central;
@@ -315,14 +318,26 @@ public final class JarFixtures {
     }
 
     /**
-     * Signature for the red tests of plan task 1.3; the body comes with the green commit.
+     * The class files of a directory as the versioned entries of a multi-release layout:
+     * every file under {@code META-INF/versions/<version>/}, in the order of
+     * {@link #classFiles}. Compile the directory from the sources of that release — a
+     * versioned entry declares what that version of the class declares; a copy of another
+     * class file with its version replaced is not a versioned entry.
      *
      * @param classes the directory with the class files compiled for the release
-     * @param version the multi-release version they are the files of
-     * @return nothing yet
+     * @param version the multi-release version they are the files of, 9 or above
+     * @return the file entries under the directory of the version
+     * @throws IOException when a file cannot be read
      */
-    public static List<Entry> versionedClassFiles(Path classes, int version) {
-        throw new UnsupportedOperationException();
+    public static List<Entry> versionedClassFiles(Path classes, int version) throws IOException {
+        if (version < 9) {
+            throw new IllegalArgumentException("a versioned entry names a version of 9 or above, not " + version);
+        }
+        List<Entry> versioned = new ArrayList<Entry>();
+        for (Entry entry : classFiles(classes)) {
+            versioned.add(file("META-INF/versions/" + version + "/" + entry.path, entry.content));
+        }
+        return versioned;
     }
 
     /**

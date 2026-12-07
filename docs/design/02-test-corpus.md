@@ -52,12 +52,24 @@ interface Source {
 }
 static List<Source> sources()
 static List<CorpusFile> files() throws IOException
+static Map<String, Path> artifacts() throws IOException
 static int release()
 static Optional<Path> jdk17Home()
 ```
 
 The corpus is test code: `Corpus` is package-private in
 `annotate4j.classfile.tests.corpus`, and the tests of the package reach it directly.
+`artifacts()` gives the seven artifacts by name with the path of their jar — a class file
+inside a jar identifies it on the class path — so that the tests of the class space and
+the jar writer load the real jars instead of a copy of the lookup.
+
+**The corpus tests depend on the focused tests.** A test over an artifact loads hundreds
+of class files and takes half a minute; a focused test shows the same defect in seconds.
+Every test method over the corpus declares
+`@Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)`: it runs after the
+focused tests, it is skipped when one of them failed, and it runs alone when the class is
+run alone. The annotation is on the methods, not on the class — TestNG 7.9 honours
+`ignoreMissingDependencies` on a method only.
 
 ### The oracles
 **File:** src/test/java/annotate4j/classfile/tests/corpus/RoundTripTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusVersionsTest.java, src/test/java/annotate4j/classfile/tests/corpus/SpecCoverageTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusValidationTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorruptionResilienceTest.java, src/test/java-jdk24/annotate4j/classfile/tests/corpus/JdkClassFileDifferentialTest.java
@@ -105,10 +117,10 @@ reader of the JDK.
   `--ops` the instruction representation of every `Code` attribute as well.
 
 ### The fixtures
-**File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java
-**Purpose:** class files for the tests, in the shape a test needs. The model reads any
-version, so a copy of a correct file whose bytes 4–7 are replaced is loaded like any
-other file — "a file of another version".
+**File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
+**Purpose:** class files and jars for the tests, in the shape a test needs. The model
+reads any version, so a copy of a correct file whose bytes 4–7 are replaced is loaded
+like any other file — "a file of another version".
 **Features:**
 - `ClassFileFixtures.compileDirectory(Map<String, String> sources, String... options)`
   compiles sources at run time into a directory; `compile(String name, String source,
@@ -130,6 +142,21 @@ other file — "a file of another version".
 - `LoaderWarnings.silence()` silences the injection warnings of core for the duration of
   a block: a corpus test loads thousands of files, and core logs one WARNING per file
   for the structures that legitimately have no `setConstantPoolList`.
+- `JarFixtures` builds a jar from a description, entry by entry: the order, directory
+  entries (stored or deflated), the compression method, the time, the comment, the extra
+  field, a raw manifest, an archive comment. `classFiles(Path)` makes the class files of
+  a compiled directory the entries of a jar; `versionedClassFiles(Path, int)` puts them
+  under `META-INF/versions/N/` — the files of a multi-release layout are compiled from
+  the sources of their own release, never copied with their version replaced.
+  `zipWithOneNameTwice` builds by hand what `ZipOutputStream` refuses to write; `sign`
+  signs a jar with `keytool` and `jarsigner` from the {@code bin} of the running JDK, and
+  `verification` is what `jarsigner -verify` says about a jar.
+- `JarComparison.differences(Path, Path)` compares two jars at the level the jar writer
+  promises — names and their order, content, time to the second, comment, directories —
+  with `ZipFile` alone.
+- `CorpusSpaces.spaceOf(Source)` and `CorpusSpaces.entryOf(CorpusFile)` bring the sources
+  of the corpus that have no source root into a class space through a jar built from
+  their files: the public API of the space only.
 
 **API / Interface:**
 ```java
@@ -140,6 +167,35 @@ public static ClassFile load(byte[] classFile) throws FieldReadException
 public static List<Violation> validate(ClassFile classFile)
 public static int afterConstantPool(byte[] classFile)
 ```
+```java
+public static JarFixtures.Jar jar()
+public static JarFixtures.Entry file(String path, byte[] content)
+public static JarFixtures.Entry directory(String path)
+public static List<JarFixtures.Entry> classFiles(Path classes) throws IOException
+public static List<JarFixtures.Entry> versionedClassFiles(Path classes, int version) throws IOException
+```
+
+### The class files with a shared pool entry
+**File:** src/test/java/annotate4j/classfile/SharedPoolFixtures.java
+**Purpose:** the tests of the renaming mechanism need a class file in which one entry of
+the constant pool serves two roles — such an entry must be copied, not edited in place —
+and in the three artifacts the `mvn test` suite loads no class name and no descriptor is
+shared with a string: `javac` shares an entry only when two constants are the same bytes.
+Four fixtures make the two roles coincide:
+- `classNameAndString()` — the `CONSTANT_Utf8_info` behind `this_class` is the value of
+  the string constant `NAME` of the class;
+- `descriptorAndString()` — a field descriptor is the value of a string constant;
+- `nameAndTypeOfMemberAndCallSite()` — one `CONSTANT_NameAndType_info` is named by a
+  `CONSTANT_Methodref_info` and by a `CONSTANT_InvokeDynamic_info`;
+- `stringOfLdcAndBootstrapArgument()` — one `CONSTANT_String_info` is loaded with `ldc`
+  and is an argument of the bootstrap method of a record.
+
+Each is compiled from sources that make the roles coincide; the builder puts the index
+right with a setter when `javac` did not share the entry after all, and dumps the file.
+**`SharedPoolFixturesTest` is the precondition**: it derives the sharing from the bytes of
+the fixture with nothing of the builder, and checks that the fixture is a sound class
+file. The tests of tasks 3.2, 5.2, 5.6, 6.2 and 6.4 rest on these preconditions and cannot
+pass on two different entries.
 
 ### Continuous integration
 **File:** .github/workflows/build.yml
@@ -200,6 +256,13 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - src/test/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder
 - src/test/java/annotate4j/classfile/handler/MinimalClassFile.java - a minimal class with a given `code[]`
 - src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java - silences the injection warnings of core
+- src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry; signing; the zip with one name twice
+- src/test/java/annotate4j/classfile/JarFixturesTest.java - TestNG test: what a described jar keeps, what the helpers build
+- src/test/java/annotate4j/classfile/SharedPoolFixtures.java - four class files with one pool entry shared by two roles
+- src/test/java/annotate4j/classfile/SharedPoolFixturesTest.java - TestNG test: the preconditions of the shared entries
+- src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java - the sources of the corpus as class spaces
+- src/test/java/annotate4j/classfile/tests/corpus/CorpusFixturesTest.java - TestNG test: the seven artifacts, the corpus as class spaces
+- src/test/java/annotate4j/classfile/JarComparison.java - the comparison of two jars at the promised level
 
 ### The build
 - pom.xml - the seven test-scoped artifacts of the corpus and the `jdk24-differential` profile

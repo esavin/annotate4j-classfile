@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -109,14 +110,33 @@ final class Corpus {
     }
 
     /**
-     * The test-scoped artifacts of plan task 4.1: the name of an artifact and its jar.
-     * Signature for the red tests of plan task 1.3; the body comes with the green commit.
+     * The test-scoped artifacts of plan task 4.1 (plan task 1.3): the name of every artifact
+     * and its jar, in the order of {@code ARTIFACTS}. A jar is located through a class
+     * inside it that identifies it on the class path; nothing is loaded from a jar.
      *
-     * @return nothing yet
-     * @throws IOException never yet
+     * @return the seven artifacts, by name
+     * @throws IOException when an artifact is not a jar on the class path
      */
     static Map<String, Path> artifacts() throws IOException {
-        throw new UnsupportedOperationException();
+        Map<String, Path> artifacts = new LinkedHashMap<String, Path>();
+        for (Map.Entry<String, String> artifact : ARTIFACTS.entrySet()) {
+            artifacts.put(artifact.getKey(), locateJar(artifact.getValue()));
+        }
+        return Collections.unmodifiableMap(artifacts);
+    }
+
+    /** The jar on the class path that holds the class file; nothing is loaded from it. */
+    private static Path locateJar(String marker) throws IOException {
+        URL resource = Corpus.class.getClassLoader().getResource(marker);
+        if (resource == null || !"jar".equals(resource.getProtocol())) {
+            throw new IOException("the corpus artifact of " + marker
+                    + " is not a jar on the class path: " + resource);
+        }
+        try {
+            return Paths.get(((JarURLConnection) resource.openConnection()).getJarFileURL().toURI());
+        } catch (java.net.URISyntaxException e) {
+            throw new IOException("the class path entry of " + marker + " is not a file: " + resource, e);
+        }
     }
 
     /** Every class file of every source; each file appears once. */
@@ -214,19 +234,6 @@ final class Corpus {
                 }
             }
             return files;
-        }
-
-        private static Path locateJar(String marker) throws IOException {
-            URL resource = Corpus.class.getClassLoader().getResource(marker);
-            if (resource == null || !"jar".equals(resource.getProtocol())) {
-                throw new IOException("the corpus artifact of " + marker
-                        + " is not a jar on the class path: " + resource);
-            }
-            try {
-                return Paths.get(((JarURLConnection) resource.openConnection()).getJarFileURL().toURI());
-            } catch (java.net.URISyntaxException e) {
-                throw new IOException("the class path entry of " + marker + " is not a file: " + resource, e);
-            }
         }
     }
 

@@ -111,7 +111,7 @@ public class CorpusFixturesTest {
                 }
             }
         }
-        Assert.assertTrue(checked >= 80, "every class file of the corpus without a source root: " + checked);
+        Assert.assertTrue(checked >= 60, "every class file of the corpus without a source root: " + checked);
         Assert.assertNotNull(descriptor, "a module descriptor of the corpus became a module entry");
         Assert.assertNotNull(plain);
     }

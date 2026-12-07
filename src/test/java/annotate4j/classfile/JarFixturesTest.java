@@ -131,14 +131,16 @@ public class JarFixturesTest {
         Assert.assertThrows(IllegalArgumentException.class, () -> JarFixtures.customExtra(0x0001, new byte[0]));     // the id of ZIP64
         Assert.assertThrows(IllegalArgumentException.class, () -> JarFixtures.customExtra(0x5455, new byte[0]));     // the id of the timestamps the JDK writes
 
-        // a zip with one name twice: what ZipOutputStream refuses to write, and a zip file is all the same
+        // a zip with one name twice: what ZipOutputStream refuses to write, and a zip file is all the same.
+        // The two entries cannot be told apart by their name: a reader reaches the content of the last one only.
         Path twice = Files.write(directory("jarfixtures").resolve("twice.jar"),
                 JarFixtures.zipWithOneNameTwice("dup.txt", "one".getBytes(StandardCharsets.UTF_8), "two".getBytes(StandardCharsets.UTF_8)));
         try (ZipFile zip = new ZipFile(twice.toFile())) {
             List<ZipEntry> entries = entries(zip);
             Assert.assertEquals(names(entries), List.of("dup.txt", "dup.txt"));
-            Assert.assertEquals(content(zip, entries.get(0)), "one".getBytes(StandardCharsets.UTF_8));
             Assert.assertEquals(content(zip, entries.get(1)), "two".getBytes(StandardCharsets.UTF_8));
+            Assert.assertEquals(content(zip, entries.get(0)), "two".getBytes(StandardCharsets.UTF_8),
+                    "the first entry of the name cannot be reached: a reader finds the last one");
         }
     }
 

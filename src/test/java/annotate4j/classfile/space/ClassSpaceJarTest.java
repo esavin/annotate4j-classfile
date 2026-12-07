@@ -52,35 +52,24 @@ public class ClassSpaceJarTest {
                 .add(JarFixtures.file("pkg/readme.txt", "not a class file".getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** The class files of the sources, compiled with the options. */
-    static Map<String, byte[]> compiled(Map<String, String> sources, String... options) throws IOException {
-        Path classes = ClassFileFixtures.compileDirectory(sources, options);
-        Map<String, byte[]> files = new HashMap<String, byte[]>();
-        try (var stream = Files.walk(classes)) {
-            for (Path file : stream.filter(f -> f.toString().endsWith(".class")).toList()) {
-                files.put(classes.relativize(file).toString(), Files.readAllBytes(file));
-            }
-        }
-        return files;
-    }
-
     /** The sources of the class {@code pkg.V} for three releases; the declarations differ, as in a real multi-release jar. */
     static final String V_BASE = "package pkg;\n\npublic class V {\n    public int base() {\n        return 1;\n    }\n}\n";
     static final String V_11 = "package pkg;\n\npublic final class V {\n    public int versioned() {\n        return 11;\n    }\n}\n";
     static final String V_17 = "package pkg;\n\npublic final class V {\n    public int versioned() {\n        return 17;\n    }\n}\n";
     static final String ONLY_11 = "package pkg;\n\npublic class Only11 {\n}\n";
 
-    /** A multi-release jar: {@code pkg/V} in the base and in the versions 11 and 17, {@code pkg.Only11} in the version 11 only. */
+    /**
+     * A multi-release jar: {@code pkg/V} in the base and in the versions 11 and 17,
+     * {@code pkg.Only11} in the version 11 only. Every version is compiled from its own
+     * sources.
+     */
     static JarFixtures.Jar multiRelease() throws IOException {
         return JarFixtures.jar()
                 .add(JarFixtures.file("META-INF/MANIFEST.MF", JarFixtures.manifest("Multi-Release: true")))
-                .add(JarFixtures.file("pkg/V.class", compiled(Map.of("pkg/V.java", V_BASE), "--release", "8").get("pkg/V.class")))
-                .add(JarFixtures.file("META-INF/versions/11/pkg/V.class",
-                        compiled(Map.of("pkg/V.java", V_11), "--release", "11").get("pkg/V.class")))
-                .add(JarFixtures.file("META-INF/versions/17/pkg/V.class",
-                        compiled(Map.of("pkg/V.java", V_17), "--release", "17").get("pkg/V.class")))
-                .add(JarFixtures.file("META-INF/versions/11/pkg/Only11.class",
-                        compiled(Map.of("pkg/Only11.java", ONLY_11), "--release", "11").get("pkg/Only11.class")));
+                .addAll(JarFixtures.classFiles(ClassFileFixtures.compileDirectory(Map.of("pkg/V.java", V_BASE), "--release", "8")))
+                .addAll(JarFixtures.versionedClassFiles(ClassFileFixtures.compileDirectory(Map.of("pkg/V.java", V_11), "--release", "11"), 11))
+                .addAll(JarFixtures.versionedClassFiles(ClassFileFixtures.compileDirectory(Map.of("pkg/V.java", V_17), "--release", "17"), 17))
+                .addAll(JarFixtures.versionedClassFiles(ClassFileFixtures.compileDirectory(Map.of("pkg/Only11.java", ONLY_11), "--release", "11"), 11));
     }
 
     static ClassSpace load(Path jar) throws Exception {

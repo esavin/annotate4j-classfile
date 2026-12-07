@@ -8,10 +8,6 @@ import annotate4j.classfile.structure.constantpool.Utf8Info;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
-import java.net.JarURLConnection;
-import java.net.URL;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -36,19 +32,16 @@ import java.util.List;
 public class ClassSpaceCorpusTest {
 
     /** What an artifact must give: its classes, its module descriptor, its class files, its entries. */
-    private record Artifact(String name, String marker, int classes, String module, int classFiles, int entries) {
+    private record Artifact(String name, int classes, String module, int classFiles, int entries) {
     }
 
     /** The package of the classes jackson-core keeps several versions of. */
     private static final String FDP = "com/fasterxml/jackson/core/internal/shaded/fdp/v2_18_3/";
 
     private static final List<Artifact> ARTIFACTS = List.of(
-            new Artifact("jackson-core-2.18.3", "com/fasterxml/jackson/core/JsonFactory.class",
-                    211, "com.fasterxml.jackson.core", 221, 293),
-            new Artifact("snakeyaml-2.3", "org/yaml/snakeyaml/Yaml.class",
-                    235, "org.yaml.snakeyaml", 238, 284),
-            new Artifact("lucene-core-2.9.4", "org/apache/lucene/index/ByteSliceReader.class",
-                    747, null, 747, 768));
+            new Artifact("jackson-core-2.18.3", 211, "com.fasterxml.jackson.core", 221, 293),
+            new Artifact("snakeyaml-2.3", 235, "org.yaml.snakeyaml", 238, 284),
+            new Artifact("lucene-core-2.9.4", 747, null, 747, 768));
 
     @Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)
     public void testTheArtifactsLoadWithTheirNodesTheirEntriesAndTheirVersions() throws Exception {
@@ -72,7 +65,7 @@ public class ClassSpaceCorpusTest {
 
     /** Loads the artifact once and checks everything the plan says about it. */
     private static List<String> check(Artifact artifact) throws Exception {
-        ClassSpace space = ClassSpace.load(jarOf(artifact.marker()));
+        ClassSpace space = ClassSpace.load(Corpus.artifacts().get(artifact.name()));
         List<String> failures = new ArrayList<String>();
         int classes = 0;
         int modules = 0;
@@ -190,18 +183,5 @@ public class ClassSpaceCorpusTest {
 
     private static String utf8(ClassFileEntry entry, short index) {
         return ((Utf8Info) entry.classFile().getConstantPoolList().get((index & 0xFFFF) - 1)).getBytesStr();
-    }
-
-    /**
-     * The jar an artifact of the corpus is: a class file inside it identifies it on the
-     * class path. The lookup of {@code Corpus.ArtifactSource.locateJar}; the
-     * {@code Corpus.artifacts()} of plan task 1.3 will replace it.
-     */
-    private static Path jarOf(String marker) throws Exception {
-        URL resource = Corpus.class.getClassLoader().getResource(marker);
-        if (resource == null || !"jar".equals(resource.getProtocol())) {
-            throw new IllegalStateException("the corpus artifact of " + marker + " is not a jar on the class path: " + resource);
-        }
-        return Paths.get(((JarURLConnection) resource.openConnection()).getJarFileURL().toURI());
     }
 }
