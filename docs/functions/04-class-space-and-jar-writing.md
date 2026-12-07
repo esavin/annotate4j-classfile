@@ -59,9 +59,16 @@ files back to a jar entry by entry.
   sources in the order they were added, the entries of one source in the order of the
   source. A model added by hand is a source of its own with one entry.
 - **All or nothing.** A source is read and checked as a whole before anything is attached:
-  when it fails, the space is exactly as it was. A class file the model cannot read is a
-  `FieldReadException` whose message names the entry; a duplicate class or a colliding
-  path is a `ClassSpaceException`.
+  when it fails, the space is exactly as it was — its nodes, its entries and its stamp —
+  and the next source gets the sequence number the failed one did not consume.
+- **What is refused.** A `FieldReadException` whose message names the entry for a class
+  file the model cannot read. A `ClassSpaceException` that names the class and both files
+  for a class or a module the space already holds, in the same multi-release version; one
+  that names both entries when two would be written under one path — a second manifest,
+  or two module descriptors that would both be `module-info.class`; one for a class file
+  that names neither its class nor its module; one for a source that is neither a jar, a
+  directory nor a class file, or a file with the name of a jar that is no zip file. A
+  missing source is a `NoSuchFileException`.
 - **The version stamp.** `versionStamp()` grows with every change of the space — a
   source added, a class added by hand, a model marked as changed with
   `markChanged(ClassFileEntry)`. The space owns its models: a change of a model is not
@@ -81,6 +88,7 @@ files back to a jar entry by entry.
 - src/main/java/annotate4j/classfile/space/ClassSpaceException.java - a source cannot become part of a space
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors, ambiguous paths, the order of several sources
+- src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: duplicates, colliding paths, nameless class files, unreadable class files, a failed source leaves the space as it was, `markChanged`
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts: jackson-core, snakeyaml and lucene-core with their nodes and entries
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
 

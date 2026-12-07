@@ -116,7 +116,12 @@ the name of the module behind the {@code Module} attribute.
   selects a versioned entry, so that what the space reads is what a runtime would run.
 - **All or nothing.** A half-added source would be a space no analysis can trust; the
   source is read into a list first, the list is checked as a whole, and one change
-  attaches it.
+  attaches it. A failed source leaves the stamp as it was and does not consume a
+  sequence number.
+- **Two checks before anything is attached.** A class, a module, or a file of one
+  multi-release version that the space already holds is a duplicate; two entries that
+  would be written under one path — whatever their kind — collide. The second check is
+  what keeps several jars from writing two manifests or two descriptors under one name.
 - **The stamp is the currency of caches.** An analysis over the space (the reference
   linker of the plan, an edit plan) remembers the stamp it was built for and refuses to
   answer for another one; every change of the space advances the stamp by exactly one.
@@ -133,6 +138,7 @@ the name of the module behind the {@code Module} attribute.
 - src/main/java/annotate4j/classfile/space/MultiReleasePaths.java - the strict form of a versioned path
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors
+- src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: what the space refuses, and that it stays as it was
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts of the corpus
 
 ---
