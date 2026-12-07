@@ -152,6 +152,9 @@ public class ResolutionTest {
                 RES + "IntoUnknown");
         intoUnknown.setSuperClassIndex((short) classEntry(intoUnknown.getConstantPoolList(), "no/such/Super"));
         space.addClass(RES + "IntoUnknown", intoUnknown);
+        // and one that implements an interface nobody knows: the superinterfaces of a class are searched after its chain
+        space.addClass(RES + "ImplementsUnknown", withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/OnlyI.class"))),
+                RES + "ImplementsUnknown", "no/such/Face"));
         space.addClass("sample/Sample", ClassFileFixtures.load(references()));
         linker = new Linker(space, externals());
         base = linker.views().get(0);
@@ -359,6 +362,15 @@ public class ResolutionTest {
         Assert.assertEquals(above.origin(), Resolution.Origin.EXTERNAL_ANCESTOR);
         Assert.assertTrue(above.reason().contains("no/such/Super"), "the reason names the class that stopped the lookup: " + above.reason());
         Assert.assertTrue(above.reason().contains("does not know"), above.reason());
+        // the same for a method: the chain of superclasses stops at the class nobody knows
+        Resolution aboveMethod = reference(RES + "IntoUnknown", "nothing", "()V", RefKind.METHOD);
+        Assert.assertEquals(aboveMethod.status(), Resolution.Status.UNRESOLVED);
+        Assert.assertTrue(aboveMethod.reason().contains("no/such/Super"), "the reason names the class that stopped the lookup: " + aboveMethod.reason());
+        // ... and the superinterfaces of a class are searched after its chain: an interface nobody knows is named too
+        Resolution unknownFace = reference(RES + "ImplementsUnknown", "nothing", "()V", RefKind.METHOD);
+        Assert.assertEquals(unknownFace.status(), Resolution.Status.UNRESOLVED);
+        Assert.assertTrue(unknownFace.reason().contains("no/such/Face"), "the reason names the superinterface that could not be searched: "
+                + unknownFace.reason());
         // a reference whose NameAndType leads nowhere (a name index of 0) is unresolved, not an exception
         ClassFileEntry refs = entry("sample/Sample");
         ClassFile model = refs.classFile();
@@ -504,6 +516,10 @@ public class ResolutionTest {
         builder.reference(9, builder.classEntry(builder.utf8(RES + "BaseF")), ints);
         builder.reference(9, builder.classEntry(builder.utf8("no/such/Class")), ints);
         builder.reference(9, builder.classEntry(builder.utf8(RES + "IntoUnknown")), ints);
+        builder.reference(10, builder.classEntry(builder.utf8(RES + "IntoUnknown")),
+                builder.nameAndType(builder.utf8("nothing"), builder.utf8("()V")));
+        builder.reference(10, builder.classEntry(builder.utf8(RES + "ImplementsUnknown")),
+                builder.nameAndType(builder.utf8("nothing"), builder.utf8("()V")));
         builder.reference(9, builder.classEntry(builder.utf8(RES + "C")), builder.nameAndType(0, builder.utf8("I")));
         // arrays and the ancestors of Sub
         int clone = builder.nameAndType(builder.utf8("clone"), builder.utf8("()Ljava/lang/Object;"));
