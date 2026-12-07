@@ -40,25 +40,28 @@ public class RenameSweepCorpusTest {
     public void testRoundTripEndsWithTheResultOkOnEveryArtifact() throws Exception {
         java.util.Map<String, java.nio.file.Path> jars = Corpus.artifacts();
         List<String> failures = Collections.synchronizedList(new ArrayList<String>());
-        ARTIFACTS.parallelStream().forEach(artifact -> {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            int exitCode;
-            try {
-                exitCode = new RenameSweep().run(new String[]{"roundtrip", "--expect-jars", "1", jars.get(artifact.name()).toString()},
-                        new PrintStream(out, true, StandardCharsets.UTF_8));
-            } catch (Exception e) {
-                failures.add(artifact.name() + ": the sweep threw " + e);
-                return;
-            }
-            String summary = out.toString(StandardCharsets.UTF_8);
-            String entries = "class entries: " + artifact.classEntries() + " (base " + artifact.base() + ", multi-release "
-                    + artifact.versioned() + ")\n";
-            if (exitCode != 0 || !summary.endsWith("RESULT: OK\n")) {
-                failures.add(artifact.name() + ": exit code " + exitCode + "\n" + summary);
-            } else if (!summary.contains(entries)) {
-                failures.add(artifact.name() + ": the summary does not count " + entries.trim() + ":\n" + summary);
-            }
-        });
+        // the main of the tool silences the injection warnings of core; the test does the same for the run of the tool
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
+            ARTIFACTS.parallelStream().forEach(artifact -> {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                int exitCode;
+                try {
+                    exitCode = new RenameSweep().run(new String[]{"roundtrip", "--expect-jars", "1", jars.get(artifact.name()).toString()},
+                            new PrintStream(out, true, StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    failures.add(artifact.name() + ": the sweep threw " + e);
+                    return;
+                }
+                String summary = out.toString(StandardCharsets.UTF_8);
+                String entries = "class entries: " + artifact.classEntries() + " (base " + artifact.base() + ", multi-release "
+                        + artifact.versioned() + ")\n";
+                if (exitCode != 0 || !summary.endsWith("RESULT: OK\n")) {
+                    failures.add(artifact.name() + ": exit code " + exitCode + "\n" + summary);
+                } else if (!summary.contains(entries)) {
+                    failures.add(artifact.name() + ": the summary does not count " + entries.trim() + ":\n" + summary);
+                }
+            });
+        }
         Collections.sort(failures);
         Assert.assertTrue(failures.isEmpty(), String.join("\n", failures));
         int classEntries = ARTIFACTS.stream().mapToInt(a -> a.classEntries()).sum();
