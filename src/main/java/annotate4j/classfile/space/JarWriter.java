@@ -129,6 +129,11 @@ public final class JarWriter {
         default void afterEntry(StoredEntry entry) throws IOException {
         }
 
+        /** The first attempt to move the finished file: the atomic move. */
+        default void atomicMove(Path temporary, Path destination) throws IOException {
+            throw new UnsupportedOperationException();
+        }
+
         /** Moves the finished temporary file to the destination. */
         default void moveIntoPlace(Path temporary, Path destination) throws IOException {
             JarWriter.moveIntoPlace(temporary, destination);
