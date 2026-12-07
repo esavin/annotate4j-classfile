@@ -147,6 +147,11 @@ public class ResolutionTest {
                         RES + "JD", RES + "K"));
         space.addClass(RES + "Fc2", withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/Fc.class"))),
                 RES + "Fc2", RES + "Jf"));
+        // a class of the space whose superclass nobody knows: a lookup that reaches the superclass can not go on
+        ClassFile intoUnknown = withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/OnlyI.class"))),
+                RES + "IntoUnknown");
+        intoUnknown.setSuperClassIndex((short) classEntry(intoUnknown.getConstantPoolList(), "no/such/Super"));
+        space.addClass(RES + "IntoUnknown", intoUnknown);
         space.addClass("sample/Sample", ClassFileFixtures.load(references()));
         linker = new Linker(space, externals());
         base = linker.views().get(0);
@@ -347,6 +352,13 @@ public class ResolutionTest {
         Assert.assertEquals(unknown.status(), Resolution.Status.UNRESOLVED);
         Assert.assertEquals(unknown.origin(), Resolution.Origin.EXTERNAL_OWNER);
         Assert.assertTrue(unknown.reason().contains("no/such/Class"), unknown.reason());
+        Assert.assertTrue(unknown.reason().contains("does not know"), "the reason says that the class is unknown: " + unknown.reason());
+        // a lookup that reaches a superclass nobody knows stops there and names it: the field may be declared there
+        Resolution above = reference(RES + "IntoUnknown", "F", "I", RefKind.FIELD);
+        Assert.assertEquals(above.status(), Resolution.Status.UNRESOLVED);
+        Assert.assertEquals(above.origin(), Resolution.Origin.EXTERNAL_ANCESTOR);
+        Assert.assertTrue(above.reason().contains("no/such/Super"), "the reason names the class that stopped the lookup: " + above.reason());
+        Assert.assertTrue(above.reason().contains("does not know"), above.reason());
         // a reference whose NameAndType leads nowhere (a name index of 0) is unresolved, not an exception
         ClassFileEntry refs = entry("sample/Sample");
         ClassFile model = refs.classFile();
@@ -491,6 +503,7 @@ public class ResolutionTest {
         builder.reference(9, builder.classEntry(builder.utf8(RES + "Fc")), ints);
         builder.reference(9, builder.classEntry(builder.utf8(RES + "BaseF")), ints);
         builder.reference(9, builder.classEntry(builder.utf8("no/such/Class")), ints);
+        builder.reference(9, builder.classEntry(builder.utf8(RES + "IntoUnknown")), ints);
         builder.reference(9, builder.classEntry(builder.utf8(RES + "C")), builder.nameAndType(0, builder.utf8("I")));
         // arrays and the ancestors of Sub
         int clone = builder.nameAndType(builder.utf8("clone"), builder.utf8("()Ljava/lang/Object;"));
