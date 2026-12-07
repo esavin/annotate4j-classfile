@@ -100,7 +100,11 @@ Java packages (all under the `annotate4j.classfile` root package):
   `NameAndType`, the uses of a `String`, the opaque attributes),
   `ExternalDeclarationProvider` with `PlatformExternalDeclarationProvider`,
   `ExternalClass`, `ExternalMember` and `AccessFlags` (the classes the space does not
-  hold, read from the platform of the running virtual machine).
+  hold, read from the platform of the running virtual machine), `RuntimeView` (the files a
+  virtual machine may run a multi-release jar with), `Resolver` with `Resolution` and
+  `RefKind` (the lookup of section 5.4.3 in a view), `EntryInfo` with `Supertypes` (what a
+  file declares), `MemberKey`, `Declaration` and `LogicalMember` (a member, the file that
+  declares it, and a member across the versions of its class).
   Files: `src/main/java/annotate4j/classfile/link/`.
 - `annotate4j.classfile.rename` — the renaming mechanism itself: `RenameProblem` (a
   problem of the renaming: code, severity, message, location). The `Renamer` of the plan
@@ -144,7 +148,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 - [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
-- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file, the roles of the entries of its pool and the external declarations of the platform
+- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file, the roles of the entries of its pool, the external declarations of the platform and the resolution of a member reference in the runtime views of a multi-release jar
 
 ---
 

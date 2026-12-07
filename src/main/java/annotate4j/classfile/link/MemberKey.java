@@ -38,7 +38,7 @@ public record MemberKey(String owner, String name, String descriptor, int entryV
      * @return {@code true} for a physical key
      */
     public boolean isPhysical() {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        return entryVersion != LOGICAL;
     }
 
     /**
@@ -47,7 +47,7 @@ public record MemberKey(String owner, String name, String descriptor, int entryV
      * @return the logical key
      */
     public MemberKey logical() {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        return isPhysical() ? MemberKey.of(owner, name, descriptor) : this;
     }
 
     /**
@@ -57,7 +57,7 @@ public record MemberKey(String owner, String name, String descriptor, int entryV
      * @return the physical key
      */
     public MemberKey in(int version) {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        return new MemberKey(owner, name, descriptor, version);
     }
 
     /**
@@ -66,16 +66,27 @@ public record MemberKey(String owner, String name, String descriptor, int entryV
      * @return {@code true} for a field
      */
     public boolean isField() {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        return !descriptor.startsWith("(");
     }
 
     @Override
     public int compareTo(MemberKey other) {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        int compared = owner.compareTo(other.owner);
+        if (compared == 0) {
+            compared = name.compareTo(other.name);
+        }
+        if (compared == 0) {
+            compared = descriptor.compareTo(other.descriptor);
+        }
+        if (compared == 0) {
+            compared = Integer.compare(entryVersion, other.entryVersion);
+        }
+        return compared;
     }
 
     @Override
     public String toString() {
-        throw new UnsupportedOperationException("MemberKey comes with plan task 3.4");
+        String identity = entryVersion == LOGICAL ? "" : "@" + (entryVersion == 0 ? "base" : Integer.toString(entryVersion));
+        return owner + identity + "#" + name + ":" + descriptor;
     }
 }

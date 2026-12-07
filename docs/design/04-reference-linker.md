@@ -23,9 +23,10 @@ stage 3:
 - **The external declarations** (plan task 3.3): the classes the set does not hold, read
   from the platform of the running virtual machine through one interface, constructors and
   signature-polymorphic methods included.
-- **Resolution, selection and the runtime views** (plan task 3.4): what every member
-  reference means by section 5.4.3 of the JVM specification, in every multi-release view of
-  the set.
+- **Resolution, selection and the runtime views** (plan task 3.4): the files a virtual
+  machine may run a multi-release jar with, what every class file declares, what every
+  member reference means by section 5.4.3 of the JVM specification in every view, and when
+  the versions of a class disagree.
 - **The usage index and the post-link snapshot** (plan task 3.5): every place a class or a
   member is named or used, and the state of every reference the edit plan compares before
   and after a change.
@@ -359,6 +360,134 @@ public static int level(int flags)
 public static String describe(int flags)
 ```
 
+### RuntimeView — the files a virtual machine may run
+**File:** src/main/java/annotate4j/classfile/link/RuntimeView.java
+**Purpose:** one set of class files of the space (plan task 3.4): the base view, or the view
+of a runtime {@code N}. In the view of the runtime {@code N} every class is its newest file
+not above {@code N}, the base file counting as the version 0.
+**Features:**
+- `Linker.views()` gives the base view and one view per multi-release threshold of the
+  space — every version {@code N} a versioned file of the space has — by ascending
+  runtime. A space without versioned files has the base view only.
+- `effective(name)` is the file the view selects for a class, or {@code null} for a class
+  the view has no file for (a class that exists only as versioned files, below its lowest
+  version) or that the space does not hold.
+- A file is checked in every view that selects it: a base file only in the base view when
+  the class has versioned files, a versioned file from its version up. This is the
+  <b>global</b> view of the plan: the versions of the caller and of the callee are chosen
+  independently, so a caller that has a base file only runs with {@code B/17} from the
+  runtime 17 on, and {@code A/9} runs with {@code B/17} too.
+- The views model the physical layout. Whether a virtual machine reads the versioned files
+  at all is decided by the manifest ({@code Multi-Release: true}), which the jar writer
+  reports.
+
+**API / Interface:**
+```java
+public int runtimeVersion()
+public boolean isBase()
+public String name()
+public ClassFileEntry effective(String nodeName)
+public boolean selects(ClassFileEntry entry)
+public List<ClassFileEntry> selected()
+```
+
+### EntryInfo and Supertypes — what a file declares
+**File:** src/main/java/annotate4j/classfile/link/EntryInfo.java,
+src/main/java/annotate4j/classfile/link/Supertypes.java
+**Purpose:** the class of a file, its flags, its superclass and its interfaces, every field
+and every method it declares with the flags and the position in its table, its nest and the
+classes it permits. Read from the file once, per file: two versions of a multi-release
+class can declare different supertypes.
+**Features:**
+- A member is keyed by {@code name:descriptor}; the constructor and the initializer are
+  methods under their own names.
+- Nothing throws on a malformed file: an index that leads nowhere gives no name, and the
+  member or the supertype is left out.
+- `Supertypes` is the public view: `module` for a descriptor, `superclass` {@code null}
+  for {@code java.lang.Object}, an interface and a module descriptor.
+
+**API / Interface** (`Supertypes`):
+```java
+public record Supertypes(String name, int accessFlags, boolean module, boolean interfaceType, String superclass,
+                         List<String> interfaces, String nestHost, List<String> nestMembers,
+                         List<String> permittedSubclasses)
+```
+
+### MemberKey and Declaration — a member and the file that declares it
+**File:** src/main/java/annotate4j/classfile/link/MemberKey.java,
+src/main/java/annotate4j/classfile/link/Declaration.java
+**Purpose:** the identity of a member. The logical key is {@code owner#name:descriptor};
+the physical key of a declaration adds the multi-release file: {@code owner@base#m:()V},
+{@code owner@17#m:()V}. A member of a class outside the space has the logical form.
+**Features:**
+- `MemberKey.of(owner, name, descriptor)` is logical; `in(version)` makes it physical;
+  `logical()` drops the file.
+- A field is a member whose descriptor does not start with {@code (}.
+- A `Declaration` is a physical key with its file, its flags and its position in the
+  table of the file, from 1.
+
+**API / Interface:**
+```java
+public record MemberKey(String owner, String name, String descriptor, int entryVersion)
+public static MemberKey of(String owner, String name, String descriptor)
+public MemberKey in(int version)
+public MemberKey logical()
+public boolean isPhysical()
+public boolean isField()
+```
+```java
+public record Declaration(MemberKey key, ClassFileEntry entry, int accessFlags, int position)
+```
+
+### Resolution — what a reference means in a view
+**File:** src/main/java/annotate4j/classfile/link/Resolution.java,
+src/main/java/annotate4j/classfile/link/RefKind.java
+**Purpose:** the result of the lookup of the JVM specification, section 5.4.3, for one
+symbolic reference to a member in the hierarchy of one view, and where the declaration was
+found.
+**Features:**
+- `Linker.resolutions(entry)` resolves every member reference of a file in every view that
+  selects the file; `Linker.resolve(view, entry, poolIndex)` answers for one.
+- `RefKind` is the kind of the reference — field, method, interface method — by the tag of
+  the entry; it selects the rule.
+- `Origin` is where the declaration was found: {@code DECLARED_IN_OWNER},
+  {@code DECLARED_IN_ANCESTOR} (the owner is in the space and so is an ancestor that
+  declares the member), {@code EXTERNAL_OWNER} (the class the reference names is not in the
+  space), {@code EXTERNAL_ANCESTOR} (the owner is in the space, nothing in it declares the
+  member). They are the four outcomes of the audit of the plan, section 3.1.
+- `Status` is the outcome of the lookup: {@code RESOLVED} for one declaration,
+  {@code CANDIDATES} when the specification lets a virtual machine choose arbitrarily among
+  several — the linker keeps the set, it never picks one — and {@code UNRESOLVED} with the
+  reason.
+
+**API / Interface:**
+```java
+public record Resolution(RuntimeView view, ClassFileEntry entry, int poolIndex, RefKind kind, String owner, String name,
+                         String descriptor, Origin origin, Status status, List<MemberKey> targets, String reason)
+```
+
+### LogicalMember — a member of the space without its file
+**File:** src/main/java/annotate4j/classfile/link/LogicalMember.java
+**Purpose:** what the renaming may address without saying which multi-release file: a member
+by owner, name and descriptor, with the answer whether the files of its class agree
+(decision D15 of the plan).
+**Features:**
+- `FOUND`: declared, and the declarations agree — or there is one. A member that exists in
+  one version only is found, in that file.
+- `NOT_FOUND`: no file of the class declares it, or the space does not hold the class (a
+  module descriptor is never a class with members).
+- `DIVERGES`: the files declare it with different access flags; or it is not private and the
+  superclass or the interfaces of the class differ between the files, since they decide
+  what the member overrides and what resolves to it. One `E-MR-DIVERGES` per file, at the
+  address of the file.
+- `Linker.declaration(entry, name, descriptor)` gives the declaration in one file.
+
+**API / Interface:**
+```java
+public LogicalMember member(String owner, String name, String descriptor)
+public Optional<Declaration> declaration(ClassFileEntry entry, String name, String descriptor)
+```
+
 ## Design Decisions
 
 - **An explicit table, not a heuristic by the name.** The validator's rule S-06 finds the
@@ -438,6 +567,17 @@ public static String describe(int flags)
 - **Constructors are members.** The plan's audit of the first draft found that
   `getDeclaredMethods()` alone left `new` and `invokespecial <init>` unresolved in the
   external classes.
+- **A view per threshold, never per file.** A virtual machine that runs a multi-release jar
+  picks one runtime and uses it for every class; the linker therefore builds the base view
+  and one view per version that occurs in the space, and resolves every file in every view
+  that selects it. The versions of the caller and of the callee are not synchronized: a
+  caller with a base file only is the effective caller at every runtime.
+- **A divergence is refused, not resolved.** When two files of one class declare a member
+  differently, or when the class changes its superclass between two versions, the renaming
+  can not rename "the" member: the plan's rule is to refuse with `E-MR-DIVERGES` and the
+  addresses of the versions rather than to pick a file. A private member is the exception
+  the hierarchy does not concern: it inherits nothing and overrides nothing, so only its
+  flags have to agree.
 - **The files are walked on demand.** A linker over a space of a thousand classes is
   cheap to create; a class file is walked the first time its sites are asked for and the
   result is kept.
@@ -458,6 +598,15 @@ public static String describe(int flags)
 - src/main/java/annotate4j/classfile/link/ExternalClass.java - a class or an interface outside the space, and its builder
 - src/main/java/annotate4j/classfile/link/ExternalMember.java - a field, a method or a constructor of such a class
 - src/main/java/annotate4j/classfile/link/AccessFlags.java - the `ACC_*` flags
+- src/main/java/annotate4j/classfile/link/RuntimeView.java - the files a virtual machine may run a multi-release jar with
+- src/main/java/annotate4j/classfile/link/EntryInfo.java - what a class file declares
+- src/main/java/annotate4j/classfile/link/Supertypes.java - the flags, the superclass and the interfaces of a class as one file declares them
+- src/main/java/annotate4j/classfile/link/Resolver.java - the lookup of section 5.4.3 in the hierarchy of a view
+- src/main/java/annotate4j/classfile/link/Resolution.java - what a member reference means in a view
+- src/main/java/annotate4j/classfile/link/RefKind.java - field, method or interface method reference
+- src/main/java/annotate4j/classfile/link/MemberKey.java - the logical and the physical key of a member
+- src/main/java/annotate4j/classfile/link/Declaration.java - a member declared in a file of the space
+- src/main/java/annotate4j/classfile/link/LogicalMember.java - a member of the space across its multi-release files
 - src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
 - src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
 
@@ -467,6 +616,7 @@ public static String describe(int flags)
 - src/test/java/annotate4j/classfile/link/RolesTest.java - TestNG test: the roles of the texts of a compiled class and of the shared entries of the fixtures, the consumers of a NameAndType, the uses of a String, the opaque attributes
 - src/test/java/annotate4j/classfile/link/ExternalDeclarationProviderTest.java - TestNG test: the platform provider, the constructors, the signature-polymorphic methods, the unknown classes, the arrays, the deterministic provider
 - src/test/java/annotate4j/classfile/link/FixedExternals.java - the deterministic provider of the tests
+- src/test/java/annotate4j/classfile/link/RuntimeViewTest.java - TestNG test: the views of a multi-release jar built from sources per release, a base caller with a versioned callee, a member that diverges between the versions
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM

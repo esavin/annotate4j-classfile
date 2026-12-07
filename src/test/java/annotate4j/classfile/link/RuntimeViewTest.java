@@ -17,6 +17,7 @@ import org.testng.annotations.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -149,8 +150,8 @@ public class RuntimeViewTest {
     @Test
     public void testABaseCallerSeesAVersionedCalleeOnALaterRuntime() {
         // D has a base file only: it is the effective file in every view, and B.foo() is B/17 from the runtime 17 on
-        List<Resolution> resolutions = linker.resolutions(file("D", 0));
-        Assert.assertEquals(resolutions.size(), linker.views().size(), "one resolution per view, for the one reference of D");
+        List<Resolution> resolutions = referencesTo(file("D", 0), PKG + "B");
+        Assert.assertEquals(resolutions.size(), linker.views().size(), "one resolution per view for the reference to B of D");
         Assert.assertEquals(target(resolutions, 0), PKG + "B@base#foo:()I");
         Assert.assertEquals(target(resolutions, 9), PKG + "B@base#foo:()I");
         Assert.assertEquals(target(resolutions, 17), PKG + "B@17#foo:()I");
@@ -169,14 +170,14 @@ public class RuntimeViewTest {
     public void testAVersionedCallerSeesTheNewestFileOfTheCallee() {
         // A/9 calls B.foo(): B/base up to the runtime 16, B/17 from the runtime 17 on
         ClassFileEntry a9 = file("A", 9);
-        List<Resolution> resolutions = linker.resolutions(a9);
+        List<Resolution> resolutions = referencesTo(a9, PKG + "B");
         Assert.assertEquals(resolutions.stream().map(r -> r.view().runtimeVersion()).toList(), List.of(9, 17, 21),
                 "A/9 is selected from the runtime 9 on");
         Assert.assertEquals(target(resolutions, 9), PKG + "B@base#foo:()I");
         Assert.assertEquals(target(resolutions, 17), PKG + "B@17#foo:()I");
         Assert.assertEquals(target(resolutions, 21), PKG + "B@17#foo:()I");
         // the base file of A is selected in the base view only
-        Assert.assertEquals(linker.resolutions(file("A", 0)).stream().map(r -> r.view().name()).toList(), List.of("base"));
+        Assert.assertEquals(referencesTo(file("A", 0), PKG + "B").stream().map(r -> r.view().name()).toList(), List.of("base"));
         // the same through the direct question
         int foo = reference(a9, PKG + "B", "foo", "()I");
         Resolution resolution = linker.resolve(linker.views().get(2), a9, foo);
@@ -264,7 +265,7 @@ public class RuntimeViewTest {
         // a class whose superclass is Object and one whose super_class is 0: the descriptor of a module
         Assert.assertEquals(linker.supertypes(file("X", 0)).superclass(), "java/lang/Object");
         Assert.assertEquals(linker.supertypes(file("X", 0)).interfaces(), List.of());
-        Path module = ClassFileFixtures.compileDirectory(sources("module-info", "module views.m {\n    requires java.base;\n}\n"),
+        Path module = ClassFileFixtures.compileDirectory(Map.of("module-info.java", "module views.m {\n    requires java.base;\n}\n"),
                 "--release", "9");
         ClassSpace withModule = ClassSpace.load(module);
         ClassFileEntry descriptor = withModule.node("views.m").base().orElseThrow();
@@ -307,6 +308,17 @@ public class RuntimeViewTest {
             }
         }
         throw new AssertionError("no resolution for the runtime " + runtime);
+    }
+
+    /** The resolutions of the references of the file that name the class, in every view that selects the file. */
+    private static List<Resolution> referencesTo(ClassFileEntry entry, String owner) {
+        List<Resolution> references = new ArrayList<Resolution>();
+        for (Resolution resolution : linker.resolutions(entry)) {
+            if (owner.equals(resolution.owner())) {
+                references.add(resolution);
+            }
+        }
+        return references;
     }
 
     private static int reference(ClassFileEntry entry, String owner, String name, String descriptor) {

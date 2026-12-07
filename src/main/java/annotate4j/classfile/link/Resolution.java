@@ -64,7 +64,7 @@ public record Resolution(RuntimeView view, ClassFileEntry entry, int poolIndex, 
      * @return {@code owner#name:descriptor}
      */
     public MemberKey member() {
-        throw new UnsupportedOperationException("Resolution comes with plan task 3.4");
+        return MemberKey.of(owner, name, descriptor);
     }
 
     /**
@@ -73,6 +73,6 @@ public record Resolution(RuntimeView view, ClassFileEntry entry, int poolIndex, 
      * @return {@code true} when the class the reference names is in the space
      */
     public boolean ownerIsInternal() {
-        throw new UnsupportedOperationException("Resolution comes with plan task 3.4");
+        return origin != Origin.EXTERNAL_OWNER;
     }
 }

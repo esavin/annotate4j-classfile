@@ -1,8 +1,14 @@
 package annotate4j.classfile.link;
 
 import annotate4j.classfile.space.ClassFileEntry;
+import annotate4j.classfile.space.ClassNode;
+import annotate4j.classfile.space.ClassSpace;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * One set of files a virtual machine may run a multi-release jar with (plan task 3.4): the
@@ -20,7 +26,25 @@ import java.util.List;
  */
 public final class RuntimeView {
 
-    RuntimeView() {
+    private final int runtimeVersion;
+    /** The file the view selects for each class of the space that has one, in the order of the classes. */
+    private final Map<String, ClassFileEntry> effective;
+
+    RuntimeView(ClassSpace space, int runtimeVersion) {
+        this.runtimeVersion = runtimeVersion;
+        Map<String, ClassFileEntry> selected = new LinkedHashMap<String, ClassFileEntry>();
+        for (ClassNode node : space.classes()) {
+            ClassFileEntry newest = null;
+            for (ClassFileEntry file : node.files()) {
+                if (file.version() <= runtimeVersion) {
+                    newest = file;     // the files of a node are by ascending version
+                }
+            }
+            if (newest != null) {
+                selected.put(node.name(), newest);
+            }
+        }
+        this.effective = Collections.unmodifiableMap(selected);
     }
 
     /**
@@ -29,7 +53,7 @@ public final class RuntimeView {
      * @return the runtime version
      */
     public int runtimeVersion() {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return runtimeVersion;
     }
 
     /**
@@ -38,7 +62,7 @@ public final class RuntimeView {
      * @return {@code true} for the base view
      */
     public boolean isBase() {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return runtimeVersion == 0;
     }
 
     /**
@@ -47,7 +71,7 @@ public final class RuntimeView {
      * @return the name
      */
     public String name() {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return isBase() ? "base" : "runtime " + runtimeVersion;
     }
 
     /**
@@ -57,7 +81,7 @@ public final class RuntimeView {
      * @return the file, or {@code null} when the space does not hold the class or the view has no file for it
      */
     public ClassFileEntry effective(String nodeName) {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return effective.get(nodeName);
     }
 
     /**
@@ -67,7 +91,7 @@ public final class RuntimeView {
      * @return {@code true} when the file is the one the view selects for its class
      */
     public boolean selects(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return entry != null && effective.get(entry.binaryName()) == entry;
     }
 
     /**
@@ -76,11 +100,11 @@ public final class RuntimeView {
      * @return the files, an immutable list
      */
     public List<ClassFileEntry> selected() {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return Collections.unmodifiableList(new ArrayList<ClassFileEntry>(effective.values()));
     }
 
     @Override
     public String toString() {
-        throw new UnsupportedOperationException("RuntimeView comes with plan task 3.4");
+        return name();
     }
 }

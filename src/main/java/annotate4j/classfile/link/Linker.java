@@ -1,8 +1,15 @@
 package annotate4j.classfile.link;
 
+import annotate4j.classfile.rename.RenameProblem;
 import annotate4j.classfile.space.ClassFileEntry;
+import annotate4j.classfile.space.ClassNode;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.space.StoredEntry;
+import annotate4j.classfile.structure.constantpool.ClassInfo;
+import annotate4j.classfile.structure.constantpool.CommonRefInfo;
+import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
+import annotate4j.classfile.structure.constantpool.Utf8Info;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,7 +17,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -36,6 +45,16 @@ public final class Linker {
     private final Set<ClassFileEntry> known = Collections.newSetFromMap(new IdentityHashMap<ClassFileEntry, Boolean>());
     /** The sites and the roles of a class file, built the first time they are asked for. */
     private final ConcurrentMap<ClassFileEntry, FileSites> walked = new ConcurrentHashMap<ClassFileEntry, FileSites>();
+    /** What every class file declares, built the first time it is asked for. */
+    private final ConcurrentMap<ClassFileEntry, EntryInfo> infos = new ConcurrentHashMap<ClassFileEntry, EntryInfo>();
+    /** The runtime views of the space, by ascending runtime. */
+    private final List<RuntimeView> views;
+    /** The lookup of a view, with its cache of lookups. */
+    private final ConcurrentMap<RuntimeView, Resolver> resolvers = new ConcurrentHashMap<RuntimeView, Resolver>();
+    /** The resolutions of every member reference of a file, in every view that selects it. */
+    private final ConcurrentMap<ClassFileEntry, List<Resolution>> resolutions = new ConcurrentHashMap<ClassFileEntry, List<Resolution>>();
+    /** The members of the classes of the space by owner, name and descriptor. */
+    private final ConcurrentMap<String, LogicalMember> members = new ConcurrentHashMap<String, LogicalMember>();
 
     /**
      * The linker of a space; the classes the space does not hold are read from the
@@ -71,6 +90,18 @@ public final class Linker {
         }
         this.files = List.copyOf(files);
         known.addAll(files);
+        Set<Integer> thresholds = new TreeSet<Integer>();
+        for (ClassFileEntry file : files) {
+            if (file.version() > 0) {
+                thresholds.add(file.version());
+            }
+        }
+        List<RuntimeView> views = new ArrayList<RuntimeView>();
+        views.add(new RuntimeView(space, 0));
+        for (Integer threshold : thresholds) {
+            views.add(new RuntimeView(space, threshold));
+        }
+        this.views = List.copyOf(views);
     }
 
     /**
@@ -119,7 +150,7 @@ public final class Linker {
      * @return the views, an immutable list
      */
     public List<RuntimeView> views() {
-        throw new UnsupportedOperationException("Linker.views comes with plan task 3.4");
+        return views;
     }
 
     /**
@@ -129,7 +160,7 @@ public final class Linker {
      * @return the supertypes of the class as this file declares them
      */
     public Supertypes supertypes(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("Linker.supertypes comes with plan task 3.4");
+        return info(known(entry)).supertypes();
     }
 
     /**
@@ -141,7 +172,18 @@ public final class Linker {
      * @return the resolution
      */
     public Resolution resolve(RuntimeView view, ClassFileEntry entry, int poolIndex) {
-        throw new UnsupportedOperationException("Linker.resolve comes with plan task 3.4");
+        Objects.requireNonNull(view, "view");
+        known(entry);
+        if (!views.contains(view)) {
+            throw new IllegalArgumentException(view.name() + " is not a view of this space");
+        }
+        for (Resolution resolution : resolutions(entry)) {
+            if (resolution.view() == view && resolution.poolIndex() == poolIndex) {
+                return resolution;
+            }
+        }
+        throw new IllegalArgumentException("#" + poolIndex + " is not a member reference of " + ReferenceSite.where(entry)
+                + ", or " + view.name() + " does not select the file");
     }
 
     /**
@@ -152,7 +194,65 @@ public final class Linker {
      * @return the resolutions, an immutable list
      */
     public List<Resolution> resolutions(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("Linker.resolutions comes with plan task 3.4");
+        return resolutions.computeIfAbsent(known(entry), this::resolveReferences);
+    }
+
+    /** Resolves every member reference of the file in every view that selects it. */
+    private List<Resolution> resolveReferences(ClassFileEntry entry) {
+        List<Resolution> all = new ArrayList<Resolution>();
+        for (RuntimeView view : views) {
+            if (!view.selects(entry)) {
+                continue;
+            }
+            Resolver resolver = resolvers.computeIfAbsent(view, v -> new Resolver(this, v));
+            List<ConstantPoolItem> pool = entry.classFile().getConstantPoolList();
+            for (int i = 0; i < pool.size(); i++) {
+                if (pool.get(i) instanceof CommonRefInfo reference) {
+                    all.add(resolver.resolve(entry, i + 1, RefKind.values()[reference.getTag() == 9 ? 0
+                            : reference.getTag() == 10 ? 1 : 2], owner(entry, reference), memberName(entry, reference),
+                            descriptor(entry, reference)));
+                }
+            }
+        }
+        return List.copyOf(all);
+    }
+
+    /** The binary name of the class the reference names, or {@code null} when its class entry leads nowhere. */
+    private static String owner(ClassFileEntry entry, CommonRefInfo reference) {
+        ConstantPoolItem item = poolEntry(entry, reference.getClassIndex());
+        if (item instanceof ClassInfo classInfo) {
+            return utf8(entry, classInfo.getNameIndex());
+        }
+        return null;
+    }
+
+    private static String memberName(ClassFileEntry entry, CommonRefInfo reference) {
+        ConstantPoolItem item = poolEntry(entry, reference.getNameAndTypeIndex());
+        if (item instanceof NameAndTypeInfo nameAndType) {
+            return utf8(entry, nameAndType.getNameIndex());
+        }
+        return null;
+    }
+
+    private static String descriptor(ClassFileEntry entry, CommonRefInfo reference) {
+        ConstantPoolItem item = poolEntry(entry, reference.getNameAndTypeIndex());
+        if (item instanceof NameAndTypeInfo nameAndType) {
+            return utf8(entry, nameAndType.getDescriptorIndex());
+        }
+        return null;
+    }
+
+    private static ConstantPoolItem poolEntry(ClassFileEntry entry, short index) {
+        int position = index & 0xFFFF;
+        List<ConstantPoolItem> pool = entry.classFile().getConstantPoolList();
+        if (position == 0 || pool == null || position > pool.size()) {
+            return null;
+        }
+        return pool.get(position - 1);
+    }
+
+    private static String utf8(ClassFileEntry entry, short index) {
+        return poolEntry(entry, index) instanceof Utf8Info utf8 && utf8.getBytesStr() != null ? utf8.getBytesStr() : null;
     }
 
     /**
@@ -165,7 +265,90 @@ public final class Linker {
      * @return the member
      */
     public LogicalMember member(String owner, String name, String descriptor) {
-        throw new UnsupportedOperationException("Linker.member comes with plan task 3.4");
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        return members.computeIfAbsent(owner + "#" + name + ":" + descriptor,
+                key -> logicalMember(owner, name, descriptor));
+    }
+
+    /**
+     * The member of a class of the space without the file: its declarations in the files of
+     * the class, and whether they agree — same flags; and, for a member that is not
+     * private, the same superclass and the same interfaces in the files that declare it,
+     * since they decide what the member overrides and what resolves to it.
+     */
+    private LogicalMember logicalMember(String owner, String name, String descriptor) {
+        ClassNode node = space.node(owner);
+        if (node == null || node.isModule()) {
+            return new LogicalMember(owner, name, descriptor, LogicalMember.Status.NOT_FOUND, List.of(), List.of());
+        }
+        boolean field = RefKind.ofDescriptor(descriptor) == RefKind.FIELD;
+        List<Declaration> declarations = new ArrayList<Declaration>();
+        for (ClassFileEntry file : node.files()) {
+            EntryInfo info = info(file);
+            Declaration declared = field ? info.field(name, descriptor) : info.method(name, descriptor);
+            if (declared != null) {
+                declarations.add(declared);
+            }
+        }
+        if (declarations.isEmpty()) {
+            return new LogicalMember(owner, name, descriptor, LogicalMember.Status.NOT_FOUND, List.of(), List.of());
+        }
+        List<RenameProblem> problems = new ArrayList<RenameProblem>();
+        if (declarations.size() > 1) {
+            problems.addAll(divergences(owner, name, descriptor, field, declarations));
+        }
+        return new LogicalMember(owner, name, descriptor, problems.isEmpty() ? LogicalMember.Status.FOUND : LogicalMember.Status.DIVERGES,
+                List.copyOf(declarations), List.copyOf(problems));
+    }
+
+    /** What differs between the files of the class for one member: one problem per file, with the address of the file. */
+    private List<RenameProblem> divergences(String owner, String name, String descriptor, boolean field,
+                                            List<Declaration> declarations) {
+        String kind = field ? "field" : "method";
+        Declaration first = declarations.get(0);
+        List<String> differences = new ArrayList<String>();
+        for (Declaration declaration : declarations) {
+            if (declaration.accessFlags() != first.accessFlags()) {
+                differences.add("the access flags are " + AccessFlags.describe(declaration.accessFlags()) + " in "
+                        + declaration.key() + " and " + AccessFlags.describe(first.accessFlags()) + " in " + first.key());
+                break;
+            }
+        }
+        boolean privateMember = first.has(AccessFlags.PRIVATE);
+        if (!field && !privateMember) {
+            Supertypes hierarchy = info(first.entry()).supertypes();
+            for (Declaration declaration : declarations) {
+                Supertypes other = info(declaration.entry()).supertypes();
+                if (!java.util.Objects.equals(hierarchy.superclass(), other.superclass())
+                        || !hierarchy.interfaces().equals(other.interfaces())) {
+                    differences.add("the superclass and the interfaces of " + owner + " are " + described(hierarchy)
+                            + " in " + first.key().owner() + "@" + version(first.entry()) + " and " + described(other)
+                            + " in " + version(declaration.entry()));
+                    break;
+                }
+            }
+        }
+        if (differences.isEmpty()) {
+            return List.of();
+        }
+        String message = "the " + kind + " " + name + ":" + descriptor + " of " + owner + " differs between the files of its"
+                + " class, so the multi-release versions of the class do not declare one member: " + String.join("; ", differences);
+        List<RenameProblem> problems = new ArrayList<RenameProblem>();
+        for (Declaration declaration : declarations) {
+            problems.add(new RenameProblem(RenameProblem.MR_DIVERGES, RenameProblem.Severity.ERROR, message,
+                    ReferenceSite.where(declaration.entry())));
+        }
+        return problems;
+    }
+
+    private static String version(ClassFileEntry entry) {
+        return entry.version() == 0 ? "base" : Integer.toString(entry.version());
+    }
+
+    private static String described(Supertypes supertypes) {
+        return "superclass " + supertypes.superclass() + " and interfaces " + supertypes.interfaces();
     }
 
     /**
@@ -176,8 +359,23 @@ public final class Linker {
      * @param descriptor the descriptor of the member
      * @return the declaration, or empty when the file does not declare it
      */
-    public java.util.Optional<Declaration> declaration(ClassFileEntry entry, String name, String descriptor) {
-        throw new UnsupportedOperationException("Linker.declaration comes with plan task 3.4");
+    public Optional<Declaration> declaration(ClassFileEntry entry, String name, String descriptor) {
+        EntryInfo info = info(known(entry));
+        Declaration declared = descriptor.startsWith("(") ? info.method(name, descriptor) : info.field(name, descriptor);
+        return Optional.ofNullable(declared);
+    }
+
+    /** What the class file declares. */
+    EntryInfo info(ClassFileEntry entry) {
+        return infos.computeIfAbsent(entry, EntryInfo::of);
+    }
+
+    private ClassFileEntry known(ClassFileEntry entry) {
+        Objects.requireNonNull(entry, "entry");
+        if (!known.contains(entry)) {
+            throw new IllegalArgumentException(entry.location() + " is not a class file of the space");
+        }
+        return entry;
     }
 
     /**
