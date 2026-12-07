@@ -32,7 +32,7 @@
             The class file corpus of plan task 4.1: real class files of the versions the
             running JDK can not compile. Every jar is read as bytes only (the tests open it
             as a zip); its classes are never loaded, so the test scope is only a way to
-            pin the artifacts. All are single-version jars, all Apache-2.0:
+            pin the artifacts. All are Apache-2.0; single-version unless the line says multi-release:
               lucene-core 2.9.4      48.0 - assert (the $assertionsDisabled idiom)
               guava r07              49.0 - every Java 5 feature: Signature, annotations,
                                             enums, varargs, bridge methods, EnclosingMethod
