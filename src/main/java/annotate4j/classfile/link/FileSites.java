@@ -24,6 +24,7 @@ import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.classfile.structure.operation.OperationList;
 import annotate4j.classfile.structure.operation.PutfieldOperation;
 import annotate4j.classfile.structure.operation.PutstaticOperation;
+import annotate4j.classfile.rename.RenameProblem;
 import annotate4j.classfile.validation.ValidationContext;
 
 import java.util.ArrayList;
@@ -122,6 +123,100 @@ public final class FileSites {
     public Set<SiteKind> roles(int utf8Index) {
         Set<SiteKind> kind = roles.get(utf8Index);
         return kind == null ? Set.<SiteKind>of() : kind;
+    }
+
+    /**
+     * The roles of every {@code CONSTANT_Utf8_info} entry of the file that anything points
+     * at.
+     *
+     * @return the roles by index of the entry, an immutable map in the order of the indexes
+     */
+    public Map<Integer, Set<SiteKind>> roles() {
+        throw new UnsupportedOperationException("FileSites.roles comes with plan task 3.2");
+    }
+
+    /**
+     * The sites that give a {@code CONSTANT_Utf8_info} entry its roles: every field that
+     * points at it.
+     *
+     * @param utf8Index the index of the entry, from 1
+     * @return the sites, an immutable list in the order of the file
+     */
+    public List<ReferenceSite> roleSites(int utf8Index) {
+        throw new UnsupportedOperationException("FileSites.roleSites comes with plan task 3.2");
+    }
+
+    /**
+     * Whether a {@code CONSTANT_Utf8_info} entry has type roles — and nothing but type
+     * roles: {@link SiteKind#CLASS_NAME}, {@link SiteKind#DESCRIPTOR} or
+     * {@link SiteKind#SIGNATURE}. Only such an entry can be rewritten by the grammars of
+     * the texts.
+     *
+     * @param utf8Index the index of the entry, from 1
+     * @return {@code true} when the entry has roles and all of them are type roles
+     */
+    public boolean typeOnly(int utf8Index) {
+        throw new UnsupportedOperationException("FileSites.typeOnly comes with plan task 3.2");
+    }
+
+    /**
+     * Whether an edit of the text of a {@code CONSTANT_Utf8_info} entry may be made in
+     * place: the entry has type roles only, and the file has no opaque attribute — a
+     * custom attribute may read the entry too, so in a file that has one the entry is
+     * copied and the type sites are pointed at the copy.
+     *
+     * @param utf8Index the index of the entry, from 1
+     * @return {@code true} when the entry may be edited in place
+     */
+    public boolean editableInPlace(int utf8Index) {
+        throw new UnsupportedOperationException("FileSites.editableInPlace comes with plan task 3.2");
+    }
+
+    /**
+     * Every field that points at a {@code CONSTANT_NameAndType_info} entry: the
+     * {@code name_and_type_index} of the member references, of the dynamic constants and
+     * of the call sites, and the {@code method_index} of an {@code EnclosingMethod}
+     * attribute.
+     *
+     * @param nameAndTypeIndex the index of the entry, from 1
+     * @return the consumers, an immutable list in the order of the file; empty for an index that is no entry or that nothing consumes
+     */
+    public List<ReferenceSite> nameAndTypeConsumers(int nameAndTypeIndex) {
+        throw new UnsupportedOperationException("FileSites.nameAndTypeConsumers comes with plan task 3.2");
+    }
+
+    /**
+     * Every use of a {@code CONSTANT_String_info} entry the model can see: the operand of
+     * an {@code ldc} or {@code ldc_w}, the {@code constantvalue_index} of a constant
+     * field, an argument of a bootstrap method.
+     *
+     * @param stringIndex the index of the entry, from 1
+     * @return the uses, an immutable list in the order of the file; empty for an index that is no {@code String} entry or that nothing uses
+     */
+    public List<ReferenceSite> stringUses(int stringIndex) {
+        throw new UnsupportedOperationException("FileSites.stringUses comes with plan task 3.2");
+    }
+
+    /**
+     * Whether the file has an attribute the specification does not define: its bytes are
+     * kept as they are, and whatever names they hold are outside what the mechanism can
+     * rewrite.
+     *
+     * @return {@code true} when the file has an opaque attribute
+     */
+    public boolean hasOpaqueAttributes() {
+        throw new UnsupportedOperationException("FileSites.hasOpaqueAttributes comes with plan task 3.2");
+    }
+
+    /**
+     * What the linker can not see in the file, with the address of the place: one
+     * {@code W-OPAQUE-ATTRIBUTE} for every attribute the specification does not define.
+     * The renaming adds these problems to its report when it changes a text of the file.
+     *
+     * @return the problems, an immutable list in the order of the file
+     */
+    public List<RenameProblem> problems() {
+        throw new UnsupportedOperationException("FileSites.problems comes with plan task 3.2");
     }
 
     /** The operands of the instructions of a code array the model could decode. */

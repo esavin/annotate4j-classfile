@@ -64,6 +64,70 @@ public class LinkerCorpusTest {
                 + Corpus.sources().size() + " sources, " + sites.get() + " sites, every kind of a site among them");
     }
 
+    /** An artifact of the audit and the number of its {@code Utf8} entries that are the name of a member and a string. */
+    private record Artifact(String name, int memberNameAndString) {
+    }
+
+    /** The base-only numbers of the audit of the plan, section 3.1: the row «Utf8 — одновременно имя члена и строка». */
+    private static final List<Artifact> ARTIFACTS = List.of(
+            new Artifact("snakeyaml-2.3", 62),
+            new Artifact("jackson-core-2.18.3", 136),
+            new Artifact("guava-r07", 72));
+
+    @Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)
+    public void testTheMemberNamesThatAreStringsAreCountedAsTheAuditCountedThem() {
+        List<String> failures = Collections.synchronizedList(new ArrayList<String>());
+        ARTIFACTS.parallelStream().forEach(artifact -> {
+            try {
+                checkRoles(artifact, failures);
+            } catch (RuntimeException e) {
+                failures.add(artifact.name() + ": " + e);
+            }
+        });
+        Collections.sort(failures);
+        Assert.assertTrue(failures.isEmpty(), "the roles of the Utf8 entries must give the numbers of the audit over the"
+                + " base files, and the versioned files must be walked like any other:\n" + String.join("\n", failures));
+    }
+
+    /**
+     * The number of {@code Utf8} entries with the roles {@code MEMBER_NAME} and
+     * {@code STRING} over the base files of the artifact must be the number of the audit
+     * (plan task 3.2, item (v)); the versioned files are counted the same way, without a
+     * number to compare with, and every class file of the jar must be walked.
+     */
+    private static void checkRoles(Artifact artifact, List<String> failures) {
+        Linker linker = LinkerSpaces.of(artifact.name()).linker();
+        int base = 0;
+        int versioned = 0;
+        int files = 0;
+        for (ClassFileEntry entry : linker.files()) {
+            files++;
+            FileSites file = linker.file(entry);
+            int module = entry.isModule() ? 1 : 0;
+            int inFile = 0;
+            for (Map.Entry<Integer, Set<SiteKind>> role : file.roles().entrySet()) {
+                if (role.getValue().contains(SiteKind.MEMBER_NAME) && role.getValue().contains(SiteKind.STRING)) {
+                    inFile++;
+                }
+            }
+            if (entry.version() == 0 && module == 0) {
+                base += inFile;
+            } else if (entry.version() > 0) {
+                versioned += inFile;
+            }
+        }
+        if (base != artifact.memberNameAndString()) {
+            failures.add(artifact.name() + ": " + base + " Utf8 entries are the name of a member and a string over the base"
+                    + " files, the audit counted " + artifact.memberNameAndString());
+        }
+        if (files == 0) {
+            failures.add(artifact.name() + ": no class file was walked");
+        }
+        System.out.println("[corpus] " + artifact.name() + ": Utf8 entries that are a member name and a string: " + base
+                + " over the base files (the audit: " + artifact.memberNameAndString() + "), " + versioned
+                + " over the versioned files; " + files + " class files walked");
+    }
+
     private static void check(Source source, ClassSpace space, Linker linker, Set<SiteKind> kinds,
                               AtomicInteger files, AtomicInteger sites, List<String> failures) {
         int classFiles = 0;
