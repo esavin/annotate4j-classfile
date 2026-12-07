@@ -115,8 +115,10 @@ from its original bytes, a changed class file and a class added by hand from the
   entry whatever the manifest says, and the writer reports an output whose versioned class
   entries a runtime would ignore — the manifest does not say {@code Multi-Release: true}
   — with `W-MR-MANIFEST`, at the path of the manifest.
-- The hook of the tests: what happens after an entry, and how the finished file is moved
-  into place. The tests inject a lost disk and a failing move with it.
+- The hook of the tests: what happens after an entry, the atomic move, and how the
+  finished file is moved into place. The tests inject a lost disk after some entries, a
+  failing move and a file system without an atomic move with it — a model that cannot be
+  dumped needs no hook, a counter of the pool that lies is enough.
 
 **API / Interface:**
 ```java
@@ -184,6 +186,7 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a space written back entry by entry
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promises of the writer and a changed space
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: the signatures
+- src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: nothing partial when the writer fails
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 
 ---

@@ -97,8 +97,12 @@ models and everything else as it was stored.
 - **Nothing partial.** A changed class file is serialized into a buffer of its own before
   its entry is started, so a model that cannot be written leaves no half entry. The jar
   goes to a temporary file next to the destination and is moved into place — atomically
-  when the file system can — only when it is complete; when anything fails, the temporary
-  file is gone and a destination that existed still holds what it held.
+  when the file system can, with a plain replace otherwise — only when it is complete.
+  When anything fails, a model that cannot be dumped, a disk lost after some entries, an
+  unchecked exception on the way, a move that fails, the temporary file is gone, a
+  destination that existed still holds what it held, and a destination that did not exist
+  is not created. A space can be written over its own source: the source is read
+  completely while it is loaded.
 - **Signatures.** A signed jar that was not changed — no class file changed, none added
   by hand — keeps every entry of its signature and still verifies. When at least one class
   file changed or was added, the entries of a signature are not carried over — the direct
@@ -140,6 +144,7 @@ models and everything else as it was stored.
 - src/test/java/annotate4j/classfile/space/JarWriterTest.java - TestNG test: a jar and a directory written back entry by entry
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promised level and no further, a content-only change keeps the path, the identity of the nodes after a reload, a module descriptor keeps its path, `W-MR-MANIFEST`
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: a signed jar that was not changed still verifies; a changed one loses the signature files and is unsigned
+- src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: a model that cannot be dumped, a lost disk, a failing move, the fallback without an atomic move, writing over the source, an unusable destination
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 - src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
 - src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level

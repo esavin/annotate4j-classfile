@@ -129,14 +129,24 @@ public final class JarWriter {
         default void afterEntry(StoredEntry entry) throws IOException {
         }
 
-        /** The first attempt to move the finished file: the atomic move. */
+        /**
+         * The first attempt to move the finished file: the atomic move, which never leaves
+         * the destination half old and half new.
+         */
         default void atomicMove(Path temporary, Path destination) throws IOException {
-            throw new UnsupportedOperationException();
+            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         }
 
-        /** Moves the finished temporary file to the destination. */
+        /**
+         * Moves the finished temporary file to the destination: atomically when the file
+         * system can, otherwise by a replace in the same directory.
+         */
         default void moveIntoPlace(Path temporary, Path destination) throws IOException {
-            JarWriter.moveIntoPlace(temporary, destination);
+            try {
+                atomicMove(temporary, destination);
+            } catch (AtomicMoveNotSupportedException noAtomicMove) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
         }
     }
 
@@ -144,18 +154,6 @@ public final class JarWriter {
     JarWriter hook(Hook hook) {
         this.hook = Objects.requireNonNull(hook, "hook");
         return this;
-    }
-
-    /**
-     * Moves the finished temporary file to the destination: atomically when the file
-     * system can, otherwise by a replace in the same directory.
-     */
-    static void moveIntoPlace(Path temporary, Path destination) throws IOException {
-        try {
-            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException noAtomicMove) {
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-        }
     }
 
     /**
