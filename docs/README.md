@@ -90,7 +90,8 @@ Java packages (all under the `annotate4j.classfile` root package):
   `ClassFileEntry`, `StoredEntry`; the jar writer of a space.
   Files: `src/main/java/annotate4j/classfile/space/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
-  sweep of the acceptance run) with `InstructionCheck` and `ProblemKinds`, `ClassHandler`,
+  sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
+  (the acceptance run of the renaming plan over jars) and `ProblemKinds`, `ClassHandler`,
   `JarHandler`, `StubGenerator`.
   Files: `src/main/java/annotate4j/classfile/handler/`.
 - `annotate4j.classfile.worker` — `Worker<ClassFile, ...>` implementations that print or
@@ -109,13 +110,16 @@ Java packages (all under the `annotate4j.classfile` root package):
   image of the running JDK, a directory or an archive (see `README.md`).
 - `annotate4j.classfile.space.ClassSpace.load(Path)` — a jar, a directory or a class file
   as one space of nodes and entries, where the classes see each other.
+- `annotate4j.classfile.handler.RenameSweep roundtrip` — the command line acceptance run
+  of the renaming plan: load, write, compare, over any set of jars.
 
 ## Function Documentation
 
 - [Class File Loading and Dumping](./functions/01-class-file-loading-and-dumping.md) - read a class file of versions 48.0–69.0 into the model and write it back byte for byte
 - [Instruction Layer](./functions/02-instruction-layer.md) - the derived instruction list of a `code[]` array, with the offset and the length of every instruction
 - [Validator](./functions/03-validator.md) - the 22 rules of the JVM specification over a loaded class file, with the address of every violation
-- [Class Space and Jar Writing](./functions/04-class-space-and-jar-writing.md) - a set of class files as one space of nodes and entries
+- [Class Space and Jar Writing](./functions/04-class-space-and-jar-writing.md) - a set of class files as one space of nodes and entries, and the space written back as a jar
+- [Rename Sweep](./functions/05-rename-sweep.md) - the command line acceptance run of the renaming plan: modes, summary, exit codes
 
 ## Technical Design Documents
 
@@ -149,10 +153,10 @@ layout of the docs root, the links, the cited paths, the navigation of this hub,
 table of the validator against the rules of the code, and compiles and runs the Java
 examples of `README.md` and `docs/functions/`.
 
-> **Provenance:** the initial map describes the tree at commit `643f82b` ("docs: the core
-> branch also logs the missing-setter injection WARNING once per field and target class"),
-> verified against the sources on 2026-12-07; since then it is maintained manually
-> together with the code.
+> **Provenance:** the initial map was written at commit `643f82b` and verified against the
+> sources on 2026-12-07; the package `space` and `RenameSweep` came with the first stage of
+> the renaming plan (`classfile-rename-plan/stage-1-class-space-and-jar.md`) on the same
+> day. Since then the map is maintained manually together with the code.
 
 *Last updated: 2026-12-07*
 *Areas: annotate4j-classfile*

@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -130,22 +131,46 @@ public class RenameSweepTest {
     }
 
     @Test
-    public void testAnEntryTheModelDoesNotWriteBackIsOneDifferenceThatNamesTheEntry() throws Exception {
-        Path directory = Files.createTempDirectory("renamesweep-trailing");
-        byte[] beta = Files.readAllBytes(classes().resolve("pkg/Beta.class"));
-        byte[] withTrailingBytes = Arrays.copyOf(beta, beta.length + 3);     // bytes after the class file: not read, not written back
-        withTrailingBytes[beta.length] = 1;
-        Path jar = JarFixtures.jar()
-                .add(JarFixtures.file("pkg/Beta.class", withTrailingBytes))
-                .write(directory.resolve("trailing.jar"));
+    public void testTheComparisonNamesEveryEntryThatDiffers() throws Exception {
+        // An entry of a jar the sweep did not change is written from its original bytes, so the round trip of a jar
+        // never differs on its own; the comparison is what guards the writer, and it is checked here on two jars.
+        Path directory = Files.createTempDirectory("renamesweep-compare");
+        Path before = JarFixtures.jar()
+                .add(JarFixtures.file("a.txt", "one".getBytes(StandardCharsets.UTF_8)).comment("the comment"))
+                .add(JarFixtures.file("b.txt", "two".getBytes(StandardCharsets.UTF_8)))
+                .add(JarFixtures.directory("d/"))
+                .write(directory.resolve("before.jar"));
+        Path after = JarFixtures.jar()
+                .add(JarFixtures.file("a.txt", "ONE".getBytes(StandardCharsets.UTF_8)))                  // content and comment differ
+                .add(JarFixtures.file("b.txt", "two".getBytes(StandardCharsets.UTF_8)).time(java.nio.file.attribute.FileTime.fromMillis(JarFixtures.DEFAULT_TIME.toMillis() + 2000)))
+                .add(JarFixtures.file("d/", new byte[0]))                                                    // still a directory: a name that ends with / is one
+                .write(directory.resolve("after.jar"));
+        Path more = JarFixtures.jar()
+                .add(JarFixtures.file("a.txt", "one".getBytes(StandardCharsets.UTF_8)).comment("the comment"))
+                .add(JarFixtures.file("b.txt", "two".getBytes(StandardCharsets.UTF_8)))
+                .add(JarFixtures.directory("d/"))
+                .add(JarFixtures.file("e.txt", "three".getBytes(StandardCharsets.UTF_8)))
+                .write(directory.resolve("more.jar"));
 
-        Run run = sweep("roundtrip", jar.toString());
-
-        Assert.assertTrue(run.summary().contains("jars round-tripped without differences: 0\n"), run.summary());
-        Assert.assertTrue(run.summary().contains("entries with differences: 1"), run.summary());
-        Assert.assertTrue(run.summary().contains("pkg/Beta.class: "), "the entry is named: " + run.summary());
-        Assert.assertTrue(run.summary().endsWith("RESULT: FAILURES=1\n"), run.summary());
-        Assert.assertEquals(run.exitCode, 1);
+        Assert.assertEquals(RenameSweep.compare(before, before), List.of(), "a jar equals itself");
+        List<String> differences = RenameSweep.compare(before, after);
+        Assert.assertEquals(differences, List.of(
+                "a.txt: the content differs, 3 bytes written instead of 3, first difference at offset 0",
+                "a.txt: the comment differs, null written instead of the comment",
+                "b.txt: the time differs, " + java.nio.file.attribute.FileTime.fromMillis(JarFixtures.DEFAULT_TIME.toMillis() + 2000)
+                        + " written instead of " + JarFixtures.DEFAULT_TIME),
+                "every difference names its entry: content, comment, time");
+        // a directory in the original and a file in the output is a difference of the name first of all
+        Path asFile = JarFixtures.jar()
+                .add(JarFixtures.file("a.txt", "one".getBytes(StandardCharsets.UTF_8)).comment("the comment"))
+                .add(JarFixtures.file("b.txt", "two".getBytes(StandardCharsets.UTF_8)))
+                .add(JarFixtures.file("d", "a file where a directory was".getBytes(StandardCharsets.UTF_8)))
+                .write(directory.resolve("as-file.jar"));
+        Assert.assertEquals(RenameSweep.compare(before, asFile),
+                List.of("entry #2: expected d/, written d"),
+                "the names are compared before anything else");
+        Assert.assertEquals(RenameSweep.compare(before, more), List.of("3 entries expected, 4 written"));
+        Assert.assertEquals(RenameSweep.compare(more, before), List.of("4 entries expected, 3 written"));
     }
 
     @Test
@@ -193,8 +218,9 @@ public class RenameSweepTest {
     @Test
     public void testADirectoryIsSearchedForJarsAndTheExpectedNumberMayBeGiven() throws Exception {
         Path directory = Files.createTempDirectory("renamesweep-directory");
-        soundJar(directory);
-        soundJar(directory);
+        Path classes = classes();
+        JarFixtures.jar().addAll(JarFixtures.classFiles(classes)).write(directory.resolve("first.jar"));
+        JarFixtures.jar().addAll(JarFixtures.classFiles(classes)).write(directory.resolve("second.jar"));
         Files.writeString(directory.resolve("notes.txt"), "not a jar", StandardCharsets.UTF_8);
 
         Run run = sweep("roundtrip", "--expect-jars", "2", directory.toString());
