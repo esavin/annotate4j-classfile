@@ -203,7 +203,7 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - src/test/java/annotate4j/classfile/space/JarWriterChangeTest.java - TestNG test: the promises of the writer and a changed space
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: the signatures
 - src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: nothing partial when the writer fails
-- src/test/java/annotate4j/classfile/space/OutputPaths.java - the rule of the output paths
+- src/main/java/annotate4j/classfile/space/OutputPaths.java - the rule of the output paths
 - src/test/java/annotate4j/classfile/space/JarWriterPreflightTest.java - TestNG test: the paths are checked before anything is written
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 
