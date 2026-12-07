@@ -18,6 +18,8 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String OPAQUE_ATTRIBUTE = "W-OPAQUE-ATTRIBUTE";
     /** A member whose declarations, or whose place in the hierarchy, differ between the multi-release versions of its class. */
     public static final String MR_DIVERGES = "E-MR-DIVERGES";
+    /** A method whose {@code code[]} the model can not decode: how its instructions use the references of the file is not known. */
+    public static final String UNPARSABLE_CODE = "E-UNPARSABLE-CODE";
 
     /** The level of a problem. */
     public enum Severity {

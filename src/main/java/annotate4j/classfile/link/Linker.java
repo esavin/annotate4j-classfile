@@ -323,6 +323,69 @@ public final class Linker {
     }
 
     /**
+     * Every place a class is named in the files of the space (plan task 3.5): where its
+     * name is the name of a {@code CONSTANT_Class_info} entry — a class or an array of it
+     * — where it is inside a descriptor, and where a signature names it: by its full
+     * binary name, or as the outer class of a suffix form {@code Lpkg/Outer<TT;>.Inner;}.
+     * A string constant that spells the name is not a place where the class is named; it
+     * is what the renaming reports on its own.
+     *
+     * @param className the binary name of the class
+     * @return the places, an immutable list in the order of the entries of the space and of the sites of a file
+     */
+    public List<ReferenceSite> mentions(String className) {
+        throw new UnsupportedOperationException("Linker.mentions comes with plan task 3.5");
+    }
+
+    /**
+     * Every use of a member of the space: the references that resolve to it in a view, the
+     * candidates it is one of, the invocations that select or invoke it, and the places
+     * that name it without a reference — an {@code EnclosingMethod} attribute, an element
+     * of an annotation, a constant of an enumeration, a method handle. A logical key names
+     * the member in every file of its multi-release class; a physical key one file.
+     *
+     * @param member the member, by its logical or its physical key
+     * @return the uses, an immutable list in the order of the entries of the space and of the sites of a file
+     */
+    public List<Usage> uses(MemberKey member) {
+        throw new UnsupportedOperationException("Linker.uses comes with plan task 3.5");
+    }
+
+    /**
+     * What the linker can not see in a file: one {@code W-OPAQUE-ATTRIBUTE} for every
+     * attribute the specification does not define, and one {@code E-UNPARSABLE-CODE} for
+     * every method whose {@code code[]} the model could not decode (decision D19 of the
+     * plan). The renaming refuses a request that changes such a file, or that depends on
+     * what the file's code does with a member.
+     *
+     * @param entry a class file of the space
+     * @return the problems, an immutable list in the order of the file
+     */
+    public List<RenameProblem> problems(ClassFileEntry entry) {
+        throw new UnsupportedOperationException("Linker.problems comes with plan task 3.5");
+    }
+
+    /**
+     * The state of every reference of the space, to compare with the state another linker
+     * finds.
+     *
+     * @return the snapshot
+     */
+    public LinkSnapshot snapshot() {
+        throw new UnsupportedOperationException("Linker.snapshot comes with plan task 3.5");
+    }
+
+    /**
+     * The address of a place the snapshot names.
+     *
+     * @param site the coordinates of the place, from a state of a snapshot of this linker
+     * @return the location of the site
+     */
+    public String address(SiteRef site) {
+        throw new UnsupportedOperationException("Linker.address comes with plan task 3.5");
+    }
+
+    /**
      * A member of a class of the space by its owner, its name and its descriptor, with the
      * answer whether its declarations agree across the multi-release versions of the class.
      *
