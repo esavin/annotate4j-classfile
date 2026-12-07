@@ -108,6 +108,17 @@ final class Corpus {
         return SOURCES;
     }
 
+    /**
+     * The test-scoped artifacts of plan task 4.1: the name of an artifact and its jar.
+     * Signature for the red tests of plan task 1.3; the body comes with the green commit.
+     *
+     * @return nothing yet
+     * @throws IOException never yet
+     */
+    static Map<String, Path> artifacts() throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
     /** Every class file of every source; each file appears once. */
     static List<CorpusFile> files() throws IOException {
         if (allFiles == null) {

@@ -315,6 +315,17 @@ public final class JarFixtures {
     }
 
     /**
+     * Signature for the red tests of plan task 1.3; the body comes with the green commit.
+     *
+     * @param classes the directory with the class files compiled for the release
+     * @param version the multi-release version they are the files of
+     * @return nothing yet
+     */
+    public static List<Entry> versionedClassFiles(Path classes, int version) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
      * One entry of a jar to build.
      */
     public static final class Entry {
