@@ -59,6 +59,27 @@ public final class Linker {
     }
 
     /**
+     * The linker of a space with the classes outside the space read from the given
+     * provider; the tests give a deterministic provider.
+     *
+     * @param space     the class space
+     * @param externals where the classes the space does not hold are read
+     * @throws IllegalStateException when the site table does not cover the type graph of the model
+     */
+    public Linker(ClassSpace space, ExternalDeclarationProvider externals) {
+        throw new UnsupportedOperationException("Linker comes with plan task 3.3");
+    }
+
+    /**
+     * Where the linker reads the classes the space does not hold.
+     *
+     * @return the provider
+     */
+    public ExternalDeclarationProvider externals() {
+        throw new UnsupportedOperationException("Linker comes with plan task 3.3");
+    }
+
+    /**
      * The space the linker was built over.
      *
      * @return the space
