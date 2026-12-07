@@ -82,7 +82,8 @@ Java packages (all under the `annotate4j.classfile` root package):
   the `@Since` annotation that marks every structure that appeared after 45.3.
   Files: `src/main/java/annotate4j/classfile/version/`.
 - `annotate4j.classfile.utils` — `ModifiedUtf8` (the modified UTF-8 of §4.4.7, decoding and
-  encoding), `OpcodeMap` (the mnemonics of §6.5), `InstructionWalker` (an independent decoder of `code[]` by the
+  encoding), `Descriptors` (the class names inside a descriptor, by the grammar of §4.3),
+  `OpcodeMap` (the mnemonics of §6.5), `InstructionWalker` (an independent decoder of `code[]` by the
   length table of §6.5), `ConstantPoolUtils`, and `TypeDecoder` / `TypeListIterator`
   (heuristics for printing types).
   Files: `src/main/java/annotate4j/classfile/utils/`.
@@ -126,7 +127,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [One Model for Every Version](./design/01-one-model-for-every-version.md) - the model-superset, the `@Since` metadata, the lenient loader and the separate validator
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
-- [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
+- [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor
 
 ---
 

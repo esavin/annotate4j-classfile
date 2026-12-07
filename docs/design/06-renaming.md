@@ -13,9 +13,9 @@ the reference linker finds every place a name is written, and the pool editor ap
 change to the constant pool.
 
 This document starts with the texts the layers share (plan tasks 2.1–2.3): the encoding of
-the strings of a class file, and the two grammars that say where a class name stands inside
-a descriptor and inside a signature. The reference linker, the pool editor and the edit plan
-are added here with the plan tasks that build them.
+the strings of a class file, and the grammars that say where a class name stands inside a
+descriptor and inside a signature. The signatures, the reference linker, the pool editor and
+the edit plan are added here with the plan tasks that build them.
 
 ## Architecture / Components
 
@@ -41,6 +41,40 @@ public static String decode(byte[] bytes)
 public static byte[] encode(String text)
 ```
 
+### Descriptors
+**File:** src/main/java/annotate4j/classfile/utils/Descriptors.java
+**Purpose:** find the class names inside a descriptor — the text of a `CONSTANT_Utf8_info`
+structure that the `descriptor_index` of a field, a method, a record component, a
+`CONSTANT_NameAndType_info` or a `CONSTANT_MethodType_info` points at, the one of a local
+variable table row, the `type_index` of an annotation, or the return descriptor of the class
+literal of an annotation — and give the descriptor back with other names.
+**Features:**
+- The names are found by position, by the grammar of the JVM specification, SE 25, section
+  4.3: a class type is what stands between `L` and `;` behind as many `[` as the array has
+  dimensions, in a parameter list, as a return type. `Lx/La/B;` names `x/La/B` and nothing
+  else, whether or not a class `a/B` exists.
+- A text is read in one of three forms: a method descriptor
+  `( FieldType* ) ( FieldType | V )`; the void descriptor `V`; or a sequence of one or more
+  field types — a field descriptor and a return descriptor are such a sequence of one type.
+- A binary name follows sections 4.2.1 and 4.2.2: identifiers separated by `/`, each of at
+  least one code point and without `.`, `;` and `[`. Anything else — `L` without `;`, an
+  unknown character, no return descriptor, `V` where a field type stands — is not read.
+- A text that is not read is `Optional.empty()` from both methods, never an empty list with
+  the text back: a caller cannot take a broken descriptor for a descriptor without classes,
+  and turns it into a diagnostic (`E-UNPARSABLE-TEXT` in the plan).
+- `rewrite` gives the very text back when no name changed. The operator receives the binary
+  names in their order and must give back names a descriptor can spell: `null` is a
+  `NullPointerException`, an unspellable name an `IllegalArgumentException`.
+- The utility reads positions and does not judge a text: which form a site may hold is for
+  the site to say, and whether a text is what the specification asks for is for the validator
+  to report.
+
+**API / Interface:**
+```java
+public static Optional<List<String>> classNames(String descriptor)
+public static Optional<String> rewrite(String descriptor, UnaryOperator<String> classNames)
+```
+
 ## Design Decisions
 
 - **The JDK is the oracle of the encoding.** `DataOutputStream.writeUTF` writes exactly the
@@ -53,12 +87,30 @@ public static byte[] encode(String text)
   surrogate.
 - **The limit is checked before a byte is written.** One pass counts the bytes and refuses
   the string over the limit; the second fills an array of exactly that size.
+- **The letter `L` is not a marker.** The audit of the renaming plan (its section 3.2,
+  observation 2) tried to find class types by the characters allowed before an `L` and missed
+  three kinds of them: a type after a primitive (`ZL…;`), a type after the formal type
+  parameters of a signature (`>L…;`), and the suffix form of a nested class. Only the
+  position in the grammar was exact. `Descriptors` therefore reads the text from its first
+  character and never searches.
+- **A text that is not read is empty, not unchanged.** The result is an `Optional`, so a
+  caller that has a broken descriptor cannot take it for one without classes; the plan turns
+  the empty result into `E-UNPARSABLE-TEXT` for a text a rewrite needs, and into
+  `W-UNPARSABLE-TEXT` for a text it only inspects.
+- **The older type utilities are not reused.** `TypeDecoder` and `TypeListIterator` print
+  types for the `toString()` methods of the model; they are heuristics without a position in
+  the grammar and without a diagnostic, and a utility of the renaming must say exactly what
+  it read and where.
 
 ## Source Files
 
 - src/main/java/annotate4j/classfile/utils/ModifiedUtf8.java - the modified UTF-8 of section 4.4.7, decoding and encoding
+- src/main/java/annotate4j/classfile/utils/Descriptors.java - the class names inside a descriptor, by the grammar of section 4.3
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes
+- src/test/java/annotate4j/classfile/utils/DescriptorsTest.java - TestNG test: the forms of a descriptor, the names in their order, the texts that are not read
+- src/test/java/annotate4j/classfile/tests/corpus/ClassFileTexts.java - a direct walk of a loaded model that reports every descriptor site and every signature site
+- src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java - TestNG test over the corpus: every descriptor read, and rewritten to itself
 
 ---
 
