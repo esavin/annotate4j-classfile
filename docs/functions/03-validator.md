@@ -66,6 +66,13 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
 - **The corpus is the oracle.** No rule reports an error on any file of the test corpus,
   and a warning on a correct file is a bug of the rule
   (`src/test/java/annotate4j/classfile/tests/corpus/CorpusValidationTest.java`).
+- **How S-06 finds its index fields.** By the name — a field whose name contains `Index`
+  holds an index into the constant pool — and by a short table of the fields whose name
+  does not say so: `catch_type` of an exception table row, the reference and the
+  arguments of a bootstrap method, and the `classes` lists of `NestMembers` and of
+  `PermittedSubclasses`. The two lists were missing from the table until the audit of the
+  renaming mechanism ([Reference Linker](../design/04-reference-linker.md)) found that the
+  heuristic skipped them; an index that leads nowhere in them is reported like any other.
 
 ## The rules
 

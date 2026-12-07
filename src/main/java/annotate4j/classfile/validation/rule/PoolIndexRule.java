@@ -12,6 +12,8 @@ import annotate4j.classfile.structure.attribute.CodeAttribute;
 import annotate4j.classfile.structure.attribute.EnclosingMethodAttribute;
 import annotate4j.classfile.structure.attribute.InnerClassesAttribute;
 import annotate4j.classfile.structure.attribute.ModuleAttribute;
+import annotate4j.classfile.structure.attribute.NestMembersAttribute;
+import annotate4j.classfile.structure.attribute.PermittedSubclassesAttribute;
 import annotate4j.classfile.structure.attribute.Parameter;
 import annotate4j.classfile.structure.attribute.RecordComponentInfo;
 import annotate4j.classfile.structure.attribute.module.Exports;
@@ -73,19 +75,29 @@ import java.util.concurrent.ConcurrentHashMap;
  * the instructions), the indexes of the {@code target_info} of the type annotations,
  * and {@code bootstrap_method_attr_index}, which addresses the
  * {@code bootstrap_methods} table of the {@code BootstrapMethods} attribute. The rule
- * finds the index fields of the model by their names, so a structure the project adds
- * later is covered without a change here; the rule does not depend on the version of
- * the file.
+ * finds the index fields of the model by their names and by a short table of the fields
+ * whose name does not say {@code Index} — {@code catch_type}, the reference and the
+ * arguments of a bootstrap method, and the {@code classes} lists of {@code NestMembers}
+ * and {@code PermittedSubclasses} — so a structure the project adds later is covered
+ * without a change here as long as it names an index field accordingly; the rule does not
+ * depend on the version of the file.
  *
  * @author Eugene Savin
  */
 public class PoolIndexRule implements ValidationRule {
 
-    /** A field that holds an index into the constant pool although its name does not say so. */
+    /**
+     * A field that holds an index into the constant pool although its name does not say so.
+     * The two lists of class indexes — the {@code classes} of {@code NestMembers} and of
+     * {@code PermittedSubclasses} — were missing here until the audit of the renaming
+     * mechanism found that the heuristic by the name skipped them (plan task 3.1).
+     */
     private static final Set<String> POOL_FIELDS_NOT_NAMED_INDEX = Set.of(
             ExceptionTable.class.getName() + ".catchType",
             BootstrapMethod.class.getName() + ".bootstrapMethodRef",
-            BootstrapMethod.class.getName() + ".bootstrapArguments");
+            BootstrapMethod.class.getName() + ".bootstrapArguments",
+            NestMembersAttribute.class.getName() + ".classes",
+            PermittedSubclassesAttribute.class.getName() + ".classes");
 
     /** A field whose name says index but which addresses something else than the constant pool. */
     private static final Set<String> NOT_POOL_FIELDS = Set.of(
