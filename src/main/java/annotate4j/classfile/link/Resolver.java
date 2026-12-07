@@ -48,6 +48,10 @@ final class Resolver {
     /** A guard against a cyclic hierarchy, which no virtual machine would load. */
     private static final int MAX_CHAIN = 1024;
 
+    /** Where {@code superinterfacesOf} notes the interface, and the class above the owner, that nobody knows. */
+    private static final int UNKNOWN_INTERFACE = 0;
+    private static final int UNKNOWN_CLASS = 1;
+
     /** What a lookup ended with. */
     static final class Lookup {
         final Resolution.Status status;
@@ -367,34 +371,57 @@ final class Resolver {
     // ---- fields, section 5.4.3.2 ----
 
     private Lookup lookupField(String owner, String name, String descriptor) {
-        Found found = fieldIn(type(owner), name, descriptor, new HashSet<String>(), new boolean[1]);
-        return found == null ? Lookup.notFound("no class or interface above " + owner + " declares the field " + name + ":"
-                + descriptor) : Lookup.found(found.key());
+        FieldSearch search = new FieldSearch(name, descriptor);
+        Found found = fieldIn(owner, search, new HashSet<String>());
+        if (found != null) {
+            return Lookup.found(found.key());
+        }
+        if (search.unknown != null) {
+            return Lookup.notFound("the class " + search.unknown + " is not in the space and the provider does not know it,"
+                    + " so the field " + name + ":" + descriptor + " may be declared there");
+        }
+        return Lookup.notFound("no class or interface above " + owner + " declares the field " + name + ":" + descriptor);
+    }
+
+    /** A field lookup in progress: the member looked for, and the first class nobody knows that the lookup met. */
+    private static final class FieldSearch {
+        private final String name;
+        private final String descriptor;
+        private String unknown;
+
+        FieldSearch(String name, String descriptor) {
+            this.name = name;
+            this.descriptor = descriptor;
+        }
     }
 
     /**
      * The declaration of the field in the type or above it, or {@code null}: the type
-     * itself, then its direct superinterfaces recursively, then its superclass.
+     * itself, then its direct superinterfaces recursively, then its superclass. A class
+     * nobody knows ends the search where it is met, and is remembered.
      */
-    private Found fieldIn(Type type, String name, String descriptor, Set<String> met, boolean[] unknown) {
+    private Found fieldIn(String className, FieldSearch search, Set<String> met) {
+        Type type = type(className);
         if (!type.known()) {
-            unknown[0] = true;
+            if (search.unknown == null) {
+                search.unknown = className;
+            }
             return null;
         }
         if (!met.add(type.name()) || met.size() > MAX_CHAIN) {
             return null;
         }
-        Found declared = type.declared(name, descriptor);
+        Found declared = type.declared(search.name, search.descriptor);
         if (declared != null) {
             return declared;
         }
         for (String implemented : type.interfaces()) {
-            Found found = fieldIn(type(implemented), name, descriptor, met, unknown);
+            Found found = fieldIn(implemented, search, met);
             if (found != null) {
                 return found;
             }
         }
-        return type.superclass() == null ? null : fieldIn(type(type.superclass()), name, descriptor, met, unknown);
+        return type.superclass() == null ? null : fieldIn(type.superclass(), search, met);
     }
 
     // ---- methods, section 5.4.3.3 ----
@@ -408,21 +435,24 @@ final class Resolver {
             return Lookup.notFound("the method reference names " + owner + ", which is an interface (the JVM specification,"
                     + " section 5.4.3.3)");
         }
-        // the class and its superclasses
-        for (int depth = 0; type != null; depth++) {
-            if (!type.known()) {
-                return Lookup.notFound("the superclass " + type.name() + " of the chain of " + owner + " is not in the space and"
-                        + " the provider does not know it, so the method may be declared there");
+        // the class and its superclasses; the name of each is kept, because a class nobody knows has no type to name it
+        String current = owner;
+        for (int depth = 0; current != null; depth++) {
+            Type clazz = type(current);
+            if (!clazz.known()) {
+                return Lookup.notFound("the superclass " + current + " of the chain of " + owner + " is not in the space"
+                        + " and the provider does not know it, so the method " + name + ":" + descriptor
+                        + " may be declared there");
             }
-            Found polymorphic = type.polymorphic(name);
+            Found polymorphic = clazz.polymorphic(name);
             if (polymorphic != null) {
                 return Lookup.found(polymorphic.key());
             }
-            Found declared = type.declared(name, descriptor);
+            Found declared = clazz.declared(name, descriptor);
             if (declared != null) {
                 return Lookup.found(declared.key());
             }
-            type = type.superclass() == null || depth > MAX_CHAIN ? null : type(type.superclass());
+            current = clazz.superclass() == null || depth > MAX_CHAIN ? null : clazz.superclass();
         }
         // the superinterfaces
         return inSuperinterfaces(type(owner), name, descriptor);
@@ -457,7 +487,7 @@ final class Resolver {
      * non-abstract method resolves; several to choose from arbitrarily are a candidate set.
      */
     private Lookup inSuperinterfaces(Type owner, String name, String descriptor) {
-        boolean[] unknown = new boolean[1];
+        String[] unknown = new String[2];
         Map<String, Found> declaring = new LinkedHashMap<String, Found>();
         for (String superinterface : superinterfacesOf(owner, unknown)) {
             Type type = type(superinterface);
@@ -467,10 +497,17 @@ final class Resolver {
             }
         }
         if (declaring.isEmpty()) {
-            return Lookup.notFound(unknown[0]
-                    ? "a superinterface of " + owner.name() + " is not known, so the method " + name + ":" + descriptor
-                    + " may be declared there"
-                    : "no superinterface of " + owner.name() + " declares the method " + name + ":" + descriptor);
+            String why = "no superinterface of " + owner.name() + " declares the method " + name + ":" + descriptor;
+            if (unknown[UNKNOWN_INTERFACE] != null) {
+                why = "the superinterface " + unknown[UNKNOWN_INTERFACE] + " of " + owner.name() + " is not in the space"
+                        + " and the provider does not know it, so the method " + name + ":" + descriptor
+                        + " may be declared there";
+            } else if (unknown[UNKNOWN_CLASS] != null) {
+                why = "the superclass " + unknown[UNKNOWN_CLASS] + " of " + owner.name() + " is not in the space and the"
+                        + " provider does not know it, so the interfaces it implements, which may declare the method "
+                        + name + ":" + descriptor + ", can not be searched";
+            }
+            return Lookup.notFound(why);
         }
         List<String> maximallySpecific = new ArrayList<String>();
         for (String declared : declaring.keySet()) {
@@ -503,21 +540,29 @@ final class Resolver {
     /**
      * Every interface the type implements directly or indirectly — for an interface, its
      * own superinterfaces — in the order they are met from the type; the type itself is
-     * not in the list. A class nobody knows is noted: an interface above it may be missed.
+     * not in the list. An interface or a class above the type that nobody knows is noted
+     * by name: an interface it would have added may be missed.
      */
-    private List<String> superinterfacesOf(Type owner, boolean[] unknown) {
+    private List<String> superinterfacesOf(Type owner, String[] unknown) {
         List<String> all = new ArrayList<String>();
         Deque<String> queue = new ArrayDeque<String>();
         // the interfaces of the type and of every class above it
         Set<String> classes = new HashSet<String>();
         for (Type type = owner; type != null; ) {
-            if (!type.known()) {
-                unknown[0] = true;
+            queue.addAll(type.interfaces());
+            String above = type.superclass();
+            if (above == null || classes.size() > MAX_CHAIN) {
                 break;
             }
-            queue.addAll(type.interfaces());
-            type = type.superclass() == null || classes.size() > MAX_CHAIN ? null : type(type.superclass());
-            if (type != null && !classes.add(type.name())) {
+            type = type(above);
+            if (!type.known()) {
+                // a class nobody knows: the interfaces it implements can not be searched
+                if (unknown[UNKNOWN_CLASS] == null) {
+                    unknown[UNKNOWN_CLASS] = above;
+                }
+                break;
+            }
+            if (!classes.add(above)) {
                 break;          // a cyclic chain of classes
             }
         }
@@ -533,7 +578,9 @@ final class Resolver {
             }
             Type superinterface = type(name);
             if (!superinterface.known()) {
-                unknown[0] = true;
+                if (unknown[UNKNOWN_INTERFACE] == null) {
+                    unknown[UNKNOWN_INTERFACE] = name;
+                }
             } else {
                 queue.addAll(superinterface.interfaces());
             }
@@ -655,7 +702,7 @@ final class Resolver {
                 return List.of(candidate.key());
             }
         }
-        boolean[] unknown = new boolean[1];
+        String[] unknown = new String[2];
         List<Found> maximallySpecific = new ArrayList<Found>();
         for (String superinterface : superinterfacesOf(runtimeClass, unknown)) {
             Type type = type(superinterface);

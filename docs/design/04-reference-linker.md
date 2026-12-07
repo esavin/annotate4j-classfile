@@ -515,7 +515,10 @@ same reference in a view is made once.
   files of the corpus there are 2 in snakeyaml, 7 in jackson-core and 86 in guava.
 - **Unknown ends a chain.** A class neither the space nor the provider knows stops the
   lookup where it is met: the result is {@code UNRESOLVED} with a reason that names the
-  class, because the member may be declared there. An array type is a class whatever its
+  class — the owner, a superclass of the chain, a superinterface — because the member may
+  be declared there. Over the corpus this happens only in kotlin-stdlib 1.0.7, whose
+  runtime classes are not in the jar: 465 references, every one to a class outside the
+  space. An array type is a class whatever its
   component type is: its superclass is {@code Object} and it declares no member, so a
   reference to {@code [I.clone()} resolves to {@code Object.clone}.
 - **Subtypes and overrides.** `isSubtype` walks the superclass and the interfaces of a
