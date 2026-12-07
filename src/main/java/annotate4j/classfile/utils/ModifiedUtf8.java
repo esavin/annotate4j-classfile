@@ -1,16 +1,18 @@
 package annotate4j.classfile.utils;
 
+import java.util.Objects;
+
 /**
- * Decodes the bytes of a {@code CONSTANT_Utf8_info} structure. The class file format stores
- * its strings in modified UTF-8 (the JVM specification, section 4.4.7), which differs from
- * the standard UTF-8 in two points: the null character {@code U+0000} is written as the two
- * bytes {@code C0 80}, and a supplementary character (above {@code U+FFFF}) as the two
- * surrogate code units of its UTF-16 form, three bytes each — six bytes in total. Only the
- * one-, two- and three-byte forms exist; the four-byte form of the standard UTF-8 is not
- * recognized.
+ * Decodes and encodes the bytes of a {@code CONSTANT_Utf8_info} structure. The class file
+ * format stores its strings in modified UTF-8 (the JVM specification, section 4.4.7), which
+ * differs from the standard UTF-8 in two points: the null character {@code U+0000} is
+ * written as the two bytes {@code C0 80}, and a supplementary character (above
+ * {@code U+FFFF}) as the two surrogate code units of its UTF-16 form, three bytes each — six
+ * bytes in total. Only the one-, two- and three-byte forms exist; the four-byte form of the
+ * standard UTF-8 is not recognized.
  * <pre>
  *     bytes                         code points
- *     0xxxxxxx                      U+0000..U+007F
+ *     0xxxxxxx                      U+0001..U+007F
  *     110xxxxx 10xxxxxx             U+0000 ({@code C0 80} only), U+0080..U+07FF
  *     1110xxxx 10xxxxxx 10xxxxxx    U+0800..U+FFFF; a surrogate code unit, in pairs
  * </pre>
@@ -28,6 +30,9 @@ public final class ModifiedUtf8 {
 
     /** What a malformed sequence decodes to. */
     private static final char REPLACEMENT = '\uFFFD';
+
+    /** The most bytes a {@code CONSTANT_Utf8_info} structure holds: its {@code length} is a u2. */
+    private static final int MAX_BYTES = 0xFFFF;
 
     private ModifiedUtf8() {
     }
@@ -103,14 +108,59 @@ public final class ModifiedUtf8 {
     }
 
     /**
-     * Encodes a string into the {@code bytes} of a {@code CONSTANT_Utf8_info} structure.
+     * Encodes a string into the {@code bytes} of a {@code CONSTANT_Utf8_info} structure: the
+     * inverse of {@link #decode(byte[])} for every well-formed string, and the bytes that
+     * {@code java.io.DataOutputStream.writeUTF} writes, without its two-byte length.
+     * <pre>
+     *     code points                   bytes
+     *     U+0001..U+007F                0xxxxxxx
+     *     U+0000, U+0080..U+07FF        110xxxxx 10xxxxxx
+     *     U+0800..U+FFFF                1110xxxx 10xxxxxx 10xxxxxx
+     *     U+10000..U+10FFFF             six bytes: the two surrogate code units, three each
+     * </pre>
+     * An isolated surrogate code unit — a string that is not well-formed UTF-16 — is encoded
+     * the way {@code writeUTF} encodes it, as three bytes. {@link #decode(byte[])} reads such
+     * bytes as {@code U+FFFD}, so for them {@code decode(encode(s))} is not {@code s}.
      *
-     * @param text the string
-     * @return the bytes, without the two-byte length
-     * @throws IllegalArgumentException when the bytes are more than 65 535
+     * @param text the string to encode
+     * @return the bytes, without the two-byte length; empty for an empty string, never {@code null}
+     * @throws NullPointerException when {@code text} is {@code null}
+     * @throws IllegalArgumentException when the bytes are more than 65 535, the most a
+     *         {@code CONSTANT_Utf8_info} structure can hold
      */
     public static byte[] encode(String text) {
-        throw new UnsupportedOperationException("ModifiedUtf8.encode (plan task 2.1)");
+        Objects.requireNonNull(text, "text");
+        int length = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            // the null character takes two bytes (C0 80); nothing below U+0800 takes more
+            length += c != 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+            if (length > MAX_BYTES) {
+                throw new IllegalArgumentException("the string needs more than " + MAX_BYTES
+                        + " bytes in modified UTF-8, the most a CONSTANT_Utf8_info structure can hold"
+                        + " (the JVM specification, section 4.4.7)");
+            }
+        }
+        byte[] bytes = new byte[length];
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c != 0 && c < 0x80) {
+                // 0xxxxxxx: one byte
+                bytes[count++] = (byte) c;
+            } else if (c < 0x800) {
+                // 110xxxxx 10xxxxxx: two bytes — U+0000 as C0 80, and U+0080..U+07FF
+                bytes[count++] = (byte) (0xC0 | (c >> 6));
+                bytes[count++] = (byte) (0x80 | (c & 0x3F));
+            } else {
+                // 1110xxxx 10xxxxxx 10xxxxxx: three bytes — U+0800..U+FFFF, and each of the
+                // two surrogate code units of a supplementary character
+                bytes[count++] = (byte) (0xE0 | (c >> 12));
+                bytes[count++] = (byte) (0x80 | ((c >> 6) & 0x3F));
+                bytes[count++] = (byte) (0x80 | (c & 0x3F));
+            }
+        }
+        return bytes;
     }
 
     /**

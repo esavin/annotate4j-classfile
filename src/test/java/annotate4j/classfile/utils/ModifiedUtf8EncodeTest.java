@@ -86,10 +86,10 @@ public class ModifiedUtf8EncodeTest {
         Assert.assertEquals(ModifiedUtf8.encode(cyrillic).length, LONGEST);
         assertTooLong("ж".repeat(32_767) + "ab");
 
-        // a supplementary character is six bytes: 21 845 of them make 65 530 bytes
-        String supplementary = "\uD83D\uDE00".repeat(21_845) + "abcde";
+        // a supplementary character is six bytes: 10 921 of them make 65 526 bytes
+        String supplementary = "\uD83D\uDE00".repeat(10_921) + "abcdefghi";
         Assert.assertEquals(ModifiedUtf8.encode(supplementary).length, LONGEST);
-        assertTooLong("\uD83D\uDE00".repeat(21_845) + "abcdef");
+        assertTooLong("\uD83D\uDE00".repeat(10_921) + "abcdefghij");
     }
 
     @Test
