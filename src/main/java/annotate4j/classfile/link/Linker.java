@@ -10,6 +10,7 @@ import annotate4j.classfile.structure.constantpool.CommonRefInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
+import annotate4j.classfile.structure.operation.Operation;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -55,6 +56,10 @@ public final class Linker {
     private final ConcurrentMap<ClassFileEntry, List<Resolution>> resolutions = new ConcurrentHashMap<ClassFileEntry, List<Resolution>>();
     /** The members of the classes of the space by owner, name and descriptor. */
     private final ConcurrentMap<String, LogicalMember> members = new ConcurrentHashMap<String, LogicalMember>();
+    /** The instructions of a file that invoke a method. */
+    private final ConcurrentMap<ClassFileEntry, List<Invocation>> invocations = new ConcurrentHashMap<ClassFileEntry, List<Invocation>>();
+    /** The mnemonics of the four instructions that invoke a method (the JVM specification, section 6.5). */
+    private static final Set<String> INVOKES = Set.of("invokevirtual", "invokespecial", "invokestatic", "invokeinterface");
 
     /**
      * The linker of a space; the classes the space does not hold are read from the
@@ -262,7 +267,28 @@ public final class Linker {
      * @return the invocations, an immutable list
      */
     public List<Invocation> invocations(ClassFileEntry entry) {
-        throw new UnsupportedOperationException("Linker.invocations comes with plan task 3.4");
+        return invocations.computeIfAbsent(known(entry), this::invocationsOf);
+    }
+
+    /** The invocations of the code of a file; an operand whose reference leads nowhere is no invocation. */
+    private List<Invocation> invocationsOf(ClassFileEntry entry) {
+        List<Invocation> found = new ArrayList<Invocation>();
+        for (ReferenceSite site : file(entry).sites()) {
+            if (!site.isInstruction() || !(site.owner() instanceof Operation operation)
+                    || !INVOKES.contains(operation.getMnemonic())) {
+                continue;
+            }
+            ConstantPoolItem item = poolEntry(entry, (short) site.index());
+            if (item instanceof CommonRefInfo reference) {
+                String owner = owner(entry, reference);
+                String name = memberName(entry, reference);
+                String descriptor = descriptor(entry, reference);
+                if (owner != null && name != null && descriptor != null) {
+                    found.add(new Invocation(site, operation.getMnemonic(), owner, name, descriptor));
+                }
+            }
+        }
+        return List.copyOf(found);
     }
 
     /**
@@ -275,7 +301,25 @@ public final class Linker {
      * @return the selection
      */
     public Selection selection(RuntimeView view, ReferenceSite site) {
-        throw new UnsupportedOperationException("Linker.selection comes with plan task 3.4");
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(site, "site");
+        ClassFileEntry entry = known(site.entry());
+        if (!views.contains(view)) {
+            throw new IllegalArgumentException(view.name() + " is not a view of this space");
+        }
+        if (!view.selects(entry)) {
+            throw new IllegalArgumentException(view.name() + " does not select " + ReferenceSite.where(entry));
+        }
+        Invocation invocation = null;
+        for (Invocation candidate : invocations(entry)) {
+            if (candidate.site().equals(site)) {
+                invocation = candidate;
+            }
+        }
+        if (invocation == null) {
+            throw new IllegalArgumentException("not the operand of an invocation: " + site.location());
+        }
+        return resolvers.computeIfAbsent(view, v -> new Resolver(this, v)).select(invocation, resolve(view, entry, site.index()));
     }
 
     /**

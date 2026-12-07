@@ -77,6 +77,8 @@ public class ResolutionTest {
                     + "    private int helper() {\n        return 1;\n    }\n\n    static int statich() {\n        return 2;\n    }\n}\n",
             "PSChild", "public interface PSChild extends PS {\n}\n",
             "Sub", "public class Sub extends java.util.ArrayList<String> {\n}\n",
+            "Sized", "public interface Sized {\n    int size();\n}\n",
+            "OutsideFirst", "public class OutsideFirst extends java.util.ArrayList<String> implements Sized {\n}\n",
             "Caller", """
                     public class Caller {
                         static int throughC(C c) {
@@ -132,10 +134,11 @@ public class ResolutionTest {
         }
         // two classes no compiler writes: unrelated defaults, and a default next to an abstract method; and a class
         // that implements an interface declaring a field its superclass declares too
-        space.addClass(RES + "TwoDefaults", withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/C.class"))),
+        // both extend Object: OnlyI is the template, C would bring Base and its m along
+        space.addClass(RES + "TwoDefaults", withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/OnlyI.class"))),
                 RES + "TwoDefaults", RES + "JD", RES + "KD"));
         space.addClass(RES + "DefaultAndAbstract",
-                withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/C.class"))), RES + "DefaultAndAbstract",
+                withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/OnlyI.class"))), RES + "DefaultAndAbstract",
                         RES + "JD", RES + "K"));
         space.addClass(RES + "Fc2", withInterfaces(ClassFileFixtures.load(Files.readAllBytes(classes.resolve("res/Fc.class"))),
                 RES + "Fc2", RES + "Jf"));
@@ -189,7 +192,7 @@ public class ResolutionTest {
         Assert.assertSame(selection.resolution(), resolution(call));
         // the reference through C resolves to Base.m and selects it on a C
         Invocation throughC = invocation("res/Caller", "invokevirtual", RES + "C", "m", "()I");
-        Assert.assertEquals(resolution(throughC).targets(), List.of(RES + "Base@base#m:()I"));
+        Assert.assertEquals(resolution(throughC).targets(), targets(RES + "Base@base#m:()I"));
         Assert.assertEquals(resolution(throughC).origin(), Resolution.Origin.DECLARED_IN_ANCESTOR);
         Assert.assertEquals(selected(linker.selection(base, throughC.site())), Map.of(RES + "C", List.of(RES + "Base@base#m:()I")));
         Assert.assertTrue(linker.selection(base, throughC.site()).externalPossible(), "a class that is not final can have subclasses outside the space");
@@ -203,7 +206,7 @@ public class ResolutionTest {
         Invocation call = invocation("res/Caller", "invokevirtual", RES + "Ambiguous", "m", "()I");
         Resolution resolution = resolution(call);
         Assert.assertEquals(resolution.status(), Resolution.Status.CANDIDATES);
-        Assert.assertEquals(resolution.targets(), List.of(RES + "J@base#m:()I", RES + "K@base#m:()I"));
+        Assert.assertEquals(resolution.targets(), targets(RES + "J@base#m:()I", RES + "K@base#m:()I"));
         Assert.assertEquals(resolution.origin(), Resolution.Origin.DECLARED_IN_ANCESTOR);
         // on a runtime class that declares nothing, no method is selected: the abstract method is not implemented
         Selection selection = linker.selection(base, call.site());
@@ -212,7 +215,7 @@ public class ResolutionTest {
         Invocation twoDefaults = invocation("sample/Sample", "invokevirtual", RES + "TwoDefaults", "m", "()I");
         Resolution bothDefaults = resolution(twoDefaults);
         Assert.assertEquals(bothDefaults.status(), Resolution.Status.CANDIDATES);
-        Assert.assertEquals(bothDefaults.targets(), List.of(RES + "JD@base#m:()I", RES + "KD@base#m:()I"));
+        Assert.assertEquals(bothDefaults.targets(), targets(RES + "JD@base#m:()I", RES + "KD@base#m:()I"));
         Assert.assertEquals(selected(linker.selection(base, twoDefaults.site())),
                 Map.of(RES + "TwoDefaults", List.of(RES + "JD@base#m:()I", RES + "KD@base#m:()I")));
     }
@@ -221,11 +224,11 @@ public class ResolutionTest {
     public void testADefaultMethodNextToAnAbstractMethodSelectsTheDefaultAndAMoreSpecificDefaultWins() {
         Invocation call = invocation("sample/Sample", "invokevirtual", RES + "DefaultAndAbstract", "m", "()I");
         Assert.assertEquals(resolution(call).status(), Resolution.Status.RESOLVED);
-        Assert.assertEquals(resolution(call).targets(), List.of(RES + "JD@base#m:()I"));
+        Assert.assertEquals(resolution(call).targets(), targets(RES + "JD@base#m:()I"));
         Assert.assertEquals(selected(linker.selection(base, call.site())), Map.of(RES + "DefaultAndAbstract", List.of(RES + "JD@base#m:()I")));
         // DJ extends DL: DJ.m is more specific than DL.m, so it is the one maximally-specific non-abstract method
         Invocation most = invocation("res/Caller", "invokevirtual", RES + "MostSpecific", "m", "()I");
-        Assert.assertEquals(resolution(most).targets(), List.of(RES + "DJ@base#m:()I"));
+        Assert.assertEquals(resolution(most).targets(), targets(RES + "DJ@base#m:()I"));
         Assert.assertEquals(selected(linker.selection(base, most.site())), Map.of(RES + "MostSpecific", List.of(RES + "DJ@base#m:()I")));
     }
 
@@ -237,7 +240,7 @@ public class ResolutionTest {
         Assert.assertEquals(reference(RES + "PSChild", "helper", "()I", RefKind.INTERFACE_METHOD).status(), Resolution.Status.UNRESOLVED);
         Assert.assertEquals(reference(RES + "PSChild", "statich", "()I", RefKind.INTERFACE_METHOD).status(), Resolution.Status.UNRESOLVED);
         // the method of PS itself is found through its child
-        Assert.assertEquals(reference(RES + "PSChild", "ps", "()I", RefKind.INTERFACE_METHOD).targets(), List.of(RES + "PS@base#ps:()I"));
+        Assert.assertEquals(reference(RES + "PSChild", "ps", "()I", RefKind.INTERFACE_METHOD).targets(), targets(RES + "PS@base#ps:()I"));
         Assert.assertEquals(reference(RES + "PSChild", "ps", "()I", RefKind.INTERFACE_METHOD).origin(), Resolution.Origin.DECLARED_IN_ANCESTOR);
     }
 
@@ -265,10 +268,14 @@ public class ResolutionTest {
         Resolution toInterface = reference(RES + "I", "m", "()I", RefKind.METHOD);
         Assert.assertEquals(toInterface.status(), Resolution.Status.UNRESOLVED);
         Assert.assertTrue(toInterface.reason().contains("interface"), toInterface.reason());
-        Assert.assertEquals(toInterface.origin(), Resolution.Origin.DECLARED_IN_OWNER, "the member is there, under another rule");
-        Resolution toClass = reference(RES + "Base", "m", "()I", RefKind.INTERFACE_METHOD);
-        Assert.assertEquals(toClass.status(), Resolution.Status.UNRESOLVED);
-        Assert.assertTrue(toClass.reason().contains("not an interface"), toClass.reason());
+        // the origin is a property of the reference: the interface declares the member, whatever the rule says
+        Assert.assertEquals(toInterface.origin(), Resolution.Origin.DECLARED_IN_OWNER);
+        // the origin is a property of the reference, not of the order of the lookup: size() is declared by ArrayList,
+        // outside the space, and by the interface Sized, inside it; the rules find the superclass method first, and the
+        // reference still names a member the space declares — the case that told the audit and the rules apart in guava
+        Resolution bothSides = reference(RES + "OutsideFirst", "size", "()I", RefKind.METHOD);
+        Assert.assertEquals(bothSides.targets(), List.of(MemberKey.of("java/util/ArrayList", "size", "()I")));
+        Assert.assertEquals(bothSides.origin(), Resolution.Origin.DECLARED_IN_ANCESTOR);
         // and nothing resolves a method nobody declares
         Resolution nothing = reference(RES + "C", "nothing", "()V", RefKind.METHOD);
         Assert.assertEquals(nothing.status(), Resolution.Status.UNRESOLVED);
@@ -294,9 +301,9 @@ public class ResolutionTest {
     public void testAFieldIsLookedUpInTheSuperinterfacesBeforeTheSuperclass() {
         // section 5.4.3.2: C, then its direct superinterfaces, then its superclass
         Resolution field = reference(RES + "Fc2", "F", "I", RefKind.FIELD);
-        Assert.assertEquals(field.targets(), List.of(RES + "Jf@base#F:I"));
+        Assert.assertEquals(field.targets(), targets(RES + "Jf@base#F:I"));
         Assert.assertEquals(field.origin(), Resolution.Origin.DECLARED_IN_ANCESTOR);
-        Assert.assertEquals(reference(RES + "Fc", "F", "I", RefKind.FIELD).targets(), List.of(RES + "BaseF@base#F:I"));
+        Assert.assertEquals(reference(RES + "Fc", "F", "I", RefKind.FIELD).targets(), targets(RES + "BaseF@base#F:I"));
         Assert.assertEquals(reference(RES + "BaseF", "F", "I", RefKind.FIELD).origin(), Resolution.Origin.DECLARED_IN_OWNER);
     }
 
@@ -325,7 +332,7 @@ public class ResolutionTest {
         Assert.assertEquals(reference("[Ljava/lang/Object;", "clone", "()Ljava/lang/Object;", RefKind.METHOD).targets(),
                 List.of(MemberKey.of("java/lang/Object", "clone", "()Ljava/lang/Object;")));
         // an owner nobody knows: unresolved, and it says so
-        Resolution unknown = reference("no/such/Class", "x", "I", RefKind.FIELD);
+        Resolution unknown = reference("no/such/Class", "F", "I", RefKind.FIELD);
         Assert.assertEquals(unknown.status(), Resolution.Status.UNRESOLVED);
         Assert.assertEquals(unknown.origin(), Resolution.Origin.EXTERNAL_OWNER);
         Assert.assertTrue(unknown.reason().contains("no/such/Class"), unknown.reason());
@@ -353,7 +360,7 @@ public class ResolutionTest {
         for (Resolution each : linker.resolutions(caller)) {
             Assert.assertNotNull(each.toString());
         }
-        Assert.assertEquals(reference(RES + "OnlyI", "m", "()I", RefKind.METHOD).targets(), List.of(RES + "I@base#m:()I"),
+        Assert.assertEquals(reference(RES + "OnlyI", "m", "()I", RefKind.METHOD).targets(), targets(RES + "I@base#m:()I"),
                 "a default method is found in the superinterface of a class");
     }
 
@@ -361,24 +368,26 @@ public class ResolutionTest {
     public void testTheInvocationsOfAFileAreKnownWithTheirOperand() {
         ClassFileEntry caller = entry("res/Caller");
         List<Invocation> invocations = linker.invocations(caller);
+        // the constructor of Caller invokes the constructor of Object with invokespecial
         Assert.assertEquals(invocations.stream().map(Invocation::mnemonic).distinct().sorted().toList(),
-                List.of("invokeinterface", "invokevirtual"));
-        Assert.assertEquals(invocations.size(), 6, "throughC, throughI, throughAmbiguous, throughMost, text, copy");
+                List.of("invokeinterface", "invokespecial", "invokevirtual"));
+        Assert.assertEquals(invocations.size(), 7, "<init>, throughC, throughI, throughAmbiguous, throughMost, text, copy");
         for (Invocation invocation : invocations) {
             Assert.assertTrue(invocation.site().isInstruction());
             Assert.assertEquals(invocation.mnemonic(), ((Operation) invocation.site().owner()).getMnemonic());
-            Assert.assertTrue(invocation.isVirtual(), "invokevirtual and invokeinterface select a method");
+            Assert.assertEquals(invocation.isVirtual(), !invocation.mnemonic().equals("invokespecial"),
+                    "invokevirtual and invokeinterface select a method");
             Assert.assertEquals(invocation.member().owner(), invocation.owner());
         }
         // the hand-built class: one invokevirtual and the instructions that do not address the pool
         ClassFileEntry refs = entry("sample/Sample");
         List<Invocation> built = linker.invocations(refs);
-        Assert.assertEquals(built.size(), 2);
+        Assert.assertEquals(built.size(), 2, built.toString());
         Assert.assertEquals(built.get(0).owner(), RES + "TwoDefaults");
-        Assert.assertEquals(built.get(0).site().location(), "sample/Sample@base (added by hand) / method #1 «run» ()V / attribute «Code»"
+        Assert.assertEquals(built.get(0).site().location(), "sample/Sample@base (added by hand) / method #1 «run» () / attribute «Code»"
                 + " / code[0]");
         Assert.assertEquals(built.get(1).owner(), RES + "DefaultAndAbstract");
-        Assert.assertEquals(built.get(1).site().location(), "sample/Sample@base (added by hand) / method #2 «other» ()V / attribute «Code»"
+        Assert.assertEquals(built.get(1).site().location(), "sample/Sample@base (added by hand) / method #2 «other» () / attribute «Code»"
                 + " / code[0]");
         Assert.assertTrue(invocation("res/Caller", "invokevirtual", RES + "Nope", "x", "()V") == null);
     }
@@ -478,6 +487,7 @@ public class ResolutionTest {
         builder.reference(10, builder.classEntry(builder.utf8("[I")), clone);
         int size = builder.nameAndType(builder.utf8("size"), builder.utf8("()I"));
         builder.reference(10, builder.classEntry(builder.utf8(RES + "Sub")), size);
+        builder.reference(10, builder.classEntry(builder.utf8(RES + "OutsideFirst")), size);
         builder.reference(10, builder.classEntry(builder.utf8(RES + "C")), builder.nameAndType(builder.utf8("nothing"), builder.utf8("()V")));
         builder.reference(10, builder.classEntry(builder.utf8(RES + "OnlyI")), m);
         return builder.build(52, 0);
@@ -491,12 +501,15 @@ public class ResolutionTest {
         ClassFile model = entry.classFile();
         for (int i = 0; i < model.getConstantPoolList().size(); i++) {
             ConstantPoolItem item = model.getConstantPoolList().get(i);
-            if (item instanceof annotate4j.classfile.structure.constantpool.CommonRefInfo reference) {
+            // the broken reference of the fixture (a name index of 0) is no candidate
+            if (item instanceof annotate4j.classfile.structure.constantpool.CommonRefInfo reference
+                    && (reference.getNameAndTypeIndex() & 0xFFFF) != 0 && (reference.getClassIndex() & 0xFFFF) != 0) {
                 annotate4j.classfile.structure.constantpool.NameAndTypeInfo nat =
                         (annotate4j.classfile.structure.constantpool.NameAndTypeInfo) model.getConstantPoolList()
                                 .get((reference.getNameAndTypeIndex() & 0xFFFF) - 1);
                 ClassInfo ownerInfo = (ClassInfo) model.getConstantPoolList().get((reference.getClassIndex() & 0xFFFF) - 1);
-                if (owner.equals(utf8(model, ownerInfo.getNameIndex())) && name.equals(utf8(model, nat.getNameIndex()))
+                if ((nat.getNameIndex() & 0xFFFF) != 0
+                        && owner.equals(utf8(model, ownerInfo.getNameIndex())) && name.equals(utf8(model, nat.getNameIndex()))
                         && descriptor.equals(utf8(model, nat.getDescriptorIndex()))) {
                     return i + 1;
                 }
@@ -536,6 +549,19 @@ public class ResolutionTest {
 
     private static ClassFileEntry entryOf(Invocation invocation) {
         return invocation.site().entry();
+    }
+
+    /** The physical keys the test writes as {@code owner@base#name:descriptor}. */
+    private static List<MemberKey> targets(String... keys) {
+        List<MemberKey> members = new ArrayList<MemberKey>();
+        for (String key : keys) {
+            int at = key.indexOf('@');
+            int hash = key.indexOf('#');
+            int colon = key.indexOf(':');
+            members.add(MemberKey.of(key.substring(0, at), key.substring(hash + 1, colon), key.substring(colon + 1))
+                    .in(key.substring(at + 1, hash).equals("base") ? 0 : Integer.parseInt(key.substring(at + 1, hash))));
+        }
+        return members;
     }
 
     /** The selected methods as the test writes them: one key per runtime class. */

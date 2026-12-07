@@ -24,7 +24,7 @@ import java.util.List;
  * @param owner      the binary name of the class the reference names
  * @param name       the name of the member
  * @param descriptor the descriptor of the member
- * @param origin     where the declaration was found, or why it was not: the four outcomes of the audit of the plan
+ * @param origin     where the member the reference names is declared — the four outcomes of the audit of the plan
  * @param status     the outcome of the lookup
  * @param targets    the declarations found: one for {@link Status#RESOLVED}, several for {@link Status#CANDIDATES}, none otherwise
  * @param reason     why the lookup did not resolve, or {@code null}
@@ -34,17 +34,27 @@ public record Resolution(RuntimeView view, ClassFileEntry entry, int poolIndex, 
                          String descriptor, Origin origin, Status status, List<MemberKey> targets, String reason) {
 
     /**
-     * Where the declaration of a member reference was found. The four outcomes of the audit
-     * of the plan, section 3.1, counted over the base files of an artifact.
+     * Where the member a reference names is declared. The four outcomes of the audit of
+     * the plan, section 3.1, counted over the base files of an artifact; a property of the
+     * reference and of the space, not of the order in which the rules of the specification
+     * find a declaration — {@link #targets()} is the result of those rules.
      */
     public enum Origin {
         /** The class the reference names declares the member. */
         DECLARED_IN_OWNER,
-        /** The class the reference names is in the space, and the member is declared by one of its ancestors in the space. */
+        /**
+         * The class the reference names is in the space, and one of its ancestors in the
+         * space declares the member — whether or not the lookup stops there: a method a
+         * superclass outside the space declares is found before one an interface inside
+         * the space declares, and the reference still names a member the space declares.
+         */
         DECLARED_IN_ANCESTOR,
         /** The class the reference names is not in the space. */
         EXTERNAL_OWNER,
-        /** The class the reference names is in the space, but nothing in the space declares the member: it is declared by an ancestor outside the space, or nowhere. */
+        /**
+         * The class the reference names is in the space, but nothing in the space declares
+         * the member: it is declared by an ancestor outside the space, or nowhere.
+         */
         EXTERNAL_ANCESTOR
     }
 
@@ -73,6 +83,7 @@ public record Resolution(RuntimeView view, ClassFileEntry entry, int poolIndex, 
      * @return {@code true} when the class the reference names is in the space
      */
     public boolean ownerIsInternal() {
-        return origin != Origin.EXTERNAL_OWNER;
+        return origin == Origin.DECLARED_IN_OWNER || origin == Origin.DECLARED_IN_ANCESTOR
+                || origin == Origin.EXTERNAL_ANCESTOR;
     }
 }

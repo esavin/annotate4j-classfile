@@ -450,11 +450,13 @@ found.
   selects the file; `Linker.resolve(view, entry, poolIndex)` answers for one.
 - `RefKind` is the kind of the reference — field, method, interface method — by the tag of
   the entry; it selects the rule.
-- `Origin` is where the declaration was found: {@code DECLARED_IN_OWNER},
+- `Origin` is where the member the reference names is declared: {@code DECLARED_IN_OWNER},
   {@code DECLARED_IN_ANCESTOR} (the owner is in the space and so is an ancestor that
   declares the member), {@code EXTERNAL_OWNER} (the class the reference names is not in the
   space), {@code EXTERNAL_ANCESTOR} (the owner is in the space, nothing in it declares the
-  member). They are the four outcomes of the audit of the plan, section 3.1.
+  member). They are the four outcomes of the audit of the plan, section 3.1, and they are a
+  property of the reference and of the space, not of the order in which the rules find a
+  declaration — that order is in {@code targets()}.
 - `Status` is the outcome of the lookup: {@code RESOLVED} for one declaration,
   {@code CANDIDATES} when the specification lets a virtual machine choose arbitrarily among
   several — the linker keeps the set, it never picks one — and {@code UNRESOLVED} with the
@@ -486,6 +488,78 @@ by owner, name and descriptor, with the answer whether the files of its class ag
 ```java
 public LogicalMember member(String owner, String name, String descriptor)
 public Optional<Declaration> declaration(ClassFileEntry entry, String name, String descriptor)
+```
+
+### Resolver — the lookup of section 5.4.3 in a view
+**File:** src/main/java/annotate4j/classfile/link/Resolver.java
+**Purpose:** the lookup of a member reference by the rules of the JVM specification,
+section 5.4.3, in the hierarchy of one view: the files the view selects for the classes of
+the space and the classes the provider knows are walked as one hierarchy. A lookup of the
+same reference in a view is made once.
+**Features:**
+- **Field** (5.4.3.2): the class itself, then its direct superinterfaces, recursively, then
+  its superclass, recursively.
+- **Method** (5.4.3.3): an interface as the owner is refused ({@code UNRESOLVED}: a virtual
+  machine throws an {@code IncompatibleClassChangeError}); then the class and its
+  superclasses — a class that declares exactly one method of the name and it is signature
+  polymorphic resolves to it whatever the descriptor of the reference; then the
+  superinterfaces: the one maximally-specific non-abstract method.
+- **Interface method** (5.4.3.4): a class as the owner is refused; the interface itself;
+  a public non-static method of {@code Object} — {@code toString}, not the protected
+  {@code clone}, never a private one; then the superinterfaces as above. A private or
+  static method of a superinterface is never inherited.
+- **Candidate sets.** When several abstract methods of unrelated superinterfaces, or two
+  unrelated defaults, are equally specific, the specification lets a virtual machine choose
+  arbitrarily. The linker keeps every candidate ({@code Status.CANDIDATES}) and never picks
+  one: a renaming must refuse them, and it needs the whole set to know why. Over the base
+  files of the corpus there are 2 in snakeyaml, 7 in jackson-core and 86 in guava.
+- **Unknown ends a chain.** A class neither the space nor the provider knows stops the
+  lookup where it is met: the result is {@code UNRESOLVED} with a reason that names the
+  class, because the member may be declared there. An array type is a class whatever its
+  component type is: its superclass is {@code Object} and it declares no member, so a
+  reference to {@code [I.clone()} resolves to {@code Object.clone}.
+- **Subtypes and overrides.** `isSubtype` walks the superclass and the interfaces of a
+  class; `canOverride` is section 5.4.5 — not private, and public, or protected, or of the
+  default access in the same run-time package, or meeting transitively through a public or
+  protected method of a class between the two.
+- **The four outcomes.** The origin of a reference is computed from what the space
+  declares, not from what the lookup found: a method that a superclass outside the space
+  declares is found before one that an interface inside the space declares (5.4.3.3
+  searches the class chain first), and the reference still names a member the space
+  declares. With this definition the numbers of the audit of the plan are reproduced
+  exactly (see the corpus test).
+
+### Invocation and Selection — a virtual invocation
+**File:** src/main/java/annotate4j/classfile/link/Invocation.java,
+src/main/java/annotate4j/classfile/link/Selection.java
+**Purpose:** `Linker.invocations(entry)` gives every instruction of a file that invokes a
+  method with the member reference it addresses; `Linker.selection(view, site)` says what
+  a {@code invokevirtual} or an {@code invokeinterface} selects in a view for every class
+  of the space the invocation may run on (section 5.4.6).
+**Features:**
+- The run-time classes are the classes of the view that are subtypes of the class the
+  reference names — classes only: the run-time class of an object is never an interface.
+- A private resolved method is the selected method. Otherwise the class chain of the
+  run-time class holds the first declaration that can override the resolved method — the
+  class chain before a default, which is what makes {@code C extends Base implements I}
+  select {@code Base.m} for an {@code invokeinterface I.m}; failing that exactly one
+  maximally-specific non-abstract superinterface method is selected.
+- One method: the selection. None: the method is not implemented ({@code AbstractMethodError}
+  at run time). Several: two unrelated defaults ({@code IncompatibleClassChangeError} at
+  run time). The selection for a candidate set is the union over the candidates.
+- `externalPossible` says whether a class outside the space may be the run-time class:
+  the owner is an interface, or a class that is not final.
+
+**API / Interface:**
+```java
+public record Invocation(ReferenceSite site, String mnemonic, String owner, String name, String descriptor)
+public boolean isVirtual()
+```
+```java
+public record Selection(RuntimeView view, ReferenceSite site, Resolution resolution, Map<String, List<MemberKey>> selected,
+                        boolean externalPossible)
+public List<MemberKey> selected(String runtimeClass)
+public boolean isIndefinite()
 ```
 
 ## Design Decisions
@@ -572,6 +646,21 @@ public Optional<Declaration> declaration(ClassFileEntry entry, String name, Stri
   and one view per version that occurs in the space, and resolves every file in every view
   that selects it. The versions of the caller and of the callee are not synchronized: a
   caller with a base file only is the effective caller at every runtime.
+- **The four outcomes of the audit are a property of the reference.** The first
+  implementation derived the origin from what the rules found, and the base files of guava
+  counted 420 / 102 where the audit counted 422 / 100. The two references were
+  {@code SoftValueReference.get()} and {@code WeakValueReference.get()}: {@code get()} is
+  declared by {@code java.lang.ref.SoftReference}, outside the space, and by the interface
+  {@code ValueReference}, inside it. The rules of the specification find the superclass
+  method first, which is right for what the invocation runs, and the reference still names
+  a member the space declares, which is what the renaming has to know. The origin is now
+  computed from the declarations of the space and the rules fill {@code targets()}; all
+  three artifacts reproduce the numbers of the audit.
+- **A candidate set is kept whole.** The specification allows a virtual machine to pick
+  any of several equally specific abstract interface methods. The linker records the set
+  and the selection computes what each candidate would select; a renaming that could keep
+  only some of them consistent is refused in the plan's stage 6, never resolved by
+  dropping a candidate.
 - **A divergence is refused, not resolved.** When two files of one class declare a member
   differently, or when the class changes its superclass between two versions, the renaming
   can not rename "the" member: the plan's rule is to refuse with `E-MR-DIVERGES` and the
@@ -607,6 +696,8 @@ public Optional<Declaration> declaration(ClassFileEntry entry, String name, Stri
 - src/main/java/annotate4j/classfile/link/MemberKey.java - the logical and the physical key of a member
 - src/main/java/annotate4j/classfile/link/Declaration.java - a member declared in a file of the space
 - src/main/java/annotate4j/classfile/link/LogicalMember.java - a member of the space across its multi-release files
+- src/main/java/annotate4j/classfile/link/Invocation.java - an instruction that invokes a method
+- src/main/java/annotate4j/classfile/link/Selection.java - what a virtual invocation selects in a view
 - src/main/java/annotate4j/classfile/space/ClassSpace.java - `linker()` gives the linker of the current stamp
 - src/main/java/annotate4j/classfile/validation/ValidationContext.java - `of(ClassFile)`: the addresses for the linker
 
@@ -617,6 +708,8 @@ public Optional<Declaration> declaration(ClassFileEntry entry, String name, Stri
 - src/test/java/annotate4j/classfile/link/ExternalDeclarationProviderTest.java - TestNG test: the platform provider, the constructors, the signature-polymorphic methods, the unknown classes, the arrays, the deterministic provider
 - src/test/java/annotate4j/classfile/link/FixedExternals.java - the deterministic provider of the tests
 - src/test/java/annotate4j/classfile/link/RuntimeViewTest.java - TestNG test: the views of a multi-release jar built from sources per release, a base caller with a versioned callee, a member that diverges between the versions
+- src/test/java/annotate4j/classfile/link/ResolutionTest.java - TestNG test: the rules of the field, method and interface method lookup, candidate sets, signature-polymorphic methods, arrays, and the selection of a virtual invocation
+- src/test/java/annotate4j/classfile/tests/corpus/ResolutionCorpusTest.java - TestNG test over the corpus: the four outcomes against the numbers of the audit, every file resolved in every view that selects it, the multi-release members of jackson-core
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM

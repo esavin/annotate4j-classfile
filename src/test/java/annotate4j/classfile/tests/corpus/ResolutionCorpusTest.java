@@ -206,9 +206,11 @@ public class ResolutionCorpusTest {
         ClassFileEntry eleven = significand.files().get(1);
         Assert.assertEquals(eleven.version(), 11);
 
-        // the field x is an int[] in the base file: the base file is selected in the base view only
+        // the field x is an int[] in the base file: the base file is selected below the runtime 11, the base view and
+        // the view of the runtime 9 — the threshold another class brings
         Map<Integer, String> ints = resolveTo(linker, base, FDP + "BigSignificand", "x", "[I");
-        Assert.assertEquals(ints, Map.of(0, FDP + "BigSignificand@base#x:[I"), "x:[I resolves in the base view, to the base file");
+        Assert.assertEquals(ints, Map.of(0, FDP + "BigSignificand@base#x:[I", 9, FDP + "BigSignificand@base#x:[I"),
+                "x:[I resolves below the runtime 11, to the base file");
         // and a byte[] in the file of the version 11: that file is selected from the runtime 11 on
         Map<Integer, String> bytes = resolveTo(linker, eleven, FDP + "BigSignificand", "x", "[B");
         Map<Integer, String> expected = new TreeMap<Integer, String>();
@@ -224,20 +226,22 @@ public class ResolutionCorpusTest {
         Assert.assertEquals(byteField.declarations().get(0).entry(), eleven);
         Assert.assertEquals(intField.declarations().get(0).entry(), base);
 
-        // the VarHandle fields of FastDoubleSwar exist in the versioned files only; a reference in the file of the
-        // version 11 resolves to the declaration of whichever file the view selects
+        // the VarHandle fields of FastDoubleSwar exist in the versioned files only. Every version of the class has a
+        // file, so each file is selected in the view of its version alone, and the reference each file holds to its
+        // own field resolves there, to the declaration of that file
         ClassNode swar = linker.space().node(FDP + "FastDoubleSwar");
         Map<Integer, ClassFileEntry> files = new TreeMap<Integer, ClassFileEntry>();
         for (ClassFileEntry file : swar.files()) {
             files.put(file.version(), file);
         }
         Assert.assertEquals(new ArrayList<Integer>(files.keySet()), List.of(0, 11, 17, 21, 22));
-        ClassFileEntry swarEleven = files.get(11);
-        Map<Integer, String> readLongLE = resolveTo(linker, swarEleven, FDP + "FastDoubleSwar", "readLongLE", "Ljava/lang/invoke/VarHandle;");
-        Assert.assertEquals(readLongLE, Map.of(11, FDP + "FastDoubleSwar@11#readLongLE:Ljava/lang/invoke/VarHandle;",
-                17, FDP + "FastDoubleSwar@17#readLongLE:Ljava/lang/invoke/VarHandle;",
-                21, FDP + "FastDoubleSwar@21#readLongLE:Ljava/lang/invoke/VarHandle;",
-                22, FDP + "FastDoubleSwar@22#readLongLE:Ljava/lang/invoke/VarHandle;"), "one reference, four declarations");
+        for (int version : List.of(11, 17, 21, 22)) {
+            Map<Integer, String> readLongLE = resolveTo(linker, files.get(version), FDP + "FastDoubleSwar", "readLongLE",
+                    "Ljava/lang/invoke/VarHandle;");
+            Assert.assertEquals(String.valueOf(readLongLE), "{" + version + "=" + FDP + "FastDoubleSwar@" + version
+                    + "#readLongLE:Ljava/lang/invoke/VarHandle;}", "the reference in the file of the version " + version
+                    + " resolves in the view that runs that file, to the field that file declares");
+        }
         LogicalMember field = linker.member(FDP + "FastDoubleSwar", "readLongLE", "Ljava/lang/invoke/VarHandle;");
         Assert.assertEquals(field.status(), LogicalMember.Status.FOUND, "declared in four files with the same flags");
         Assert.assertEquals(field.declarations().stream().map(declaration -> declaration.entry().version()).toList(), List.of(11, 17, 21, 22));
