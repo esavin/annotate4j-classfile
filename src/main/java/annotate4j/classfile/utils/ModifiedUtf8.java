@@ -103,6 +103,17 @@ public final class ModifiedUtf8 {
     }
 
     /**
+     * Encodes a string into the {@code bytes} of a {@code CONSTANT_Utf8_info} structure.
+     *
+     * @param text the string
+     * @return the bytes, without the two-byte length
+     * @throws IllegalArgumentException when the bytes are more than 65 535
+     */
+    public static byte[] encode(String text) {
+        throw new UnsupportedOperationException("ModifiedUtf8.encode (plan task 2.1)");
+    }
+
+    /**
      * The six bits of the continuation byte at {@code index}, or -1 when there is no byte or
      * the byte is no continuation byte ({@code 10xxxxxx}).
      */
