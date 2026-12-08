@@ -117,17 +117,18 @@ public class PoolEditorUndoTest {
             assertRestored(before, fixture, editor);
         }
 
-        // a field that can not be written: the list of the indexes of the interfaces does not accept a change
-        model.setInterfaceIndexList(List.of(model.getInterfaceIndexList().get(0)));
+        // a field that can not be written: a list of indexes that does not accept a change
         {
             PoolEditor editor = fixture.editor();
             edit(editor, fixture);
             ReferenceSite interfaces = PoolEditorTest.the(PoolEditorTest.sites(fixture.sites(), model, "interfaceIndexList"));
-            Assert.assertEquals(interfaces.index(), runnable);
-            IllegalStateException unwritable = Assert.expectThrows(IllegalStateException.class,
-                    () -> editor.redirect(interfaces, callee));
-            Assert.assertTrue(unwritable.getMessage().contains("can not be written"), unwritable.getMessage());
-            Assert.assertEquals(model.getInterfaceIndexList(), List.of((short) runnable), "the list is as it was");
+            Unwritable unwritable = new Unwritable();
+            ReferenceSite fixed = new ReferenceSite(fixture.entry(), SiteKind.CLASS_INDEX, unwritable, "indexes", 0, 4,
+                    ReferenceSite.NO_INSTRUCTION, interfaces.address());
+            IllegalStateException refused = Assert.expectThrows(IllegalStateException.class,
+                    () -> editor.redirect(fixed, callee));
+            Assert.assertTrue(refused.getMessage().contains("can not be written"), refused.getMessage());
+            Assert.assertEquals(unwritable.indexes, List.of((short) 4), "the list is as it was");
             assertRestored(before, fixture, editor);
 
             // nothing is left in the log: the editor that failed is a fresh one
@@ -255,6 +256,12 @@ public class PoolEditorUndoTest {
         Assert.assertEquals(model.getInterfaceIndexList().get(0) & 0xFFFF, PoolEditorTest.indexOfClass(model, "java/lang/Runnable"));
         Assert.assertFalse(editor.isChanged());
         Assert.assertEquals(PoolEditorTest.dump(model), before.written(), "the file is written as it was");
+    }
+
+    /** A structure of the test whose list of indexes does not accept a change. */
+    private static final class Unwritable {
+
+        private final List<Short> indexes = List.of((short) 4);
     }
 
     /** A structure of the test that keeps its indexes in a {@code short[]}. */

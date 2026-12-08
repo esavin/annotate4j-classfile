@@ -424,6 +424,14 @@ public class PoolEditorTest {
         int size = pool.size();
         PoolEditor editor = fixture.editor();
 
+        // the operand of the ldc is a byte of code[]: the editor refuses it — before anything is changed, since an
+        // operation that fails takes back what the editor did before it — and the code is as it was
+        byte[] code = codeOf(model, "names").clone();
+        Assert.assertEquals(loaded.index(), shared);
+        Assert.expectThrows(IllegalStateException.class, () -> editor.redirect(loaded, shared));
+        Assert.assertEquals(codeOf(model, "names"), code, "not a byte of code[] changes");
+        Assert.assertFalse(editor.isChanged());
+
         int copy = editor.copyString(shared, "a;b");
         Assert.assertEquals(copy, size + 2, "the text, then the String entry");
         StringInfo theCopy = (StringInfo) pool.get(copy - 1);
@@ -439,10 +447,6 @@ public class PoolEditorTest {
         BootstrapMethod bootstrap = (BootstrapMethod) argument.owner();
         Assert.assertEquals(bootstrap.getBootstrapArguments().get(argument.element()) & 0xFFFF, copy);
 
-        // the operand of the ldc is a byte of code[]: the editor refuses it, and the code is as it was
-        byte[] code = codeOf(model, "names").clone();
-        Assert.assertEquals(loaded.index(), shared);
-        Assert.expectThrows(IllegalStateException.class, () -> editor.redirect(loaded, copy));
         Assert.assertEquals(codeOf(model, "names"), code, "not a byte of code[] changes");
 
         // written and read again: names() still loads "x;y", the bootstrap method takes "a;b"
