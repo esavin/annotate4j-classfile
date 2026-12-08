@@ -21,7 +21,7 @@ import java.util.TreeMap;
  */
 public final class ClassNode {
 
-    private final String name;
+    private String name;
     private final boolean module;
     /** The files of the node by multi-release version: 0 is the base file. */
     private final TreeMap<Integer, ClassFileEntry> files = new TreeMap<Integer, ClassFileEntry>();
@@ -33,6 +33,8 @@ public final class ClassNode {
 
     /**
      * The name of the node: the binary name of the class, or the real name of the module.
+     * The name of a class follows a renaming of the class through its models, announced
+     * by the space with {@link ClassSpace#renameNode(String, String)}.
      *
      * @return the key of the node in the space
      */
@@ -108,6 +110,11 @@ public final class ClassNode {
     /** Adds a file to the node; the space has checked before that the version is free. */
     void add(ClassFileEntry entry) {
         files.put(entry.version(), entry);
+    }
+
+    /** Gives the node the name its files declare now; the space has checked before that they all declare it. */
+    void rename(String name) {
+        this.name = name;
     }
 
     @Override

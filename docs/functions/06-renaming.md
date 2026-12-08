@@ -1,0 +1,185 @@
+# Renaming Function
+
+## Description
+
+Renames a class — and, with the later stages of the plan, a method, a field or a record
+component — consistently over every class file of a set: in the file that declares it
+and in every file that names it, in the entry of the constant pool that names the class
+and in every descriptor and signature that has the class as its type, in every file of
+every multi-release version of a class of a multi-release jar. One request to a `Renamer`
+renames a class; one request renames a package with all its classes; a set of requests is
+checked as a whole and applied as a whole — everything or nothing.
+
+The mechanism refuses a renaming it can not make consistent and says why: the report
+lists every problem with a code, a message and the address of the place in the format of
+the [Validator](./03-validator.md). An error blocks the application of the whole set; a
+warning does not.
+
+## Key Features
+
+- **One object, one set of requests, one state of the space.** `new Renamer(space,
+  options)` holds the requests made to it; `renameClass(oldName, newName)` asks that a
+  class is renamed under a new binary name, `renamePackage(oldPackage, newPackage)` that
+  every class of a package — and of the packages below it — gets the new package in the
+  place of the old one. `check()` reports what the set would do and what is wrong with it
+  and changes nothing; `apply()` makes the renaming, all of it or nothing, and returns the
+  same report.
+- **The classes outside the space.** By default they are read from the platform of the
+  running virtual machine; a constructor with an `ExternalDeclarationProvider` gives the
+  tests a deterministic provider (see [Reference Linker](../design/04-reference-linker.md)).
+- **The requests do not cascade.** Every name a request spells is read against the state
+  of the space the requests were made against — the version stamp of the first request of
+  the set. A request `A → B` is never applied to the result of a request `B → C`: a name
+  that is taken in the space stays taken for every request, whether or not its owner is
+  renamed too, so a chain or a cycle of names is refused (`E-NAME-TAKEN`).
+- **Duplicates, contradictions, refinements.** A request `old == new` is ignored; the same
+  request twice is one request; two requests that give one class two names are
+  `E-REQUEST-CONFLICT`; a class request refines a package request only when it gives the
+  same final name. Two classes that would end under one name are `E-NAME-TAKEN`.
+- **The version stamp.** When the space changes by another hand between a request and
+  `check()` or `apply()`, the two refuse with an `IllegalStateException`: the requests
+  were made against a state that is no more and belong to a new `Renamer`. A successful
+  `apply()` consumes the requests; the renamer takes the next ones against the new state.
+  An unsuccessful one leaves the requests, the space and its stamp as they were.
+- **The plan is built once per stamp.** `check()` builds the plan of the set — every
+  change of every class file — once for the version stamp and keeps it; `apply()` at the
+  same stamp uses that plan and builds none.
+- **All or nothing.** The plan is built and checked before the first byte is changed; the
+  application performs what the plan says through the pool editor of every file, and a
+  failure on the way takes every change of every file back, in the inverse order of their
+  making. The models are not copied and not swapped: the objects of the models keep their
+  identity. Only when every file is changed are the entries marked as changed and the
+  nodes renamed, so a failed application leaves the stamp of the space and the flag of
+  every entry as they were.
+- **The node under its new name.** After `apply()` the class is found under its new
+  binary name and under no other: `ClassSpace.node(oldName)` is `null` and
+  `ClassSpace.node(newName)` gives the node with the same files and the same models, at
+  the same place among the nodes. The jar writer gives a renamed class its canonical path
+  ([Class Space and Jar Writing](./04-class-space-and-jar-writing.md)).
+- **The report.** `RenameReport.problems()` gives every `RenameProblem` — a code, a
+  severity `ERROR` or `WARNING`, a message and a location; `hasErrors()`, `hasWarnings()`
+  and `problems(code)` ask for parts of it. `RenameReport.renames()` gives every
+  `RenameChange` — a kind, the key before and the key after — including the renamings no
+  request named, in a fixed order: the classes in the order of the nodes of the space.
+- **The options.** `RenameOptions.defaults()`, `adaptClassStrings(boolean)` and
+  `strictExternal(boolean)`; an options object is immutable, a method with the name of an
+  option gives a copy with the option set.
+
+## The codes of the report
+
+| code | level | what it says |
+|---|---|---|
+| `E-UNKNOWN-TARGET` | error | a class or a package the space does not hold is asked for |
+| `E-REQUEST-CONFLICT` | error | two requests disagree on the new name of one class |
+| `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request |
+| `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define may name classes the mechanism can not rewrite |
+| `E-MR-DIVERGES` | error | the versions of a multi-release class declare a member differently |
+| `E-UNPARSABLE-CODE` | error | a method whose `code[]` can not be decoded, in a file the renaming would change |
+
+The codes the later tasks of the plan add are documented here as they come.
+
+## Related Documentation
+
+### Technical Details
+- [Renaming](../design/06-renaming.md) - the `Renamer`, the requests, the edit plan, the application that is all or nothing
+- [Reference Linker](../design/04-reference-linker.md) - where every name is written and what every reference means
+- [Pool Editor](../design/05-pool-editor.md) - the one place a constant pool is changed, with its undo log
+- [Class Space and Jar Writer](../design/03-class-space-and-jar-writer.md) - the nodes and entries the renaming changes and the paths of the output
+
+### Source Files
+- src/main/java/annotate4j/classfile/rename/Renamer.java - the mechanism: the requests, `check()`, `apply()`
+- src/main/java/annotate4j/classfile/rename/RenameOptions.java - the options
+- src/main/java/annotate4j/classfile/rename/RenameReport.java - the report of a set of requests
+- src/main/java/annotate4j/classfile/rename/RenameChange.java - one renaming the set makes
+- src/main/java/annotate4j/classfile/rename/RenameProblem.java - one problem of the renaming
+- src/main/java/annotate4j/classfile/rename/Request.java - a request: a class or a package
+- src/main/java/annotate4j/classfile/rename/Requests.java - the resolution of the requests into the final names
+- src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes
+- src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
+- src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
+- src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a file as the plan leaves it
+- src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
+- src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
+
+### Related Functions
+- [Class Space and Jar Writing](./04-class-space-and-jar-writing.md) - the space the renaming changes and the jar it is written to
+- [Validator](./03-validator.md) - the format of the addresses of the report
+
+## Implementation Notes
+
+```java
+Renamer renamer = new Renamer(space, RenameOptions.defaults());
+renamer.renameClass("com/x/Foo", "a");                           // binary names (§4.2.1)
+renamer.renamePackage("com/x", "p");
+
+RenameReport report = renamer.check();                           // nothing changes
+if (!report.hasErrors()) {
+    report = renamer.apply();                                    // all or nothing
+}
+for (RenameProblem problem : report.problems()) {                // code, ERROR or WARNING, message, address
+    System.out.println(problem);
+}
+for (RenameChange change : report.renames()) {                   // what the set renamed
+    System.out.println(change.kind() + " " + change.oldKey() + " -> " + change.newKey());
+}
+JarWriteReport writeReport = space.write(Path.of("out.jar"));
+```
+
+The example below copies its own class file into a directory, loads the directory as a
+space, renames the class, writes the space to a jar and loads the renamed class from
+that jar. It is compiled and executed by `DocumentationTest`
+(`src/test/java/annotate4j/classfile/tests/docs/DocumentationTest.java`), so it always
+matches the current public API:
+
+```java
+import annotate4j.classfile.rename.RenameOptions;
+import annotate4j.classfile.rename.RenameReport;
+import annotate4j.classfile.rename.Renamer;
+import annotate4j.classfile.space.ClassSpace;
+
+import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class RenameExample {
+
+    public static String describe() {
+        return "renamed";
+    }
+
+    public static void main(String[] args) throws Exception {
+        // a directory with one class file: the class file of this example
+        Path work = Files.createTempDirectory("rename-example");
+        Path classes = Files.createDirectories(work.resolve("classes"));
+        try (InputStream in = RenameExample.class.getResourceAsStream("RenameExample.class")) {
+            Files.write(classes.resolve("RenameExample.class"), in.readAllBytes());
+        }
+
+        ClassSpace space = ClassSpace.load(classes);
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameClass("RenameExample", "Renamed");
+        RenameReport report = renamer.check();
+        if (report.hasErrors()) {
+            throw new AssertionError("the renaming is refused: " + report.problems());
+        }
+        report = renamer.apply();
+        Path jar = work.resolve("out.jar");
+        space.write(jar);
+
+        // the renamed class is loaded from the jar, and from nowhere else
+        URL[] urls = {jar.toUri().toURL()};
+        try (URLClassLoader loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
+            Class<?> renamed = Class.forName("Renamed", true, loader);
+            String described = (String) renamed.getMethod("describe").invoke(null);
+            System.out.println(renamed.getName() + " is " + described + "; " + report.renames().get(0).oldKey()
+                    + " is now " + report.renames().get(0).newKey());
+        }
+    }
+}
+```
+
+---
+*Last updated: 2026-12-08*
+*Areas: annotate4j.classfile.rename*

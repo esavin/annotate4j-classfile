@@ -1,0 +1,158 @@
+package annotate4j.classfile.rename;
+
+import annotate4j.classfile.link.FileSites;
+import annotate4j.classfile.link.ReferenceSite;
+import annotate4j.classfile.pool.PoolEditor;
+import annotate4j.classfile.space.ClassFileEntry;
+import annotate4j.classfile.structure.constantpool.ClassInfo;
+import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedMap;
+import java.util.TreeMap;
+
+/**
+ * What the plan changes in one class file (section 4.5 of the plan): the texts that are
+ * changed in place, and the sites that are pointed at another entry or at another name.
+ * A site is named by its position among the sites of the file, never by an object of the
+ * model, so that one and the same plan is applied to the model of the space and to a
+ * copy of it — the rehearsal of the final state applies the plan to a copy before the
+ * first mutation of the model. The changes are made in a fixed order: the texts in place
+ * by ascending index, then the sites in the order of the file. Not one byte of a
+ * {@code code[]} array and not one {@code attribute_length} changes: an entry is changed
+ * in place, or copied at the end of the pool and the site is pointed at the copy.
+ *
+ * @author Eugene Savin
+ */
+final class FilePlan {
+
+    /** How a site is written. */
+    private enum How {
+        /** The site is pointed at the entry of the text. */
+        REDIRECT,
+        /** The {@code name_index} of the {@code CONSTANT_Class_info} entry is pointed at the entry of the binary name. */
+        CLASS_NAME
+    }
+
+    /**
+     * One site to write.
+     *
+     * @param position   the position of the site among the sites of the file, from 0
+     * @param how        how it is written
+     * @param classIndex for {@link How#CLASS_NAME}: the index of the {@code CONSTANT_Class_info} entry, from 1
+     * @param text       the text the site is to hold
+     */
+    private record Redirection(int position, How how, int classIndex, String text) {
+    }
+
+    private final ClassFileEntry entry;
+    private final String className;
+    /** The texts changed in place, by the index of the entry. */
+    private final SortedMap<Integer, String> inPlace = new TreeMap<Integer, String>();
+    private final List<Redirection> redirections = new ArrayList<Redirection>();
+    private int additions;
+
+    FilePlan(ClassFileEntry entry, String className) {
+        this.entry = entry;
+        this.className = className;
+    }
+
+    /**
+     * The class file the plan changes.
+     *
+     * @return the entry
+     */
+    ClassFileEntry entry() {
+        return entry;
+    }
+
+    /**
+     * The binary name of the class of the file after the plan.
+     *
+     * @return the name; the name of the file when its class is not renamed
+     */
+    String className() {
+        return className;
+    }
+
+    /**
+     * Whether the plan changes anything in the file.
+     *
+     * @return {@code true} when a text or a site changes
+     */
+    boolean isChanged() {
+        return !inPlace.isEmpty() || !redirections.isEmpty();
+    }
+
+    /**
+     * How many entries the plan adds to the constant pool of the file.
+     *
+     * @return the number of entries to add
+     */
+    int additions() {
+        return additions;
+    }
+
+    /** Changes the text of an entry in place. */
+    void textInPlace(int utf8Index, String text) {
+        inPlace.put(utf8Index, text);
+    }
+
+    /** Points a site at the entry of the text; the entry is one the pool holds or one it gains. */
+    void redirect(int position, String text) {
+        redirections.add(new Redirection(position, How.REDIRECT, 0, text));
+    }
+
+    /** Points the {@code name_index} of a class entry at the entry of the binary name. */
+    void className(int position, int classIndex, String name) {
+        redirections.add(new Redirection(position, How.CLASS_NAME, classIndex, name));
+    }
+
+    /**
+     * Says how many entries the plan adds to the pool of the file: what the virtual pool
+     * of the planning counted.
+     *
+     * @param count the number of entries to add
+     */
+    void additions(int count) {
+        additions = count;
+    }
+
+    /**
+     * Makes the changes with the editor of the pool of the model the sites belong to.
+     *
+     * @param editor the editor of the constant pool of the model
+     * @param sites  what the linker found in that model: the sites by their position
+     */
+    void apply(PoolEditor editor, FileSites sites) {
+        for (Map.Entry<Integer, String> text : inPlace.entrySet()) {
+            editor.setText(text.getKey(), text.getValue());
+        }
+        Map<Object, Integer> classIndexes = null;
+        for (Redirection redirection : redirections) {
+            ReferenceSite site = sites.sites().get(redirection.position());
+            if (redirection.how() == How.CLASS_NAME) {
+                if (classIndexes == null) {
+                    classIndexes = classIndexes(sites.entry().classFile().getConstantPoolList());
+                }
+                editor.setClassName(classIndexes.get(site.owner()), redirection.text());
+            } else {
+                editor.redirect(site, editor.utf8(redirection.text()));
+            }
+        }
+    }
+
+    /** The positions of the class entries of a pool, by the entry object. */
+    private static Map<Object, Integer> classIndexes(List<ConstantPoolItem> pool) {
+        Map<Object, Integer> indexes = new IdentityHashMap<Object, Integer>();
+        for (int i = 0; i < pool.size(); i++) {
+            if (pool.get(i) instanceof ClassInfo) {
+                indexes.put(pool.get(i), i + 1);
+            }
+        }
+        return indexes;
+    }
+}

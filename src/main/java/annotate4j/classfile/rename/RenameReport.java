@@ -1,5 +1,6 @@
 package annotate4j.classfile.rename;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -13,7 +14,17 @@ import java.util.List;
  */
 public final class RenameReport {
 
-    RenameReport() {
+    private final List<RenameProblem> problems;
+    private final List<RenameChange> renames;
+
+    RenameReport(List<RenameProblem> problems, List<RenameChange> renames) {
+        this.problems = List.copyOf(problems);
+        this.renames = List.copyOf(renames);
+    }
+
+    /** The empty report of a set without requests. */
+    static RenameReport empty() {
+        return new RenameReport(List.of(), List.of());
     }
 
     /**
@@ -23,7 +34,7 @@ public final class RenameReport {
      * @return the problems; empty when there are none
      */
     public List<RenameProblem> problems() {
-        throw new UnsupportedOperationException("RenameReport comes with plan task 5.1");
+        return problems;
     }
 
     /**
@@ -32,7 +43,7 @@ public final class RenameReport {
      * @return the renames; empty when nothing is renamed
      */
     public List<RenameChange> renames() {
-        throw new UnsupportedOperationException("RenameReport comes with plan task 5.1");
+        return renames;
     }
 
     /**
@@ -41,7 +52,12 @@ public final class RenameReport {
      * @return {@code true} when there is at least one error
      */
     public boolean hasErrors() {
-        throw new UnsupportedOperationException("RenameReport comes with plan task 5.1");
+        for (RenameProblem problem : problems) {
+            if (problem.isError()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -50,6 +66,33 @@ public final class RenameReport {
      * @return {@code true} when there is at least one warning
      */
     public boolean hasWarnings() {
-        throw new UnsupportedOperationException("RenameReport comes with plan task 5.1");
+        for (RenameProblem problem : problems) {
+            if (!problem.isError()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The problems of the report with a code.
+     *
+     * @param code the code of the problems
+     * @return the problems with the code, in the order of the report
+     */
+    public List<RenameProblem> problems(String code) {
+        List<RenameProblem> found = new ArrayList<RenameProblem>();
+        for (RenameProblem problem : problems) {
+            if (problem.code().equals(code)) {
+                found.add(problem);
+            }
+        }
+        return found;
+    }
+
+    @Override
+    public String toString() {
+        return (problems.isEmpty() ? "no problems" : String.join("\n", problems.stream().map(RenameProblem::toString).toList()))
+                + "; " + renames.size() + " rename" + (renames.size() == 1 ? "" : "s");
     }
 }

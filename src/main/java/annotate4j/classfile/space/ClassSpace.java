@@ -32,8 +32,10 @@ import java.util.Optional;
  * {@link #entries()} are read-only. A change of a model is not seen by the space until it
  * is announced with {@link #markChanged(ClassFileEntry)}, which advances the
  * {@link #versionStamp()} — the number every cached analysis of the space compares its
- * stamp with. Changing a model by hand without announcing it is not supported: it
- * bypasses the stamp and the flag that makes the jar writer write the model.
+ * stamp with; a class renamed through its model is announced with
+ * {@link #renameNode(String, String)}. Changing a model by hand without announcing it is
+ * not supported: it bypasses the stamp and the flag that makes the jar writer write the
+ * model.
  * <p>
  * <b>Adding a source is all or nothing.</b> {@link #add} and {@link #addClasses} read and
  * check the whole source before anything is attached; when the source fails — a class
@@ -223,6 +225,54 @@ public final class ClassSpace {
         }
         entry.markChanged();
         versionStamp++;
+    }
+
+    /**
+     * Announces that the class of a node was renamed through its models: every file of
+     * the node must already declare the new name — the renaming mechanism changes the
+     * {@code this_class} entry of every file first and announces the node afterwards.
+     * From now on the node is found under the new name and under no other; it keeps its
+     * place among the nodes and its files; the stamp of the space advances. A module can
+     * not be renamed: its name is the name of the module it declares.
+     *
+     * @param oldName the name the node is found under
+     * @param newName the name every file of the node declares
+     * @throws IllegalArgumentException when the space holds no class under the old name,
+     *                                  when it holds a node under the new name, or when a
+     *                                  file of the node does not declare the new name
+     */
+    public void renameNode(String oldName, String newName) {
+        Objects.requireNonNull(oldName, "oldName");
+        Objects.requireNonNull(newName, "newName");
+        ClassNode node = nodes.get(oldName);
+        if (node == null || node.isModule()) {
+            throw new IllegalArgumentException("the space holds no class named " + oldName);
+        }
+        if (oldName.equals(newName)) {
+            return;
+        }
+        if (nodes.containsKey(newName)) {
+            throw new IllegalArgumentException("the space holds a node named " + newName + " already: " + nodes.get(newName));
+        }
+        for (ClassFileEntry file : node.files()) {
+            if (!newName.equals(file.binaryName())) {
+                throw new IllegalArgumentException("the " + kind(file) + " of " + file.location() + " declares "
+                        + file.binaryName() + ", not the new name " + newName + ": every file of the class must declare"
+                        + " the new name before its node is renamed");
+            }
+        }
+        // the node keeps its place among the nodes: the map is rebuilt with the one key changed
+        List<Map.Entry<String, ClassNode>> order = new ArrayList<Map.Entry<String, ClassNode>>(nodes.entrySet());
+        nodes.clear();
+        for (Map.Entry<String, ClassNode> entry : order) {
+            nodes.put(entry.getKey().equals(oldName) ? newName : entry.getKey(), entry.getValue());
+        }
+        node.rename(newName);
+        versionStamp++;
+    }
+
+    private static String kind(ClassFileEntry file) {
+        return file.isModule() ? "module descriptor" : "class";
     }
 
     /**

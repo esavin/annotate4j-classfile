@@ -174,6 +174,9 @@ address.
 - `SiteAddress` is the path from the class file to the structure; `enclosing(Class)`
   gives the nearest structure of a class on it — the `Code` attribute of an instruction,
   the method of a local variable table.
+- `ReferenceSite.where(entry)` is the class file a location starts with — the binary name
+  with its multi-release identity and the place it comes from — on its own: the renaming
+  uses it as the address of a class in the problems of its requests.
 
 **API / Interface:**
 ```java
@@ -182,6 +185,7 @@ public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, S
 public boolean isInstruction()
 public String location()
 public <T> T enclosing(Class<T> type)
+public static String where(ClassFileEntry entry)
 ```
 ```java
 public SiteAddress parent()

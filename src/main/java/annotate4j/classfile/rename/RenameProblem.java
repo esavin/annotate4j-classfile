@@ -43,4 +43,9 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public boolean isError() {
         return severity == Severity.ERROR;
     }
+
+    @Override
+    public String toString() {
+        return code + " " + location + ": " + message;
+    }
 }

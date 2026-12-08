@@ -20,8 +20,9 @@ every descriptor and every signature of every corpus file is read and comes back
 from the identity (`src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java`).
 The reference linker has a document of its own
 ([Reference Linker](./04-reference-linker.md)), and so has the pool editor
-([Pool Editor](./05-pool-editor.md)); the edit plan and the `Renamer` are added here with
-the plan tasks that build them.
+([Pool Editor](./05-pool-editor.md)). The rest of the mechanism is described here, as the
+plan tasks build it: the `Renamer` with its requests and the edit plan of a set of them
+(plan task 5.1).
 
 ## Architecture / Components
 
@@ -121,6 +122,99 @@ public static Optional<List<String>> classNames(String signature)
 public static Optional<String> rewrite(String signature, UnaryOperator<String> classNames)
 ```
 
+### Renamer — the entry point of the renaming
+**File:** src/main/java/annotate4j/classfile/rename/Renamer.java
+**Purpose:** one object holds the requests made against one state of a class space;
+`check()` reports what the set would do and changes nothing, `apply()` makes the renaming,
+all of it or nothing.
+**Features:**
+- `renameClass(oldName, newName)` and `renamePackage(oldPackage, newPackage)` note a
+  request; a request `old == new` is not a request.
+- The set is bound to the version stamp of the space at its first request. A later
+  request, `check()` and `apply()` compare the stamp of the space with it and throw an
+  `IllegalStateException` when the space changed by another hand in between.
+- `check()` builds the plan of the set once for the stamp and keeps it; `apply()` at the
+  same stamp uses that plan. A new request drops the plan.
+- `apply()` refuses a set with an error — the report says why and the requests stay —,
+  and otherwise performs the plan: every changed file through a pool editor of its own,
+  and only when every file is done the entries are marked as changed with the space and
+  the nodes are renamed with `ClassSpace.renameNode(String, String)`. Then the requests
+  are consumed and the renamer takes the next ones against the new state.
+- A failure while a file is applied takes the changes of every file back, from the last
+  file to the first, with the undo log of the editors (`PoolEditor.undo()`), and throws
+  the failure on: the stamp of the space and the flag of every entry were not touched yet.
+- The constructor without a provider reads the classes outside the space through the
+  linker of the space — the platform of the running virtual machine —; the constructor
+  with an `ExternalDeclarationProvider` builds a linker of its own with that provider.
+
+**API / Interface:**
+```java
+public Renamer(ClassSpace space, RenameOptions options)
+public Renamer(ClassSpace space, RenameOptions options, ExternalDeclarationProvider externals)
+public Renamer renameClass(String oldName, String newName)
+public Renamer renamePackage(String oldPackage, String newPackage)
+public RenameReport check()
+public RenameReport apply()
+```
+
+### Request and Requests — the set of requests and its resolution
+**File:** src/main/java/annotate4j/classfile/rename/Request.java, src/main/java/annotate4j/classfile/rename/Requests.java
+**Purpose:** a request is a class with its new binary name or a package with its new one;
+`Requests.resolve` turns the requests of a set into the final names of the classes, read
+against the space the requests were made against.
+**Features:**
+- A package request covers every class whose binary name is the package followed by a
+  slash and the rest of the name — the classes of the packages below it among them —; the
+  empty package is the package of the classes without a slash.
+- The first request for a class is the one the report follows; a second that asks another
+  name is `E-REQUEST-CONFLICT`. A class or a package the space does not hold is
+  `E-UNKNOWN-TARGET`.
+- A new name that is the name of a node of the space is `E-NAME-TAKEN`, whether or not
+  that class is renamed by the same set: a chain `A → B, B → C` and a cycle
+  `A → B, B → A` are refused this way, and no request is ever applied to the result of
+  another. Two classes that would end under one name are `E-NAME-TAKEN` too.
+- The final names come out in the order of the nodes of the space, whatever the order of
+  the requests, as a `ClassRenames` (src/main/java/annotate4j/classfile/rename/ClassRenames.java):
+  the old name to the new one, with the way back.
+
+### EditPlan — the plan of a set
+**File:** src/main/java/annotate4j/classfile/rename/EditPlan.java
+**Purpose:** everything a set changes, computed before the first mutation: the final names
+of the classes, a `FilePlan` for every class file the set touches, and the report.
+**Features:**
+- `EditPlan.build(linker, requests)` resolves the requests, lists the renamings of the
+  classes in the order of the nodes, and — when the requests themselves are not at fault —
+  plans every class file of the space in the order of the entries; a file nothing changes
+  gets no plan and is written from its original bytes.
+- The plan names a site by its position among the sites of its file and never by an object
+  of the model, so that one and the same plan is applied to the model of the space and to
+  a copy of it.
+- Not one index moves. A text that is read as a type and as nothing else — the question
+  of `FileSites.editableInPlace(int)` — is changed in place with `PoolEditor.setText`;
+  every other text is left as it is and the sites that read it as a type are pointed at
+  the entry of the new text with `PoolEditor.setClassName` or `PoolEditor.redirect`.
+- The decisions are made on the final state of the pool, through the `VirtualPool` of the
+  file: an entry changed in place is found under its new text and under no other from then
+  on, and a site wanting a text is pointed at an entry whose final text is that text —
+  never at an entry that is about to say something else.
+
+### FilePlan and VirtualPool — the change of one class file
+**File:** src/main/java/annotate4j/classfile/rename/FilePlan.java, src/main/java/annotate4j/classfile/rename/VirtualPool.java
+**Purpose:** what the plan changes in one class file and how many entries its pool gains.
+**Features:**
+- A `FilePlan` holds the texts changed in place, by the index of their entry, and the
+  sites to write, in the order of the file; `apply(editor, sites)` makes the changes with
+  the editor of the pool of the model the sites belong to: the texts in place first, by
+  ascending index, then the sites.
+- A `VirtualPool` is the pool as the plan leaves it: the final text of every `Utf8` entry
+  and the entries the plan adds. `need(text)` gives the entry a site wanting the text is
+  pointed at — the first whose final text is the text, or the next position of the pool —
+  and `additions()` counts what the pool gains, so that the plan knows before the first
+  byte changes whether the pool can hold it.
+- The pool editor adds the entries of a set in the order of their first need, the order
+  the virtual pool gives them their positions in: the positions of the plan are the ones
+  the editor gives.
+
 ## Design Decisions
 
 - **The JDK is the oracle of the encoding.** `DataOutputStream.writeUTF` writes exactly the
@@ -157,12 +251,48 @@ public static Optional<String> rewrite(String signature, UnaryOperator<String> c
   `L<binary name><own arguments>;` has no place for the type arguments of its outer classes;
   they are dropped. The result is a rawer signature of the same class — valid, with less
   information — where keeping the suffix form would keep the old name.
+- **A stale set is an exception, not a report.** When the space changed by another hand
+  between a request and `check()` or `apply()`, the names of the requests were read
+  against a state that is no more: the renamer throws an `IllegalStateException` naming
+  both stamps — at the request made after the change, at `check()` and at `apply()` —
+  rather than reporting a problem of a request the user did not make against that state.
+  The set belongs to a new `Renamer`; nothing is applied.
+- **The requests are consumed by a successful application only.** A set with an error
+  keeps its requests, so that the report can be asked for again; a successful `apply()`
+  clears them and the renamer takes the next set against the new state.
+- **The stamp moves after the last file, not during the first.** The application marks
+  every changed entry and renames every node only when every pool editor is done: a
+  failure on the way finds the stamp of the space and the flag of every entry as they
+  were, and the undo log of the editors restores the models object by object (decision
+  D18 of the plan).
+- **A plan names sites by position.** The rehearsal of the final state applies the plan
+  to a copy of a model; objects of the model would belong to the original only. The
+  position among the sites of a file is the same in a copy: the walk follows the types of
+  the model and the order of the fields, and the texts of the pool do not move a site.
+- **The taken names are judged against the original space.** Allowing `A → B` together
+  with `B → C` would be a swap the files could not be written consistently in one pass
+  without a temporary name, and the plan refuses it conservatively (section 4.6 of the
+  plan): a name is taken if the space the requests were made against holds it, whether or
+  not its owner is renamed by the same set.
 
 ## Source Files
 
+- src/main/java/annotate4j/classfile/rename/Renamer.java - the renaming mechanism: the requests, `check()`, `apply()`
+- src/main/java/annotate4j/classfile/rename/Request.java - a request of a set: a class or a package
+- src/main/java/annotate4j/classfile/rename/Requests.java - the resolution of the requests into the final names of the classes
+- src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes of a set
+- src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
+- src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
+- src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a class file as the plan leaves it
+- src/main/java/annotate4j/classfile/rename/RenameOptions.java - the options of the renaming
+- src/main/java/annotate4j/classfile/rename/RenameReport.java - the report of a set of requests
+- src/main/java/annotate4j/classfile/rename/RenameChange.java - one renaming the set makes
+- src/main/java/annotate4j/classfile/rename/RenameProblem.java - one problem of the renaming
 - src/main/java/annotate4j/classfile/utils/ModifiedUtf8.java - the modified UTF-8 of section 4.4.7, decoding and encoding
 - src/main/java/annotate4j/classfile/utils/Descriptors.java - the class names inside a descriptor, by the grammar of section 4.3
 - src/main/java/annotate4j/classfile/utils/Signatures.java - the class names inside a signature, by the grammar of section 4.7.9.1
+- src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
+- src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes
 - src/test/java/annotate4j/classfile/utils/DescriptorsTest.java - TestNG test: the forms of a descriptor, the names in their order, the texts that are not read
@@ -173,4 +303,4 @@ public static Optional<String> rewrite(String signature, UnaryOperator<String> c
 ---
 
 *Last updated: 2026-12-08*
-*Areas: annotate4j.classfile.utils*
+*Areas: annotate4j.classfile.utils, annotate4j.classfile.rename*

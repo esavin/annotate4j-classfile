@@ -66,7 +66,7 @@ public record ReferenceSite(ClassFileEntry entry, SiteKind kind, Object owner, S
      * @return {@code org/yaml/snakeyaml/nodes/Node@base (<source>!<path>)}, or
      *         {@code com/x/Foo@base (added by hand)} for a model that was added by hand
      */
-    static String where(ClassFileEntry entry) {
+    public static String where(ClassFileEntry entry) {
         return entry.binaryName() + "@" + (entry.version() == 0 ? "base" : Integer.toString(entry.version()))
                 + (entry.source().isPresent() ? " (" + entry.location() + ")" : " " + entry.location());
     }

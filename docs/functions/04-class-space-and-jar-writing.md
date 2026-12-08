@@ -72,8 +72,13 @@ models and everything else as it was stored.
   missing source is a `NoSuchFileException`.
 - **The version stamp.** `versionStamp()` grows with every change of the space — a
   source added, a class added by hand, a model marked as changed with
-  `markChanged(ClassFileEntry)`. The space owns its models: a change of a model is not
-  seen by the space until it is announced.
+  `markChanged(ClassFileEntry)`, a class renamed through its models and announced with
+  `renameNode(String, String)`. The space owns its models: a change of a model is not
+  seen by the space until it is announced. `renameNode(oldName, newName)` is what the
+  renaming mechanism ([Renaming](./06-renaming.md)) calls after it changed the
+  `this_class` entry of every file of a class: from then on the node is found under the
+  new name and under no other, at the same place among the nodes with the same files, and
+  every file of the node must already declare the new name.
 
 ## Writing a Jar
 
@@ -224,5 +229,5 @@ public class WriteJarExample {
 ```
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*
 *Areas: annotate4j.classfile.space*

@@ -1,7 +1,14 @@
 package annotate4j.classfile.rename;
 
 import annotate4j.classfile.link.ExternalDeclarationProvider;
+import annotate4j.classfile.link.Linker;
+import annotate4j.classfile.pool.PoolEditor;
+import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * The renaming mechanism (section 4.6 of the plan): one object holds a set of requests
@@ -19,24 +26,56 @@ import annotate4j.classfile.space.ClassSpace;
  * </pre>
  * <p>
  * <b>The requests are made against the space as it was.</b> Every name a request spells
- * is resolved against the state of the space at the version stamp of the first request:
- * the transformations do not cascade — a request {@code A → B} is never applied to the
- * result of a request {@code B → C} —, and a name that is taken in that state stays
- * taken for every request, even when its owner is renamed too. When the space changes
- * by another hand between a request and {@code check()} or {@code apply()}, the two
- * refuse with an {@code IllegalStateException}: the requests were made against a state
- * that is no more. A successful {@code apply()} consumes the requests; an unsuccessful
- * one leaves them, the space and its stamp as they were.
+ * is resolved against the state of the space at the version stamp of the first request of
+ * the set: the transformations do not cascade — a request {@code A → B} is never applied
+ * to the result of a request {@code B → C} —, and a name that is taken in that state
+ * stays taken for every request, even when its owner is renamed too. When the space
+ * changes by another hand between a request and {@code check()} or {@code apply()}, the
+ * two refuse with an {@code IllegalStateException}: the requests were made against a
+ * state that is no more, and belong to a new {@code Renamer}. A successful
+ * {@code apply()} consumes the requests, and the renamer takes the next ones against the
+ * new state; an unsuccessful one leaves the requests, the space and its stamp as they
+ * were.
  * <p>
- * <b>All or nothing.</b> The plan of the set — every text, every index, every new entry
- * of every constant pool, the paths of the output — is built and checked before the
- * first byte is changed; the application only performs what was checked, and a failure
- * on the way takes every change back. The models are not copied and not swapped: the
- * objects of the models keep their identity.
+ * <b>All or nothing.</b> The plan of the set — every text, every site, every entry every
+ * pool gains, the paths of the output — is built and checked before the first byte is
+ * changed; the application only performs what was checked, through the pool editor of
+ * every file, and a failure on the way takes every change of every file back, in the
+ * inverse order of their making. The models are not copied and not swapped: the objects
+ * of the models keep their identity. Only when every file is changed are the entries
+ * marked as changed and the nodes renamed, so a failed application leaves the stamp of
+ * the space and the flag of every entry as they were.
  *
  * @author Eugene Savin
  */
 public final class Renamer {
+
+    /**
+     * The seam of the tests: what happens after the plan was applied to a class file.
+     * The tests inject a failure with it to see the changes of the files before it taken
+     * back.
+     */
+    interface Hook {
+
+        /** Called after the plan was applied to a class file of the space. */
+        default void afterFile(ClassFileEntry entry) {
+        }
+    }
+
+    private final ClassSpace space;
+    private final RenameOptions options;
+    /** Where the classes outside the space are read; {@code null} for the platform of the running virtual machine. */
+    private final ExternalDeclarationProvider externals;
+    private final List<Request> requests = new ArrayList<Request>();
+    /** The version stamp of the space the requests were made against; {@code null} while there is no request. */
+    private Long stamp;
+    /** The plan of the requests for the stamp; built once and used again at the same stamp. */
+    private EditPlan plan;
+    private int plansBuilt;
+    /** The linker of the stamp when the provider of the external declarations is given. */
+    private Linker own;
+    private Hook hook = new Hook() {
+    };
 
     /**
      * The renamer of a space: the classes the space does not hold are read from the
@@ -46,7 +85,7 @@ public final class Renamer {
      * @param options the options
      */
     public Renamer(ClassSpace space, RenameOptions options) {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        this(space, options, null);
     }
 
     /**
@@ -58,7 +97,9 @@ public final class Renamer {
      * @param externals where the classes the space does not hold are read
      */
     public Renamer(ClassSpace space, RenameOptions options, ExternalDeclarationProvider externals) {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        this.space = Objects.requireNonNull(space, "space");
+        this.options = Objects.requireNonNull(options, "options");
+        this.externals = externals;
     }
 
     /**
@@ -70,19 +111,31 @@ public final class Renamer {
      * @return this renamer
      */
     public Renamer renameClass(String oldName, String newName) {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        Objects.requireNonNull(oldName, "oldName");
+        Objects.requireNonNull(newName, "newName");
+        if (oldName.equals(newName)) {
+            return this;            // a request that changes nothing is not a request
+        }
+        add(new ClassRequest(oldName, newName));
+        return this;
     }
 
     /**
-     * Requests that a package is renamed: every class of the package, and of its
-     * subpackages, is renamed into the new package.
+     * Requests that a package is renamed: every class of the package, and of every
+     * package below it, gets the new package in the place of the old one.
      *
      * @param oldPackage the package, the prefix of the binary names of its classes
      * @param newPackage the new package
      * @return this renamer
      */
     public Renamer renamePackage(String oldPackage, String newPackage) {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        Objects.requireNonNull(oldPackage, "oldPackage");
+        Objects.requireNonNull(newPackage, "newPackage");
+        if (oldPackage.equals(newPackage)) {
+            return this;
+        }
+        add(new PackageRequest(oldPackage, newPackage));
+        return this;
     }
 
     /**
@@ -91,9 +144,13 @@ public final class Renamer {
      * again by {@link #apply()} and by the next {@code check()} at the same stamp.
      *
      * @return the report of the requests
+     * @throws IllegalStateException when the space changed since the requests were made
      */
     public RenameReport check() {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        if (stamp == null) {
+            return RenameReport.empty();
+        }
+        return plan().report();
     }
 
     /**
@@ -101,19 +158,120 @@ public final class Renamer {
      * {@link #check()} before, it builds the plan itself; a set with an error changes
      * nothing and its report says why.
      *
-     * @return the report of the applied set
+     * @return the report of the set
+     * @throws IllegalStateException when the space changed since the requests were made
      */
     public RenameReport apply() {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        if (stamp == null) {
+            return RenameReport.empty();
+        }
+        EditPlan current = plan();
+        if (current.hasErrors()) {
+            return current.report();        // the requests stay for the analysis
+        }
+        Linker linker = linker();
+        List<PoolEditor> editors = new ArrayList<PoolEditor>(current.files().size());
+        try {
+            for (FilePlan file : current.files()) {
+                PoolEditor editor = new PoolEditor(file.entry().classFile(), linker.file(file.entry()));
+                file.apply(editor, linker.file(file.entry()));
+                editors.add(editor);
+                hook.afterFile(file.entry());
+            }
+        } catch (RuntimeException failure) {
+            // the undo log of decision D18: the changes of the files are taken back in the inverse order
+            RuntimeException taken = takeBack(editors);
+            if (taken != null) {
+                failure.addSuppressed(taken);
+            }
+            throw failure;
+        }
+        // every file is changed: from now on the space sees it
+        for (FilePlan file : current.files()) {
+            space.markChanged(file.entry());
+        }
+        for (String old : current.names().olds()) {
+            space.renameNode(old, current.names().of(old));
+        }
+        // the requests are consumed; the next ones are made against the new state
+        requests.clear();
+        plan = null;
+        stamp = null;
+        return current.report();
     }
 
-    /** The plan of the requests for the current stamp, built when it is asked for the first time; the tests look at it. */
+    /** Takes the changes of every editor back, from the last file to the first; what could not be taken back. */
+    private static RuntimeException takeBack(List<PoolEditor> editors) {
+        RuntimeException failure = null;
+        for (int i = editors.size() - 1; i >= 0; i--) {
+            try {
+                editors.get(i).undo();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        return failure;
+    }
+
+    /** Notes a request against the current state of the space. */
+    private void add(Request request) {
+        long current = space.versionStamp();
+        if (stamp == null) {
+            stamp = current;
+        } else if (stamp != current) {
+            throw stale();
+        }
+        requests.add(request);
+        plan = null;
+    }
+
+    /** The plan of the requests: the one built for the stamp, or a new one. */
     EditPlan plan() {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        long current = space.versionStamp();
+        if (stamp == null) {
+            return null;
+        }
+        if (stamp != current) {
+            throw stale();
+        }
+        if (plan == null) {
+            plan = EditPlan.build(linker(), List.copyOf(requests));
+            plansBuilt++;
+        }
+        return plan;
     }
 
-    /** How many plans this renamer built; the tests check that a plan is built once per stamp. */
+    /** How many plans this renamer built. */
     int plansBuilt() {
-        throw new UnsupportedOperationException("Renamer comes with plan task 5.1");
+        return plansBuilt;
+    }
+
+    private IllegalStateException stale() {
+        return new IllegalStateException("the class space changed since the requests were made: they were made against its"
+                + " version " + stamp + " and it is at version " + space.versionStamp() + " now; make the requests again"
+                + " with a new Renamer");
+    }
+
+    /** The linker of the space at its current stamp: the one of the space, or the one with the given provider. */
+    private Linker linker() {
+        if (externals == null) {
+            return space.linker();
+        }
+        Linker current = own;
+        if (current == null || current.versionStamp() != space.versionStamp()) {
+            current = new Linker(space, externals);
+            own = current;
+        }
+        return current;
+    }
+
+    /** Gives the renamer its hook; the tests inject their failures with it. */
+    Renamer hook(Hook hook) {
+        this.hook = Objects.requireNonNull(hook, "hook");
+        return this;
     }
 }
