@@ -465,6 +465,46 @@ public class WarningsTest {
     }
 
     @Test
+    public void testAResourceThatNamesAClassAsAPackageAndASimpleNameIsReported() throws Exception {
+        // the way a Kotlin module file lists the classes of a package: the package, then the simple names
+        Path classes = ClassFileFixtures.compileDirectory(Map.of(
+                "kotlin/collections/CollectionsKt.java", "package kotlin.collections; public class CollectionsKt { }",
+                "kotlin/collections/CollectionsKt___CollectionsKt.java",
+                "package kotlin.collections; public class CollectionsKt___CollectionsKt { }",
+                "kotlin/LazyKt.java", "package kotlin; public class LazyKt { }"), "--release", "8");
+        ClassSpace space = RenameFixtures.spaceOf(List.of(
+                JarFixtures.file("META-INF/kotlin-stdlib.kotlin_module", withNames("kotlin", "LazyKt", "kotlin.collections",
+                        "CollectionsKt", "CollectionsKt___CollectionsKt", "Nope")),
+                JarFixtures.file("kotlin/collections/CollectionsKt.class", Files.readAllBytes(classes.resolve("kotlin/collections/CollectionsKt.class"))),
+                JarFixtures.file("kotlin/collections/CollectionsKt___CollectionsKt.class",
+                        Files.readAllBytes(classes.resolve("kotlin/collections/CollectionsKt___CollectionsKt.class"))),
+                JarFixtures.file("kotlin/LazyKt.class", Files.readAllBytes(classes.resolve("kotlin/LazyKt.class")))));
+
+        RenameReport report = new Renamer(space, RenameOptions.defaults())
+                .renameClass("kotlin/collections/CollectionsKt", "k/CKt")
+                .renameClass("kotlin/collections/CollectionsKt___CollectionsKt", "k/CKt___CKt").apply();
+
+        Assert.assertFalse(report.hasErrors(), report.problems().toString());
+        List<RenameProblem> resources = RenameFixtures.problems(report, RenameProblem.RESOURCE_OLD_NAME);
+        Assert.assertEquals(resources.size(), 1, report.problems().toString());
+        Assert.assertEquals(resources.get(0).location(), "META-INF/kotlin-stdlib.kotlin_module");
+        Assert.assertTrue(resources.get(0).message().contains("kotlin/collections/CollectionsKt"), resources.get(0).message());
+        Assert.assertTrue(resources.get(0).message().contains("kotlin/collections/CollectionsKt___CollectionsKt"),
+                "the longer name is not taken for the shorter one: " + resources.get(0).message());
+    }
+
+    /** Length-prefixed names as a binary resource may hold them: the bytes of the name between a zero and a space. */
+    private static byte[] withNames(String... names) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (String name : names) {
+            out.write(0);
+            out.write(name.length());
+            out.writeBytes(name.getBytes(StandardCharsets.UTF_8));
+        }
+        return out.toByteArray();
+    }
+
+    @Test
     public void testABinaryResourceThatNamesNoClassIsNotReported() throws Exception {
         byte[] impl = RenameFixtures.compiled("pkg/Impl", "package pkg; public class Impl { }", "--release", "8");
         ClassSpace space = RenameFixtures.spaceOf(List.of(
