@@ -40,7 +40,33 @@ final class RenameFixtures {
      * @throws IOException when the sources do not compile or the jar cannot be written
      */
     static ClassSpace space(Map<String, String> sources, String... options) throws IOException {
-        return spaceOf(JarFixtures.classFiles(ClassFileFixtures.compileDirectory(sources, options)));
+        return load(jar(sources, options));
+    }
+
+    /**
+     * A jar holding the class files of the sources, under their package paths.
+     *
+     * @param sources the Java sources, a relative file name to its content
+     * @param options the options of the compiler, for example {@code --release 8}
+     * @return the jar
+     * @throws IOException when the sources do not compile or the jar cannot be written
+     */
+    static Path jar(Map<String, String> sources, String... options) throws IOException {
+        return jarOf(JarFixtures.classFiles(ClassFileFixtures.compileDirectory(sources, options)));
+    }
+
+    /**
+     * The bytes of the class file a source declares, compiled when the test runs.
+     *
+     * @param binaryName the binary name of the class: the source is {@code <binary name>.java}
+     * @param source     the Java source, with its {@code package} line
+     * @param options    the options of the compiler, for example {@code --release 8}
+     * @return the bytes of {@code <binary name>.class}
+     * @throws IOException when the source does not compile
+     */
+    static byte[] compiled(String binaryName, String source, String... options) throws IOException {
+        return Files.readAllBytes(ClassFileFixtures.compileDirectory(Map.of(binaryName + ".java", source), options)
+                .resolve(binaryName + ".class"));
     }
 
     /**
@@ -51,13 +77,27 @@ final class RenameFixtures {
      * @throws IOException when the jar cannot be written or read
      */
     static ClassSpace spaceOf(List<JarFixtures.Entry> entries) throws IOException {
+        return load(jarOf(entries));
+    }
+
+    private static Path jarOf(List<JarFixtures.Entry> entries) throws IOException {
         JarFixtures.Jar jar = JarFixtures.jar();
         for (JarFixtures.Entry entry : entries) {
             jar.add(entry);
         }
-        Path directory = Files.createTempDirectory("rename-fixtures");
+        return jar.write(Files.createTempDirectory("rename-fixtures").resolve("source.jar"));
+    }
+
+    /**
+     * A space holding the class files of a jar.
+     *
+     * @param jar the jar
+     * @return the space
+     * @throws IOException when the jar cannot be read
+     */
+    static ClassSpace load(Path jar) throws IOException {
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {
-            return ClassSpace.load(jar.write(directory.resolve("source.jar")));
+            return ClassSpace.load(jar);
         } catch (FieldReadException e) {
             throw new IOException("a class file of the fixture can not be read", e);
         }

@@ -26,6 +26,12 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String REQUEST_CONFLICT = "E-REQUEST-CONFLICT";
     /** The new name of a class is the name of a class of the space, or the new name of another request. */
     public static final String NAME_TAKEN = "E-NAME-TAKEN";
+    /** The new name is not a binary name a class file can spell. */
+    public static final String NAME_INVALID = "E-NAME-INVALID";
+    /** The constant pool of a file can not hold the entries the renaming would add: {@code constant_pool_count} is a {@code u2}. */
+    public static final String POOL_OVERFLOW = "E-POOL-OVERFLOW";
+    /** A text the renaming derives — a descriptor, a signature, a name — needs more than 65 535 bytes in modified UTF-8, the most a {@code CONSTANT_Utf8_info} structure can hold. */
+    public static final String UTF8_TOO_LONG = "E-UTF8-TOO-LONG";
 
     /** The level of a problem. */
     public enum Severity {
