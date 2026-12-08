@@ -76,6 +76,13 @@ warning does not.
   package and names such a class in a package it leaves or enters, extends one, permits
   one as its subclass or shares a nest with one is reported with `W-EXTERNAL-UNKNOWN` at
   the place, naming the class nobody knows. With `strictExternal(true)` these are errors.
+- **A package.** `renamePackage(oldPackage, newPackage)` renames every class of the
+  package and of the packages below it: `renamePackage("com/x", "p")` makes `p/A` of
+  `com/x/A` and `p/sub/B` of `com/x/sub/B`, and the report lists both. A package is
+  spelled the way a binary name spells it, with slashes; the empty string is the default
+  package, as the old one and as the new one. A package the space holds no class of is
+  `E-UNKNOWN-TARGET`. The classes keep their place in the order of the entries, and a
+  renamed class gets its canonical path under the new package.
 - **The requests do not cascade.** Every name a request spells is read against the state
   of the space the requests were made against — the version stamp of the first request of
   the set. A request `A → B` is never applied to the result of a request `B → C`: a name
@@ -218,6 +225,7 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package — access, protected members, method handles, nests, override relations, sealed classes, the unknown outside
 - src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the final state is what the renaming expects, a change the plan does not make turns the oracle red, a difference is named by its kind
+- src/test/java/annotate4j/classfile/rename/PackageRenameTest.java - TestNG test: a package with the packages below it, a package below on its own, the default package, a dotted name
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming

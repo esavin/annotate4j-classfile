@@ -168,7 +168,9 @@ against the space the requests were made against.
 **Features:**
 - A package request covers every class whose binary name is the package followed by a
   slash and the rest of the name — the classes of the packages below it among them —; the
-  empty package is the package of the classes without a slash.
+  empty package is the package of the classes without a slash. `renamePackage("com/x",
+  "p")` makes `p/A` of `com/x/A` and `p/sub/B` of `com/x/sub/B`; a package the space
+  holds no class of is `E-UNKNOWN-TARGET`.
 - The first request for a class is the one the report follows; a second that asks another
   name is `E-REQUEST-CONFLICT`. A class or a package the space does not hold is
   `E-UNKNOWN-TARGET`.
@@ -535,6 +537,7 @@ state.
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package
 - src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the rehearsal of the final state
+- src/test/java/annotate4j/classfile/rename/PackageRenameTest.java - TestNG test: the request that renames a package
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
