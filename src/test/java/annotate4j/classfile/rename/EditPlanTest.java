@@ -275,8 +275,10 @@ public class EditPlanTest {
         // apply() without a check: the plan is built, the last file can not take its entry, nothing is applied
         RenameReport report = renamer.apply();
 
-        Assert.assertEquals(RenameFixtures.codes(report), List.of(RenameProblem.POOL_OVERFLOW), report.problems().toString());
-        RenameProblem problem = report.problems().get(0);
+        // the constant «p/High» the constructor loads is reported too (plan task 5.6): the errors are what blocks the set
+        Assert.assertEquals(RenameFixtures.codes(report).stream().filter(code -> code.startsWith("E-")).toList(),
+                List.of(RenameProblem.POOL_OVERFLOW), report.problems().toString());
+        RenameProblem problem = RenameFixtures.problems(report, RenameProblem.POOL_OVERFLOW).get(0);
         Assert.assertTrue(problem.isError());
         Assert.assertTrue(problem.location().startsWith("sample/Sample@"), problem.location());
         Assert.assertTrue(problem.message().contains("65 534"), problem.message());
@@ -284,8 +286,8 @@ public class EditPlanTest {
         assertNothingChanged(space, bytes);
         Assert.assertNotNull(space.node("p/High"));
         Assert.assertNull(space.node("p/Low"));
-        Assert.assertEquals(RenameFixtures.codes(renamer.check()), List.of(RenameProblem.POOL_OVERFLOW),
-                "the requests stay for the analysis");
+        Assert.assertEquals(RenameFixtures.codes(renamer.check()).stream().filter(code -> code.startsWith("E-")).toList(),
+                List.of(RenameProblem.POOL_OVERFLOW), "the requests stay for the analysis");
     }
 
     @Test
