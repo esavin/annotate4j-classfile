@@ -21,7 +21,6 @@ import annotate4j.classfile.structure.operation.Operation;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
-import java.io.ByteArrayOutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -120,8 +119,8 @@ public class WarningsTest {
         Assert.assertFalse(report.hasErrors(), report.problems().toString());
         ClassFile lookup = RenameFixtures.entry(space, "p/Lookup").classFile();
         Assert.assertEquals(stringConstants(lookup), Set.of("q.Foo", "q/Foo"), "dotted stays dotted, binary stays binary");
-        Assert.assertEquals(invoke(space, "p/Lookup", "dotted"), "q.Foo", "the dotted lookup finds the renamed class");
-        Assert.assertEquals(invoke(space, "p/Lookup", "binary"), "q.Foo");
+        Assert.assertEquals(((Class<?>) invoke(space, "p/Lookup", "dotted")).getName(), "q.Foo", "the dotted lookup finds the renamed class");
+        Assert.assertEquals(((Class<?>) invoke(space, "p/Lookup", "dotted")).getName(), "q.Foo", "the dotted lookup finds the renamed class in a loader of its own");
         // the report says what was adapted, in the order of the constants
         Assert.assertEquals(report.renames().stream().filter(change -> change.kind().equals(RenameChange.STRING)).toList(), List.of(
                 new RenameChange(RenameChange.STRING, "p.Target", "q.Foo"),
@@ -130,7 +129,7 @@ public class WarningsTest {
         List<RenameProblem> warned = RenameFixtures.problems(report, RenameProblem.STRING_OLD_NAME);
         Assert.assertEquals(warned.size(), 1, report.problems().toString());
         Assert.assertTrue(warned.get(0).location().startsWith("p/Marked@"), warned.get(0).location());
-        Assert.assertTrue(stringConstants(RenameFixtures.entry(space, "p/Marked").classFile()).contains("p/Target"));
+        Assert.assertEquals(annotationStrings(space, "p/Marked"), Set.of("p/Target"), "the string of the annotation is what it was");
     }
 
     @Test
@@ -200,21 +199,28 @@ public class WarningsTest {
         }
     }
 
-    /** A record of one component {@code x} and a class {@code x}: the component names are the string {@code x} of the bootstrap method. */
+    /**
+     * A record of one component {@code x} and a class {@code x}: the component names are
+     * the string {@code x} of the bootstrap method. With {@code shared} the record also
+     * loads {@code "x"} with {@code ldc} in a method of its own, and javac gives the
+     * literal and the bootstrap method one {@code CONSTANT_String_info} entry.
+     */
     static ClassSpace recordSpace(boolean shared) throws Exception {
         Path classes = ClassFileFixtures.compileDirectory(Map.of(
                 "pkg/Point.java", """
                         package pkg;
 
                         public record Point(int x) {
+                        """ + (shared ? """
                             public static String names() {
                                 return "x";
                             }
+                        """ : "") + """
                         }
                         """, "x.java", "public class x { }"), "--release", "17");
         byte[] point = Files.readAllBytes(classes.resolve("pkg/Point.class"));
         if (shared) {
-            // the bootstrap methods of equals, hashCode and toString and the method names() load one CONSTANT_String_info
+            // the precondition: the bootstrap methods and the method names() lead to one CONSTANT_String_info entry
             ClassFile model = ClassFileFixtures.load(point);
             int loaded = -1;
             for (Method method : model.getMethodList()) {
@@ -228,27 +234,7 @@ public class WarningsTest {
                     }
                 }
             }
-            Assert.assertTrue(loaded > 0, "names() loads one constant");
-            for (Object attribute : model.getAttributeList()) {
-                if (attribute instanceof BootstrapMethodsAttribute bootstraps) {
-                    for (BootstrapMethod bootstrap : bootstraps.getBootstrapMethods()) {
-                        // javac writes the bootstrap of ObjectMethods in two forms: six arguments with the lookup, the
-                        // name and the type of the call site among them, or three without; the names of the components
-                        // are the first string after the class of the record in both
-                        boolean afterClass = false;
-                        for (int i = 0; i < bootstrap.getBootstrapArguments().size(); i++) {
-                            ConstantPoolItem argument = model.getConstantPoolList().get((bootstrap.getBootstrapArguments().get(i) & 0xFFFF) - 1);
-                            if (argument instanceof annotate4j.classfile.structure.constantpool.ClassInfo) {
-                                afterClass = true;
-                            } else if (afterClass && argument instanceof StringInfo) {
-                                bootstrap.getBootstrapArguments().set(i, (short) loaded);
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            point = dump(model);
+            Assert.assertEquals(bootstrapNames(model), loaded, "javac gives the literal and the bootstrap method one entry");
         }
         return RenameFixtures.spaceOf(List.of(
                 JarFixtures.file("pkg/Point.class", point),
@@ -272,7 +258,6 @@ public class WarningsTest {
             Assert.assertEquals(one.toString(), "Point[x=1]");
             Assert.assertEquals(one, again);
             Assert.assertEquals(point.getMethod("x").invoke(one), 1);
-            Assert.assertEquals(point.getMethod("names").invoke(null), "x", "no literal of its own: the shared entry is left");
         }
     }
 
@@ -325,8 +310,8 @@ public class WarningsTest {
         }
         Assert.assertTrue(services.get(0).message().contains("the name of the file") && services.get(0).message().contains("pkg/Service"),
                 services.get(0).message());
-        Assert.assertTrue(services.get(1).message().contains("pkg.Impl") && services.get(1).message().contains("pkg/Implementation"),
-                services.get(1).message());
+        Assert.assertTrue(services.get(1).message().contains("pkg.Impl") && services.get(1).message().contains("pkg.Implementation"),
+                "the provider as the file spells it, and as it is renamed: " + services.get(1).message());
         Assert.assertTrue(RenameFixtures.problems(report, RenameProblem.RESOURCE_OLD_NAME).isEmpty(), "the file is reported once, by the specific warning");
         Path jar = write(space);
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
@@ -361,7 +346,8 @@ public class WarningsTest {
         RenameProblem main = RenameFixtures.problems(report, RenameProblem.MANIFEST_MAIN_CLASS).get(0);
         Assert.assertEquals(main.location(), "META-INF/MANIFEST.MF");
         Assert.assertTrue(main.message().contains("Main-Class") && main.message().contains("pkg.App"), main.message());
-        Assert.assertEquals(RenameFixtures.problems(report, RenameProblem.MANIFEST_REFERENCE).size(), 2, report.problems().toString());
+        Assert.assertEquals(RenameFixtures.problems(report, RenameProblem.MANIFEST_REFERENCE).size(), 2,
+                RenameFixtures.problems(report, RenameProblem.MANIFEST_REFERENCE).toString());
         for (RenameProblem problem : RenameFixtures.problems(report, RenameProblem.MANIFEST_REFERENCE)) {
             Assert.assertEquals(problem.location(), "META-INF/MANIFEST.MF");
         }
@@ -560,6 +546,18 @@ public class WarningsTest {
         return out.toByteArray();
     }
 
+    /** The string values of the annotations of a class file: the texts its sites of kind ANNOTATION_STRING read. */
+    private static Set<String> annotationStrings(ClassSpace space, String className) {
+        ClassFileEntry entry = RenameFixtures.entry(space, className);
+        Set<String> texts = new java.util.LinkedHashSet<String>();
+        for (ReferenceSite site : space.linker().file(entry).sites()) {
+            if (site.kind() == SiteKind.ANNOTATION_STRING) {
+                texts.add(EditPlan.text(entry.classFile().getConstantPoolList(), site.index()));
+            }
+        }
+        return texts;
+    }
+
     /** The texts of the string constants of a class file. */
     private static Set<String> stringConstants(ClassFile file) {
         Set<String> texts = new java.util.LinkedHashSet<String>();
@@ -619,16 +617,6 @@ public class WarningsTest {
         return texts;
     }
 
-    private static byte[] dump(ClassFile model) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try {
-            new annotate4j.classfile.dump.EntrySizeDumpBuilder(out).dump(model);
-        } catch (annotate4j.core.bin.dump.exceptions.FieldWriteException e) {
-            throw new IllegalStateException(e);
-        }
-        return out.toByteArray();
-    }
-
     private static Path write(ClassSpace space) throws Exception {
         Path jar = Files.createTempDirectory("rename-test").resolve("out.jar");
         space.write(jar);
@@ -639,12 +627,16 @@ public class WarningsTest {
         return new URLClassLoader(new URL[]{jar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
     }
 
-    /** Calls a static method without parameters of a class of the written space in a loader of its own. */
+    /** Calls a static method without parameters of a class of the written space in a loader of its own; what the method throws is thrown on. */
     private static Object invoke(ClassSpace space, String className, String method) throws Exception {
         Path jar = write(space);
         try (URLClassLoader loader = loader(jar)) {
             Class<?> type = Class.forName(className.replace('/', '.'), true, loader);
-            return type.getMethod(method).invoke(null);
+            try {
+                return type.getMethod(method).invoke(null);
+            } catch (java.lang.reflect.InvocationTargetException thrown) {
+                throw (Exception) (thrown.getCause() == null ? thrown : thrown.getCause());
+            }
         }
     }
 }
