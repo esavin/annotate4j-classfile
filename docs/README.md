@@ -127,8 +127,10 @@ Java packages (all under the `annotate4j.classfile` root package):
   (the plan of a set over the files), `Hierarchy` with `PackageChange` (the relations
   that depend on packages, before and after), `Rehearsal` (the final state linked on
   copies before the first change), `StringConstants` (the constants that spell an old
-  name) and `ResourceWarnings` (what is left outside the class files). The member
-  requests of the plan join it with stage 6.
+  name) and `ResourceWarnings` (what is left outside the class files), and
+  `RenameOracles` (the oracles of a class renaming over the jar written: the validator,
+  the stale types, the references inside the jar, the bytes, the virtual machine, the
+  state of the references). The member requests of the plan join it with stage 6.
   Files: `src/main/java/annotate4j/classfile/rename/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
@@ -152,12 +154,18 @@ Java packages (all under the `annotate4j.classfile` root package):
 - `annotate4j.classfile.space.ClassSpace.load(Path)` — a jar, a directory or a class file
   as one space of nodes and entries, where the classes see each other.
 - `annotate4j.classfile.handler.RenameSweep roundtrip` — the command line acceptance run
-  of the renaming plan: load, write, compare, over any set of jars.
+  of the renaming plan: load, write, compare, over any set of jars;
+  `RenameSweep classes [--adapt-strings]` renames every ordinary class of every jar,
+  writes the jar and asks the oracles of the renaming of it.
 - `annotate4j.classfile.pool.PoolEditor(ClassFile, FileSites)` — the editor of the constant
   pool of one class file, created with what the linker found in the file.
 - `annotate4j.classfile.rename.Renamer` — `new Renamer(space, options)`, the requests
   `renameClass`/`renamePackage`, then `check()` (nothing changes) and `apply()` (all or
   nothing): the renaming mechanism over a class space.
+- `annotate4j.classfile.rename.RenameOracles` — what is asked of the jar a renaming wrote:
+  `baseline` and `state` with `newViolations`, `staleTypes`, `referencesOutside`,
+  `redumpDifferences`, `initializationFailures`, `expectedState` with
+  `postLinkDifferences`.
 
 ## Function Documentation
 
@@ -215,5 +223,5 @@ examples of `README.md` and `docs/functions/`.
 > (`classfile-rename-plan/stage-5-class-rename.md`) with that stage. Since then the map is
 > maintained manually together with the code.
 
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 *Areas: annotate4j-classfile*

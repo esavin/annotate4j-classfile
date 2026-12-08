@@ -3,6 +3,8 @@ package annotate4j.classfile.rename;
 import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.classfile.loader.EntrySizeSupportLoader;
 import annotate4j.classfile.link.LinkSnapshot;
+import annotate4j.classfile.link.MemberKey;
+import annotate4j.classfile.utils.Descriptors;
 import annotate4j.classfile.link.ReferenceSite;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
@@ -309,6 +311,26 @@ public final class RenameOracles {
         List<String> foundUsages = sorted(found.usages().stream().map(Object::toString).toList());
         differences("use", expectedUsages, foundUsages, foundDifferences);
         return foundDifferences;
+    }
+
+    /**
+     * The state of the references a renaming of whole classes expects: the snapshot
+     * before the renaming with every class under the name it gets and every member under
+     * its new owner — an owner that is an array type with the renamed classes written
+     * into its descriptor — and its descriptor with them written into it. The members
+     * keep their names.
+     *
+     * @param before  the snapshot of the space before the renaming
+     * @param classes the old binary name of every renamed class to its new one
+     * @return the expected state
+     */
+    public static LinkSnapshot expectedState(LinkSnapshot before, Map<String, String> classes) {
+        java.util.function.UnaryOperator<String> classNames = old -> classes.getOrDefault(old, old);
+        return before.renamed(classNames, key -> {
+            String owner = key.owner().startsWith("[")
+                    ? Descriptors.rewrite(key.owner(), classNames).orElse(key.owner()) : classNames.apply(key.owner());
+            return MemberKey.of(owner, key.name(), Descriptors.rewrite(key.descriptor(), classNames).orElse(key.descriptor()));
+        });
     }
 
     private static void differences(String kind, List<String> expected, List<String> found, List<String> differences) {

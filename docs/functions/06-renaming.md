@@ -240,6 +240,54 @@ warning does not.
 
 The codes the later tasks of the plan add are documented here as they come.
 
+## Limitations
+
+A renaming keeps the class files of the space consistent and reports what it can not
+keep. What is reported is not repaired, and some of what breaks is outside the reach of
+the class file format, where nothing says that it is there:
+
+- **Nothing outside the class files is rewritten.** The string constants that spell an old
+  name — unless `adaptClassStrings(true)` adapts them —, the service files, the manifest,
+  the resources and the package directives of a module descriptor stay as they are and are
+  reported with the codes above. Code outside the space that names a renamed class by a
+  literal, in a script, in a configuration file or in a native library, is not seen at
+  all: the space knows the classes it holds.
+- **A name computed at run time.** `adaptClassStrings(true)` follows a string constant
+  that is the old name and nothing else: a name built from parts, read from a file or
+  received over a wire is found by no oracle. `Class.getName()` gives the new name, and
+  so does `toString()` of the class; a comparison with the old name spelled out in a
+  constant is what the adaptation of the constant repairs.
+- **A native method.** The virtual machine binds a native method to the function of a
+  library whose name is derived from the binary name of the class and the name of the
+  method (`Java_p_Foo_bar` for `p/Foo.bar`). A renamed class that declares a native
+  method does not find its function any more unless the library is renamed with it. No
+  attribute of the class file says which function it binds, and the renaming of a class
+  reports nothing: the classes with native methods are the user's to look at.
+- **Serialization and reflection by name.** A serialized stream names its classes by their
+  names: a class that implements `Serializable` or `Externalizable` is renamed with
+  `W-LOOKED-UP-BY-NAME`, and a stream written before the renaming does not load after it.
+  A lookup of a class by its name — `Class.forName`, `ClassLoader.loadClass`, a file of
+  `META-INF/services` — finds a renamed class only under its new name.
+- **What the space can not see.** A class outside the space that the provider of external
+  declarations does not know is `W-EXTERNAL-UNKNOWN` wherever the renaming makes a
+  decision that depends on it; `strictExternal(true)` makes these errors. An attribute
+  the specification does not define is `W-OPAQUE-ATTRIBUTE` and nothing of its file is
+  changed in place; a text of a descriptor or a signature that the grammar does not read
+  is `E-UNPARSABLE-TEXT`, a method whose `code[]` can not be decoded is
+  `E-UNPARSABLE-CODE`.
+- **The limits of the format.** A constant pool holds at most 65 534 entries and a text at
+  most 65 535 bytes; a renaming that needs more is `E-POOL-OVERFLOW` or `E-UTF8-TOO-LONG`
+  before anything changes, and the tool leaves such a class as it is
+  ([Rename Sweep](./05-rename-sweep.md)).
+- **A multi-release jar.** Every version of a class is renamed together; the versions must
+  declare the same members (`E-MR-DIVERGES`), and the class files of a version are
+  verified for their own version and loaded for the runtime that selects them.
+- **What the oracles see.** The oracles of a renaming
+  ([Test Corpus](../design/02-test-corpus.md)) read the jar written and load every class
+  of it; a reference left in a method body is seen when the code that makes it runs. They
+  prove the jar, not the program: what the program does with a name it computes is
+  outside them.
+
 ## Related Documentation
 
 ### Technical Details
@@ -286,6 +334,12 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: the oracles over the written jar
+- src/test/java/annotate4j/classfile/rename/MultiReleaseRenameTest.java - TestNG test: every runtime of a multi-release jar reads the same version of every class before and after the renaming
+- src/test/java/annotate4j/classfile/tests/rename/RenameProgramTest.java - TestNG test: the program of the renaming, compiled for the releases 8, 11, 17 and 21, says the same after every class is renamed
+- src/test/resources/rename/base/rename/App.java - the sources of the program of the renaming
+- src/test/resources/rename/records/rename/records/Records.java - the records of the program of the renaming, compiled from release 17
+- src/test/java/annotate4j/classfile/tests/corpus/ClassRenameCorpusTest.java - TestNG test over the corpus: every class of three artifacts is renamed and every oracle is green
+- src/main/java/annotate4j/classfile/handler/RenameSweep.java - the tool: `RenameSweep classes` renames every class of every jar and asks the oracles of the jar written
 
 ### Related Functions
 - [Class Space and Jar Writing](./04-class-space-and-jar-writing.md) - the space the renaming changes and the jar it is written to
@@ -367,5 +421,5 @@ public class RenameExample {
 ```
 
 ---
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 *Areas: annotate4j.classfile.rename*

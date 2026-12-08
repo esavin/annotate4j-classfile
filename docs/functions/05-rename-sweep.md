@@ -2,19 +2,22 @@
 
 ## Description
 
-`RenameSweep` is the command line acceptance run of the renaming plan of the project: the
-chain "load a jar into a class space, write it back with the jar writer, compare the two"
-over any set of jars, with a failure for everything that is not a sound run — a jar that
-cannot be read, a jar whose written entries differ from the original ones, a source that
-holds fewer jars than the run expects. The tool never stops at the first failure, it
-counts and classifies them, and its exit code says whether the run was sound; the CI job
-of the plan runs it over the seven artifacts of the corpus.
+`RenameSweep` is the command line acceptance run of the renaming plan of the project. Its
+mode `roundtrip` runs the chain "load a jar into a class space, write it back with the
+jar writer, compare the two" over any set of jars; its mode `classes` renames every class
+of every jar, writes the jar and asks the oracles of the renaming of the jar written
+([Renaming](./06-renaming.md)). Both modes end with a failure for everything that is not
+a sound run — a jar that cannot be read, a jar whose written entries differ from the
+original ones, a class reference that no longer resolves, a source that holds fewer jars
+than the run expects. The tool never stops at the first failure, it counts and classifies
+them, and its exit code says whether the run was sound; the CI job of the plan runs it
+over the seven artifacts of the corpus.
 
 ## Key Features
 
 - **The mode `roundtrip`.** For every jar of the source: load it with `ClassSpace`, write
-  it to a temporary file with the jar writer, compare the two. Later stages of the plan
-  add the modes that rename; the command line names the mode first.
+  it to a temporary file with the jar writer, compare the two. The command line names the
+  mode first.
 - **Sources.** A `.jar` or `.zip` file, or a directory searched recursively for
   `*.jar`. A source that does not exist, or a file that is neither a jar nor a zip, is a
   bad command line.
@@ -38,32 +41,91 @@ of the plan runs it over the seven artifacts of the corpus.
 - **The numbers of the corpus.** The summary counts the physical class entries of the
   jars, the base ones and the versioned ones under `META-INF/versions/` of a multi-release
   layout. Over the seven artifacts: 2602 class entries, 13 of them multi-release.
-- **One thread, one output.** The sweep is single threaded. A class file load always logs
-  the injection warnings of core; the `main` of the tool silences that logger, so that a
-  run prints its summary and nothing else.
+- **The mode `classes`.** For every jar of the source: every ordinary class of the jar —
+  every class but a module descriptor — is renamed behind the package prefix `renamed/`
+  (`p/A` becomes `renamed/p/A`): in the file that declares it, in every file that names
+  it, in every physical file of every multi-release version. The packages keep their
+  relation to each other, so no access and no override relation changes. The renaming is
+  made with `Renamer` under the options of [Renaming](./06-renaming.md); the jar it
+  wrote goes to a temporary file — the sweep keeps nothing — and the oracles of a class
+  renaming are asked of that file.
+- **`--adapt-strings`** (`classes` only). A string constant that spells the old name of a
+  renamed class follows the renaming (`RenameOptions.adaptClassStrings(true)`); without
+  the option every such constant stays and is counted among the warnings. In any other
+  mode the option is a bad command line.
+- **A class that cannot be renamed is diagnosed, not failed.** A renaming the mechanism
+  refuses with an error — a pool that cannot hold the entry the new name needs, for one —
+  leaves the class as it is: the summary lists it under *diagnosed rejected classes* with
+  the code, the address and the message of the refusal, and the other classes are
+  renamed. The counters always add up: *candidates = renamed + diagnosed rejected*. The
+  class at fault is found by checking a suspect alone: an error in the file of a candidate
+  may be caused by another candidate that needs an entry in that file, so a candidate is
+  rejected when its own renaming, checked alone, is refused; candidates that each pass
+  alone and fail together are all rejected and nothing is applied.
+- **Six oracles of the mode `classes`, six kinds of failure.** Each is asked of the jar
+  written and each turns the exit code:
+  - *new validator violations*: the validator finds a violation it did not find before —
+    per class file, warnings included, with the new names written back to the old ones —
+    or no longer finds one it found;
+  - *class files not written again as read*: the jar written cannot be read back, or a
+    class file of it differs when it is written a second time;
+  - *stale types*: a class entry, a descriptor or a signature names a class by its old
+    name;
+  - *references outside the jar*: a class reference inside the jar resolves to no class of
+    the jar;
+  - *state of the references*: the state of a reference after the renaming, in any runtime
+    view of a multi-release jar, is not the state the renaming expects;
+  - *virtual machine*: a class the virtual machine cannot initialize in a loader over the
+    jar with the platform as its parent is one it could initialize before the renaming, or
+    the other way round.
+
+  The five kinds of a source and of a jar that the round trip has too — a source with no
+  jar or with another number of jars than expected, a jar that cannot be opened, a jar the
+  model cannot read, a jar that cannot be written, a jar without a class to rename — close
+  the list of eleven.
+- **The summary of the mode `classes`.** It counts the string constants the option
+  adapted, the classes as *candidates, renamed, diagnosed rejected*, the class files
+  written and read again, the runtime views of the spaces, the warnings by their code, the
+  classes the virtual machine could not initialize before the renaming and after it, the
+  failures by kind and the diagnosed rejected classes, and it ends with `RESULT: OK` or
+  `RESULT: FAILURES=<n>`.
+- **One thread, one output.** The sweep is single threaded: the jars of a source are
+  swept one after another. A class file load always logs the injection warnings of core;
+  the `main` of the tool silences that logger, so that a run prints its summary and
+  nothing else. What a class of a jar prints when the virtual machine initializes it in
+  the oracle — a logger of the jar, a warning of the virtual machine about a deprecated
+  method — is the class's own output, and goes to the standard error of the run.
 
 ## Related Documentation
 
 ### Technical Details
 - [Class Space and Jar Writer](../design/03-class-space-and-jar-writer.md) - what the sweep loads and writes with, and what the writer promises
-- [Test Corpus](../design/02-test-corpus.md) - the seven artifacts a full run expects
+- [Renaming](../design/06-renaming.md) - the mechanism the mode `classes` drives
+- [Test Corpus](../design/02-test-corpus.md) - the seven artifacts a full run expects, and the oracles of a class renaming
 
 ### Source Files
-- src/main/java/annotate4j/classfile/handler/RenameSweep.java - the tool: the command line, the mode, the failure kinds, the summary
+- src/main/java/annotate4j/classfile/handler/RenameSweep.java - the tool: the command line, the two modes, the failure kinds, the summary
+- src/main/java/annotate4j/classfile/rename/Renamer.java - the mechanism the mode `classes` drives: the requests, `check()`, `apply()`
+- src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles the mode `classes` asks of the jar written
 - src/main/java/annotate4j/classfile/handler/ProblemKinds.java - the failures grouped by kind with their examples
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the classification of an exception chain the failure kinds reuse
-- src/test/java/annotate4j/classfile/handler/RenameSweepTest.java - TestNG test: a sound jar, a jar built from a changed model, the comparison, every failure, a bad command line
-- src/test/java/annotate4j/classfile/tests/corpus/RenameSweepCorpusTest.java - TestNG test over the corpus: `RESULT: OK` on every artifact
+- src/test/java/annotate4j/classfile/handler/RenameSweepTest.java - TestNG test: a sound jar, a jar built from a changed model, the comparison, every failure, a bad command line; the mode `classes` on a sound jar, a class diagnosed and rejected, an oracle that turns the exit code through the hook of the tests
+- src/test/java/annotate4j/classfile/tests/corpus/RenameSweepCorpusTest.java - TestNG test over the corpus: `RESULT: OK` of both modes on every artifact
 
 ### Related Functions
-- [Class Space and Jar Writing](./04-class-space-and-jar-writing.md) - the chain the sweep runs over every jar
+- [Class Space and Jar Writing](./04-class-space-and-jar-writing.md) - the chain the round trip runs over every jar
+- [Renaming](./06-renaming.md) - the mechanism the mode `classes` runs over every jar
 
 ## Implementation Notes
 
 ```
 RenameSweep roundtrip [--expect-jars <n>] <source>
+RenameSweep classes [--adapt-strings] [--expect-jars <n>] <source>
   roundtrip            the mode: load every jar, write it back, compare the entries
+  classes              the mode: rename every ordinary class of every jar behind the package prefix
+                       renamed/, write the jar and ask the oracles of the renaming of it
   <source>             a .jar or .zip file, or a directory searched recursively for *.jar
+  --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it
   --expect-jars <n>    the number of jars the run must find; a full run over the corpus expects 7
   exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line
 ```
@@ -92,6 +154,41 @@ RESULT: OK
 A failing run lists every kind with its count and its examples, and a failure of any kind
 or number turns the exit code to 1.
 
+The mode `classes` over one jar of the corpus, a multi-release one with a module
+descriptor:
+
+```
+RenameSweep classes --adapt-strings --expect-jars 1 snakeyaml-2.3.jar
+```
+
+```
+mode: classes
+source: snakeyaml-2.3.jar
+jars: 1 found, expected 1
+string constants adapted: 0
+classes: 235 candidates, 235 renamed, 0 diagnosed rejected
+class files written and read again: 238
+runtime views of the spaces: 2
+warnings: {W-LOOKED-UP-BY-NAME=24, W-MODULE-DESCRIPTOR=20}
+classes the virtual machine could not initialize: 0 before the renaming, 0 after it
+failures: 0 (sources: 0, unreadable jars: 0, load errors: 0, jars without class entries: 0, write errors: 0, new validator violations: 0, class files not written again as read: 0, stale types: 0, references outside the jar: 0, state of the references: 0, virtual machine: 0)
+--- failures by kind
+none
+--- diagnosed rejected classes
+none
+RESULT: OK
+```
+
+The warnings are the ones [Renaming](./06-renaming.md) reports: a class that implements
+`Serializable` is looked up by its name in a serialized stream, and a package directive of
+the module descriptor names a package the renaming leaves. A run over a jar with a class
+the renaming refuses lists it instead of `none`:
+
+```
+--- diagnosed rejected classes
+full.jar: p/High is left as it is: [E-POOL-OVERFLOW] sample/Sample@base: the constant pool of sample/Sample@base (/tmp/renamesweep-classes…/full.jar!sample/Sample.class) holds 65 534 entries, and constant_pool_count is a u2: at most 65 534 entries fit in a pool, so the 1 the renaming would add do not fit
+```
+
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-09*
 *Areas: annotate4j.classfile.handler*

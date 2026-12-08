@@ -1,7 +1,6 @@
 package annotate4j.classfile.tests.corpus;
 
 import annotate4j.classfile.link.LinkSnapshot;
-import annotate4j.classfile.link.MemberKey;
 import annotate4j.classfile.rename.RenameChange;
 import annotate4j.classfile.rename.RenameOptions;
 import annotate4j.classfile.rename.RenameOracles;
@@ -12,7 +11,6 @@ import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassNode;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.space.StoredEntry;
-import annotate4j.classfile.utils.Descriptors;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -111,8 +109,8 @@ public class ClassRenameCorpusTest {
                         + report.problems().stream().filter(RenameProblem::isError).limit(5).toList());
                 return "refused";
             }
-            // the state the renaming expects, built by the test from the snapshot before the application
-            LinkSnapshot expected = expected(space.linker().snapshot(), classes);
+            // the state the renaming expects, built from the snapshot before the application
+            LinkSnapshot expected = RenameOracles.expectedState(space.linker().snapshot(), classes);
             long checked = System.nanoTime();
             report = renamer.apply();
             Assert.assertEquals(report.renames().stream().filter(change -> change.kind().equals(RenameChange.CLASS)).count(),
@@ -206,20 +204,5 @@ public class ClassRenameCorpusTest {
 
     private static String seconds(long end, long start) {
         return String.format("%.1f s", (end - start) / 1e9);
-    }
-
-    /**
-     * The state of the references the renaming expects, built from the snapshot before
-     * the application: every class under the name it gets, every member under its new
-     * owner — an owner that is an array type with the renamed classes written into its
-     * descriptor — and its descriptor with them written into it.
-     */
-    static LinkSnapshot expected(LinkSnapshot before, Map<String, String> classes) {
-        java.util.function.UnaryOperator<String> classNames = old -> classes.getOrDefault(old, old);
-        return before.renamed(classNames, key -> {
-            String owner = key.owner().startsWith("[")
-                    ? Descriptors.rewrite(key.owner(), classNames).orElse(key.owner()) : classNames.apply(key.owner());
-            return MemberKey.of(owner, key.name(), Descriptors.rewrite(key.descriptor(), classNames).orElse(key.descriptor()));
-        });
     }
 }

@@ -1,6 +1,15 @@
 package annotate4j.classfile.handler;
 
+import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.link.LinkSnapshot;
+import annotate4j.classfile.rename.RenameChange;
+import annotate4j.classfile.rename.RenameOptions;
+import annotate4j.classfile.rename.RenameOracles;
+import annotate4j.classfile.rename.RenameProblem;
+import annotate4j.classfile.rename.RenameReport;
+import annotate4j.classfile.rename.Renamer;
+import annotate4j.classfile.space.ClassNode;
 import annotate4j.classfile.space.StoredEntry;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import annotate4j.core.bin.exceptions.FieldReadException;
@@ -15,40 +24,59 @@ import java.nio.file.FileVisitResult;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * The acceptance run of the plan "classfile rename": every jar of a source is loaded into a
- * {@link ClassSpace}, written back with its jar writer and compared with itself — the
- * chain "load, write, compare" that the renaming mechanism must keep intact whatever it
- * changes (plan task 1.4). Later stages of the plan add the modes that rename.
+ * The acceptance run of the plan "classfile rename", in two modes. The mode
+ * {@code roundtrip} (plan task 1.4) loads every jar of a source into a
+ * {@link ClassSpace}, writes it back with its jar writer and compares it with itself —
+ * the chain "load, write, compare" that the renaming mechanism must keep intact whatever
+ * it changes. The mode {@code classes} (plan task 5.7) renames every ordinary class of
+ * every jar behind the package prefix {@code renamed/} with
+ * {@link annotate4j.classfile.rename.Renamer}, writes the jar and asks the oracles of a
+ * class renaming ({@link RenameOracles}) of the jar written.
  * <pre>
  * RenameSweep roundtrip [--expect-jars &lt;n&gt;] &lt;source&gt;
+ * RenameSweep classes [--adapt-strings] [--expect-jars &lt;n&gt;] &lt;source&gt;
  *   roundtrip            the mode: load every jar, write it back, compare the entries
+ *   classes              the mode: rename every ordinary class of every jar behind the package prefix
+ *                        renamed/, write the jar and ask the oracles of the renaming of it
  *   &lt;source&gt;             a .jar or .zip file, or a directory searched recursively for *.jar
+ *   --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it
  *   --expect-jars &lt;n&gt;    the number of jars the run must find; a full run over the corpus expects 7
  *   exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line
  * </pre>
- * A failing jar never stops the sweep. Every failure is counted and classified: a jar
- * that cannot be opened as a zip file; a jar a class file of which the model cannot read
- * or the space refuses; a jar that cannot be written; an entry of a jar that differs after
- * the round trip in name, order, content, time, comment or directory flag; a jar without
- * class entries — nothing was round-tripped; and a source with no jar, or with another
- * number of jars than the expected one. The summary on stdout ends with
- * {@code RESULT: OK} or {@code RESULT: FAILURES=<n>}, where n is the number of failures;
- * the exit code is 0 or 1, and 2 for a bad command line. What is compared is what the
- * writer promises (see {@link annotate4j.classfile.space.JarWriter}): the names of the
- * entries and their order, the unpacked content, the time to the second, the comment and
- * the directory flag — never the compressed bytes.
+ * A failing jar never stops the sweep. Every failure is counted and classified. In the
+ * mode {@code roundtrip}: a jar that cannot be opened as a zip file; a jar a class file of
+ * which the model cannot read or the space refuses; a jar that cannot be written; an
+ * entry of a jar that differs after the round trip in name, order, content, time, comment
+ * or directory flag; a jar without class entries — nothing was round-tripped; and a
+ * source with no jar, or with another number of jars than the expected one. In the mode
+ * {@code classes} the same six, and one per oracle: a violation of the validator the
+ * baseline did not hold; a class file not written again as it was read; a type that
+ * still names a class by its old name; a reference inside the jar that resolves outside
+ * it; a state of the references that is not the state the renaming expects; a class the
+ * virtual machine could initialize before the renaming and can not after it, or the
+ * other way round. A class the renaming refuses is no failure of the run: it is left as
+ * it is and diagnosed. The summary on stdout ends with {@code RESULT: OK} or
+ * {@code RESULT: FAILURES=<n>}, where n is the number of failures; the exit code is 0 or
+ * 1, and 2 for a bad command line. What the round trip compares is what the writer
+ * promises (see {@link annotate4j.classfile.space.JarWriter}): the names of the entries
+ * and their order, the unpacked content, the time to the second, the comment and the
+ * directory flag — never the compressed bytes.
  * <p>
- * The sweep is single threaded.
+ * The sweep is single threaded: the jars of a source are swept one after another.
  *
  * @author Eugene Savin
  */
@@ -56,8 +84,12 @@ public class RenameSweep {
 
     private final static String USAGE = ""
             + "usage: RenameSweep roundtrip [--expect-jars <n>] <source>\n"
+            + "       RenameSweep classes [--adapt-strings] [--expect-jars <n>] <source>\n"
             + "  roundtrip            the mode: load every jar, write it back, compare the entries\n"
+            + "  classes              the mode: rename every ordinary class of every jar behind the package prefix\n"
+            + "                       renamed/, write the jar and ask the oracles of the renaming of it\n"
             + "  <source>             a .jar or .zip file, or a directory searched recursively for *.jar\n"
+            + "  --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it\n"
             + "  --expect-jars <n>    the number of jars the run must find; a full run over the corpus expects 7\n"
             + "  exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line\n";
 
@@ -70,6 +102,17 @@ public class RenameSweep {
     private final static String WRITE_ERRORS = "write errors";
     private final static String DIFFERENCES = "entries with differences";
     private final static String NO_CLASSES = "jars without class entries";
+
+    private final static String NEW_VIOLATIONS = "new validator violations";
+    private final static String BYTES = "class files not written again as read";
+    private final static String STALE_TYPES = "stale types";
+    private final static String REFERENCES = "references outside the jar";
+    private final static String POST_LINK = "state of the references";
+    private final static String VIRTUAL_MACHINE = "virtual machine";
+
+    /** The kinds of failure of the mode {@code classes}, in the order the summary counts them. */
+    private final static String[] CLASS_KINDS = {SOURCES, UNREADABLE, LOAD_ERRORS, NO_CLASSES, WRITE_ERRORS, NEW_VIOLATIONS,
+            BYTES, STALE_TYPES, REFERENCES, POST_LINK, VIRTUAL_MACHINE};
 
     /** The kinds of failure in the order the summary counts them. */
     private final static String[] KINDS = {SOURCES, UNREADABLE, LOAD_ERRORS, WRITE_ERRORS, DIFFERENCES, NO_CLASSES};
@@ -128,8 +171,11 @@ public class RenameSweep {
     public int run(String[] args, PrintStream out) throws IOException {
         List<String> operands = new ArrayList<String>();
         Integer expectedJars = null;
+        boolean adaptStrings = false;
         for (int i = 0; i < args.length; i++) {
-            if ("--expect-jars".equals(args[i])) {
+            if ("--adapt-strings".equals(args[i])) {
+                adaptStrings = true;
+            } else if ("--expect-jars".equals(args[i])) {
                 if (i + 1 >= args.length) {
                     throw new IllegalArgumentException("--expect-jars needs the number of jars the run must find");
                 }
@@ -158,7 +204,10 @@ public class RenameSweep {
             throw new IllegalArgumentException("exactly one <source> is allowed");
         }
         if (CLASSES.equals(operands.get(0))) {
-            throw new UnsupportedOperationException("the mode classes comes with plan task 5.7");
+            return new Classes(this, operands.get(1), expectedJars, adaptStrings, out).sweep();
+        }
+        if (adaptStrings) {
+            throw new IllegalArgumentException("the option --adapt-strings belongs to the mode " + CLASSES);
         }
         return new RoundTrip(operands.get(1), expectedJars, out).sweep();
     }
@@ -270,22 +319,7 @@ public class RenameSweep {
 
         /** The jars of the source: the file itself, or every {@code *.jar} under the directory by path. */
         private List<Path> jars() throws IOException {
-            Path path = Path.of(source);
-            String name = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (Files.isDirectory(path)) {
-                try (Stream<Path> files = Files.walk(path)) {
-                    return files.filter(Files::isRegularFile)
-                            .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
-                            .sorted().toList();
-                }
-            }
-            if (!Files.exists(path)) {
-                throw new IllegalArgumentException("no such file or directory: " + source);
-            }
-            if (!name.endsWith(".jar") && !name.endsWith(".zip")) {
-                throw new IllegalArgumentException("the source is a .jar or .zip file or a directory of *.jar: " + source);
-            }
-            return List.of(path);
+            return jarsOf(source);
         }
 
         /** One jar: open it, load it, write it, compare the two. Every step may fail; nothing stops the sweep. */
@@ -407,6 +441,372 @@ public class RenameSweep {
                     return FileVisitResult.CONTINUE;
                 }
             });
+        }
+    }
+
+    /** The jars of a source: the file itself, or every {@code *.jar} under the directory by path. */
+    private static List<Path> jarsOf(String source) throws IOException {
+        Path path = Path.of(source);
+        String name = path.getFileName() == null ? "" : path.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (Files.isDirectory(path)) {
+            try (Stream<Path> files = Files.walk(path)) {
+                return files.filter(Files::isRegularFile)
+                        .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
+                        .sorted().toList();
+            }
+        }
+        if (!Files.exists(path)) {
+            throw new IllegalArgumentException("no such file or directory: " + source);
+        }
+        if (!name.endsWith(".jar") && !name.endsWith(".zip")) {
+            throw new IllegalArgumentException("the source is a .jar or .zip file or a directory of *.jar: " + source);
+        }
+        return List.of(path);
+    }
+
+    /**
+     * The mode {@code classes} over one source: every ordinary class of every jar is
+     * renamed behind the package prefix {@code renamed/} and the jar is written, and the
+     * oracles of the renaming are asked of the jar written. A class the renaming can not
+     * be applied for is diagnosed and left as it is; a failure of an oracle is a failure
+     * of the run.
+     */
+    private static final class Classes {
+
+        /** The prefix every class of the jar is renamed behind. */
+        private static final String PREFIX = "renamed/";
+        /** How much of a problem the examples of a kind print. */
+        private static final int EXAMPLE = 200;
+
+        private final RenameSweep tool;
+        private final String source;
+        private final Integer expectedJars;
+        private final RenameOptions options;
+        private final PrintStream out;
+        private final Map<String, ProblemKinds> failures = new LinkedHashMap<String, ProblemKinds>();
+        private final Map<String, Integer> warnings = new TreeMap<String, Integer>();
+        private final List<String> diagnoses = new ArrayList<String>();
+        private int jars;
+        private int candidates;
+        private int renamed;
+        private int rejected;
+        private int adapted;
+        private int files;
+        private int views;
+        private int notInitializedBefore;
+        private int notInitializedAfter;
+
+        Classes(RenameSweep tool, String source, Integer expectedJars, boolean adaptStrings, PrintStream out) {
+            this.tool = tool;
+            this.source = source;
+            this.expectedJars = expectedJars;
+            this.options = adaptStrings ? RenameOptions.defaults().adaptClassStrings(true) : RenameOptions.defaults();
+            this.out = out;
+            for (String kind : CLASS_KINDS) {
+                failures.put(kind, new ProblemKinds());
+            }
+        }
+
+        int sweep() throws IOException {
+            List<Path> found = jarsOf(source);
+            this.jars = found.size();
+            if (found.isEmpty()) {
+                add(SOURCES, "no jar under the source", source + " holds no *.jar file: nothing was renamed");
+            }
+            if (expectedJars != null && expectedJars != found.size()) {
+                add(SOURCES, "another number of jars than expected",
+                        source + ": " + found.size() + " jar" + (found.size() == 1 ? "" : "s") + " found, expected " + expectedJars);
+            }
+            Path written = Files.createTempDirectory("rename-sweep-classes");
+            try {
+                int ordinal = 0;
+                for (Path jar : found) {
+                    sweep(jar, written.resolve(ordinal++ + ".jar"));
+                }
+            } finally {
+                RoundTrip.delete(written);
+            }
+            int total = total();
+            printSummary(total);
+            return total == 0 ? 0 : 1;
+        }
+
+        /** One jar: load it, rename what can be renamed, write it, ask the oracles. Every step may fail. */
+        private void sweep(Path jar, Path written) {
+            try (ZipFile zip = new ZipFile(jar.toFile())) {
+                if (Collections.list(zip.entries()).stream().noneMatch(entry -> !entry.isDirectory()
+                        && entry.getName().endsWith(".class"))) {
+                    add(NO_CLASSES, "no class entries", jar + ": the jar holds no class entry, nothing was renamed");
+                    return;
+                }
+            } catch (IOException | RuntimeException failure) {
+                add(UNREADABLE, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
+                return;
+            }
+            ClassSpace space;
+            try {
+                space = ClassSpace.load(jar);
+            } catch (FieldReadException | IOException | RuntimeException failure) {
+                add(LOAD_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
+                return;
+            }
+            // every ordinary class is a candidate
+            Map<String, String> classes = new LinkedHashMap<String, String>();
+            for (ClassNode node : space.classes()) {
+                if (!node.isModule()) {
+                    classes.put(node.name(), PREFIX + node.name());
+                }
+            }
+            if (classes.isEmpty()) {
+                add(NO_CLASSES, "no class to rename", jar + ": the jar holds only module descriptors");
+                return;
+            }
+            candidates += classes.size();
+            RenameOracles.Baseline baseline = RenameOracles.baseline(space);
+            List<String> order = new ArrayList<String>(classes.keySet());
+            Collections.sort(order);
+            Map<String, String> before = RenameOracles.initializationFailures(jar, order);
+            notInitializedBefore += before.size();
+
+            // What can be applied: a candidate the renaming refuses is diagnosed and left as it
+            // is, and the rest is asked again, until the check passes or nothing is left.
+            Map<String, String> remaining = new LinkedHashMap<String, String>(classes);
+            Map<String, List<RenameProblem>> diagnosed = new TreeMap<String, List<RenameProblem>>();
+            RenameReport report = check(space, remaining);
+            while (report.hasErrors() && !remaining.isEmpty()) {
+                List<String> suspects = suspects(report, remaining);
+                Map<String, List<RenameProblem>> refused = refused(space, remaining, suspects);
+                if (refused.isEmpty() && suspects.size() < remaining.size()) {
+                    // the suspects pass alone: the error in the file of one of them is caused by
+                    // another candidate, which an own file does not point at
+                    refused = refused(space, remaining, remaining.keySet());
+                }
+                if (refused.isEmpty()) {
+                    // every candidate passes alone and they fail together: none of them is applied
+                    for (String name : remaining.keySet()) {
+                        refused.put(name, errors(report));
+                    }
+                }
+                for (Map.Entry<String, List<RenameProblem>> entry : refused.entrySet()) {
+                    diagnosed.put(entry.getKey(), entry.getValue());
+                    remaining.remove(entry.getKey());
+                }
+                if (!remaining.isEmpty()) {
+                    report = check(space, remaining);
+                }
+            }
+            rejected += diagnosed.size();
+            for (Map.Entry<String, List<RenameProblem>> entry : diagnosed.entrySet()) {
+                StringBuilder line = new StringBuilder(String.valueOf(jar.getFileName())).append(": ").append(entry.getKey()).append(" is left as it is:");
+                for (RenameProblem problem : entry.getValue()) {
+                    line.append(" [").append(problem.code()).append("] ").append(withoutPath(problem.location())).append(": ")
+                            .append(cut(problem.message()));
+                }
+                diagnoses.add(line.toString());
+            }
+            if (remaining.isEmpty()) {
+                return;         // nothing was applied: there is nothing to check
+            }
+            Renamer applying = renamer(space, remaining);
+            applying.check();
+            LinkSnapshot expected = RenameOracles.expectedState(space.linker().snapshot(), remaining);
+            report = applying.apply();
+            if (report.hasErrors()) {
+                add(WRITE_ERRORS, "the renaming is refused", jar + ": " + errors(report));
+                return;
+            }
+            renamed += remaining.size();
+            for (RenameChange change : report.renames()) {
+                if (change.kind().equals(RenameChange.STRING)) {
+                    adapted++;
+                }
+            }
+            for (RenameProblem problem : report.problems()) {
+                warnings.merge(problem.code(), 1, Integer::sum);
+            }
+            views += space.linker().views().size();
+            tool.hook.afterRenaming(space, remaining);
+            try {
+                space.write(written);
+            } catch (FieldWriteException | IOException | RuntimeException failure) {
+                add(WRITE_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
+                return;
+            }
+            ClassSpace reloaded;
+            try {
+                reloaded = ClassSpace.load(written);
+            } catch (FieldReadException | IOException | RuntimeException failure) {
+                add(BYTES, "the written jar can not be read back: " + ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
+                return;
+            }
+            Map<String, String> oldByNew = new LinkedHashMap<String, String>();
+            for (Map.Entry<String, String> entry : remaining.entrySet()) {
+                oldByNew.put(entry.getValue(), entry.getKey());
+            }
+            for (StoredEntry stored : reloaded.entries()) {
+                files += stored instanceof ClassFileEntry ? 1 : 0;
+            }
+            count(NEW_VIOLATIONS, jar.toString(), RenameOracles.newViolations(baseline, RenameOracles.state(reloaded, oldByNew)));
+            count(BYTES, jar.toString(), RenameOracles.redumpDifferences(reloaded));
+            count(STALE_TYPES, jar.toString(), RenameOracles.staleTypes(reloaded, remaining));
+            count(REFERENCES, jar.toString(), RenameOracles.referencesOutside(reloaded, remaining));
+            count(POST_LINK, jar.toString(), RenameOracles.postLinkDifferences(expected, space.linker().snapshot()));
+
+            // the virtual machine: the classes that can not be initialized before the renaming and after it
+            Map<String, String> after = new LinkedHashMap<String, String>();
+            List<String> names = new ArrayList<String>();
+            for (String old : order) {
+                names.add(remaining.getOrDefault(old, old));
+            }
+            for (Map.Entry<String, String> failure : RenameOracles.initializationFailures(written, names).entrySet()) {
+                after.put(oldByNew.getOrDefault(failure.getKey(), failure.getKey()), failure.getValue());
+            }
+            notInitializedAfter += after.size();
+            for (Map.Entry<String, String> failure : before.entrySet()) {
+                if (!after.containsKey(failure.getKey())) {
+                    add(VIRTUAL_MACHINE, "a class the virtual machine could not initialize before the renaming",
+                            jar + ": the class " + failure.getKey() + " could not be initialized before the renaming ("
+                                    + failure.getValue() + ") and can be after it");
+                }
+            }
+            for (Map.Entry<String, String> failure : after.entrySet()) {
+                if (!before.containsKey(failure.getKey())) {
+                    add(VIRTUAL_MACHINE, "a class the virtual machine can not initialize after the renaming",
+                            jar + ": the class " + failure.getKey() + " can not be initialized after the renaming ("
+                                    + failure.getValue() + ") and could be before it");
+                }
+            }
+        }
+
+        private Renamer renamer(ClassSpace space, Map<String, String> classes) {
+            Renamer renamer = new Renamer(space, options);
+            for (Map.Entry<String, String> entry : classes.entrySet()) {
+                renamer.renameClass(entry.getKey(), entry.getValue());
+            }
+            return renamer;
+        }
+
+        /** The report of a check of the classes; empty when there are none. */
+        private RenameReport check(ClassSpace space, Map<String, String> classes) {
+            return renamer(space, classes).check();
+        }
+
+        /**
+         * The candidates a check of all the rest makes suspect: those whose own file
+         * carries an error; every candidate when no own file does — the error is in a
+         * file that no candidate owns, and any of them may cause it.
+         */
+        private static List<String> suspects(RenameReport report, Map<String, String> remaining) {
+            Set<String> files = new LinkedHashSet<String>();
+            for (RenameProblem problem : report.problems()) {
+                String file = fileOf(problem.location());
+                if (problem.isError() && remaining.containsKey(file)) {
+                    files.add(file);
+                }
+            }
+            return files.isEmpty() ? new ArrayList<String>(remaining.keySet()) : new ArrayList<String>(files);
+        }
+
+        /**
+         * The suspects that are refused when they are checked alone: one that fails alone
+         * can not be renamed in this jar whatever the others do. A suspect may also be the
+         * class whose file another candidate needs an entry in: it passes alone and stays.
+         */
+        private Map<String, List<RenameProblem>> refused(ClassSpace space, Map<String, String> remaining, Collection<String> suspects) {
+            Map<String, List<RenameProblem>> refused = new LinkedHashMap<String, List<RenameProblem>>();
+            for (String name : suspects) {
+                List<RenameProblem> errors = errors(renamer(space, Map.of(name, remaining.get(name))).check());
+                if (!errors.isEmpty()) {
+                    refused.put(name, errors);
+                }
+            }
+            return refused;
+        }
+
+        private static List<RenameProblem> errors(RenameReport report) {
+            List<RenameProblem> errors = new ArrayList<RenameProblem>();
+            for (RenameProblem problem : report.problems()) {
+                if (problem.isError()) {
+                    errors.add(problem);
+                }
+            }
+            return errors;
+        }
+
+        /** The binary name a location starts with, or the whole location when it starts with no class. */
+        private static String fileOf(String location) {
+            int at = location.indexOf('@');
+            return at > 0 ? location.substring(0, at) : location;
+        }
+
+        /** The location without the path of the jar and of the file it names in parentheses. */
+        private static String withoutPath(String location) {
+            int open = location.indexOf(" (");
+            int close = open < 0 ? -1 : location.indexOf(')', open);
+            return close < 0 ? location : location.substring(0, open) + location.substring(close + 1);
+        }
+
+        private static String cut(String message) {
+            return message.length() <= EXAMPLE ? message : message.substring(0, EXAMPLE) + "...";
+        }
+
+        private void add(String kind, String problem, String example) {
+            failures.get(kind).add(problem, example);
+        }
+
+        /** Counts every line an oracle found as a failure of the kind. */
+        private void count(String kind, String jar, List<String> lines) {
+            for (String line : lines) {
+                add(kind, line.replaceAll("[0-9]+", "N"), jar + ": " + line.substring(0, Math.min(line.length(), EXAMPLE)));
+            }
+        }
+
+        private int total() {
+            int total = 0;
+            for (ProblemKinds kinds : failures.values()) {
+                total += kinds.total();
+            }
+            return total;
+        }
+
+        private void printSummary(int total) {
+            out.println("mode: " + CLASSES);
+            out.println("source: " + source);
+            out.println("jars: " + jars + " found" + (expectedJars == null ? "" : ", expected " + expectedJars));
+            out.println("string constants adapted: " + adapted + (options.adaptClassStrings() ? "" : " (the option --adapt-strings is off)"));
+            out.println("classes: " + candidates + " candidates, " + renamed + " renamed, " + rejected + " diagnosed rejected");
+            out.println("class files written and read again: " + files);
+            out.println("runtime views of the spaces: " + views);
+            out.println("warnings: " + warnings);
+            out.println("classes the virtual machine could not initialize: " + notInitializedBefore + " before the renaming, "
+                    + notInitializedAfter + " after it");
+            StringBuilder line = new StringBuilder("failures: ").append(total).append(" (");
+            for (int i = 0; i < CLASS_KINDS.length; i++) {
+                line.append(i == 0 ? "" : ", ").append(CLASS_KINDS[i]).append(": ").append(failures.get(CLASS_KINDS[i]).total());
+            }
+            out.println(line.append(")"));
+            out.println("--- failures by kind");
+            boolean any = false;
+            for (String kind : CLASS_KINDS) {
+                ProblemKinds kinds = failures.get(kind);
+                if (kinds.isEmpty()) {
+                    continue;
+                }
+                any = true;
+                out.println(kind + ": " + kinds.total());
+                kinds.print(out);
+            }
+            if (!any) {
+                out.println("none");
+            }
+            out.println("--- diagnosed rejected classes");
+            if (diagnoses.isEmpty()) {
+                out.println("none");
+            }
+            for (String diagnosis : diagnoses) {
+                out.println(diagnosis);
+            }
+            out.println(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total);
         }
     }
 }

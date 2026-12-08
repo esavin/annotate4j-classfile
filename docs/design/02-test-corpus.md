@@ -163,12 +163,14 @@ reader of the JDK.
   anonymous class, generics with a generic method and a wildcard, an anonymous
   implementation, a lambda and a method reference, an annotation read at run time with
   the class literals of a class, of an array and of `void`, an enumeration, an
-  exception, array constants, a class looked up by its name from a string constant and,
-  from release 17, records looked up by name — is compiled when the test runs for the
-  releases 8, 11, 17 and 21. After every class of the program is renamed into another
-  package, `App.run()` in a `URLClassLoader` over the written jar with the platform as
-  its parent returns the string it returned before; without `adaptClassStrings(true)`
-  the lookups by name fail, which is what the option is for.
+  exception, array constants, a class looked up by its name from a string constant, a
+  string constant that shares its entry of the constant pool with the name of a class
+  and, from release 17, records looked up by name — is compiled when the test runs for
+  the releases 8, 11, 17 and 21. After every class of the program is renamed into
+  another package, `App.run()` in a `URLClassLoader` over the written jar with the
+  platform as its parent returns the string it returned before; without
+  `adaptClassStrings(true)` the lookups by name fail and the shared entry keeps its
+  text: the lookups by name are what the option is for.
 - **The multi-release files under a loader** (`MultiReleaseRenameTest`): one
   `URLClassLoader` reads the files of its own runtime only, so the oracle of the virtual
   machine covers one version of every class. The test loads the entries of the jar for
@@ -183,6 +185,35 @@ reader of the JDK.
   ends with `RESULT: OK`, every class of the base entries is a candidate and is
   renamed, every class file is written and read again, and the counters add up:
   candidates = renamed + diagnosed rejected.
+- **The oracles are checked with mutations.** A mutation is a change of the mechanism or
+  of the tool made on an export of the sources, never in the repository, and the tests
+  must turn red:
+  - the plan forgets one `CONSTANT_Class_info` entry — a class entry that no member
+    reference, `this_class` or `super_class` uses: the stale-type oracle is red
+    (`RenameOraclesTest`: no old name is read as a type), and where that class takes
+    part in a selection the rehearsal is red before any oracle is asked
+    (`E-SELECTION-CHANGED`, `E-AMBIGUOUS-RESOLUTION`);
+  - the plan and the pool editor change an entry that a string constant shares with the
+    name of a class in place: the tests of the string constants are red ("the string
+    constant keeps its text"), and the program says at run time that the constant
+    followed the class (`RenameProgramTest`, four releases); with the guard of the pool
+    editor intact the editor refuses the change, and eleven tests are red with its
+    `IllegalStateException`;
+  - the plan leaves the descriptor of a member reference as it was: the rehearsal is
+    red with `E-RESOLUTION-CHANGED`, and the corpus test says that the renaming is
+    refused;
+  - the pool editor leaves the count of the pool one behind what it adds: the reader of
+    the JDK and the model still agree on every original file and no longer on the
+    renamed ones — the dumper refuses the container before its first byte;
+  - the tool does not ask the oracle of the state of the references: the test of that
+    oracle through the hook of the tool is red.
+
+  The pinning tests of the mechanism, green when they arrived, are seen red under
+  mutations too: the undo log not played back, the virtual pool not told of a change in
+  place, a row of `InnerClasses` not redirected, a validator refusing the dollar, a
+  warning for every class, the name of a constant of an enumeration adapted, the names
+  of the components of a record adapted, a package request covering its own classes
+  only.
 
 ### The fixtures
 **File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java

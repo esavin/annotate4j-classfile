@@ -186,8 +186,8 @@ The project documentation map lives in [docs/](docs/README.md):
 - [Instruction Layer](docs/functions/02-instruction-layer.md) — the derived instruction list of a `code[]` array, with the offset and the length of every instruction
 - [Validator](docs/functions/03-validator.md) — the 22 rules of the JVM specification over a loaded class file
 - [Class Space and Jar Writing](docs/functions/04-class-space-and-jar-writing.md) — a set of class files as one space of nodes and entries, written back as a jar
-- [Rename Sweep](docs/functions/05-rename-sweep.md) — the command line acceptance run of the renaming plan over jars
-- [Renaming](docs/functions/06-renaming.md) — rename a class or a package consistently over every class file of a space: the requests, the check, the application that is all or nothing
+- [Rename Sweep](docs/functions/05-rename-sweep.md) — the command line acceptance run of the renaming plan over jars: the round trip, and the renaming of every class with the oracles asked of the jar written
+- [Renaming](docs/functions/06-renaming.md) — rename a class or a package consistently over every class file of a space: the requests, the check, the application that is all or nothing, the warnings, and what a renaming can not keep
 - Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md), [Test Corpus](docs/design/02-test-corpus.md), [Class Space and Jar Writer](docs/design/03-class-space-and-jar-writer.md), [Reference Linker](docs/design/04-reference-linker.md), [Pool Editor](docs/design/05-pool-editor.md) and [Renaming](docs/design/06-renaming.md)
 
 The documentation is maintained together with the code: if your change adds or alters a
