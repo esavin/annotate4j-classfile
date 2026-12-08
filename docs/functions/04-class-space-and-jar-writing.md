@@ -54,7 +54,11 @@ models and everything else as it was stored.
 - **A model added by hand.** `addClass(String binaryName, ClassFile)` makes a model the
   base file of the node of its class; the space keeps the very object it is given. The
   name must be the class the model declares — otherwise an
-  `IllegalArgumentException`.
+  `IllegalArgumentException`. `addClass(String binaryName, int version, ClassFile)` makes
+  a model the file of one multi-release version of the node: the base file for the
+  version 0, the file of version `N` — 9 or above — under `META-INF/versions/N/` for
+  any other, one file per version; a version that is neither 0 nor 9 or above is an
+  `IllegalArgumentException`, a second file of one version a `ClassSpaceException`.
 - **The order of everything.** `entries()` gives the class files, the resources and the
   directory entries of all sources in the order {@code (sourceSequence, ordinal)}: the
   sources in the order they were added, the entries of one source in the order of the
@@ -154,6 +158,7 @@ models and everything else as it was stored.
 - src/main/java/annotate4j/classfile/space/JarWriteReport.java - what the writer found worth reporting
 - src/main/java/annotate4j/classfile/space/OutputPaths.java - the rule a path of the output must follow so that write and read again give the same space
 - src/test/java/annotate4j/classfile/space/ClassSpaceTest.java - TestNG test: a directory, a single class file, a model added by hand
+- src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a model added by hand as the file of a multi-release version
 - src/test/java/annotate4j/classfile/space/ClassSpaceJarTest.java - TestNG test: jars, multi-release layouts, module descriptors, ambiguous paths, the order of several sources
 - src/test/java/annotate4j/classfile/space/ClassSpaceRefusalTest.java - TestNG test: duplicates, colliding paths, nameless class files, unreadable class files, a failed source leaves the space as it was, `markChanged`
 - src/test/java/annotate4j/classfile/tests/corpus/ClassSpaceCorpusTest.java - TestNG test over the artifacts: jackson-core, snakeyaml and lucene-core with their nodes and entries

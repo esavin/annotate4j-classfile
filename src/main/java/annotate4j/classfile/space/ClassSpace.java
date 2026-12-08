@@ -162,7 +162,16 @@ public final class ClassSpace {
      * @throws ClassSpaceException      when the space already holds a file of that version of the class
      */
     public ClassSpace addClass(String binaryName, int version, ClassFile file) throws ClassSpaceException {
-        throw new UnsupportedOperationException("ClassSpace comes with plan task 5.4");
+        Objects.requireNonNull(binaryName, "binaryName");
+        Objects.requireNonNull(file, "file");
+        if (version != 0 && version < 9) {
+            throw new IllegalArgumentException("the multi-release version of a class file is 0 for the base file or a number of 9"
+                    + " or above for a file under META-INF/versions/N/, not " + version);
+        }
+        int sequence = lastSequence + 1;
+        ClassFileEntry entry = ClassFileEntry.added(binaryName, file, version, sequence);
+        attach(List.of(entry), sequence);
+        return this;
     }
 
     /**

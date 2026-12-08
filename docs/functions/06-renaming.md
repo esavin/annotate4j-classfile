@@ -60,6 +60,17 @@ warning does not.
   A request that gives every package a new name and merges no two packages — a prefix in
   front of every package — changes none of these relations and is checked only against
   the classes outside the space.
+- **The final state is rehearsed before the first change.** Before a model of the space is
+  changed, the plan is applied to copies of the files it changes, the copies are linked
+  with the other files, and the state of every reference in that final state — in every
+  runtime view of a multi-release jar — is compared with the state the renaming expects:
+  an untouched reference resolves to the same declaration, a changed one to the renamed
+  declaration, a virtual invocation selects the same method for every run-time class. A
+  difference is `E-RESOLUTION-CHANGED`, `E-AMBIGUOUS-RESOLUTION` (a set of candidates a
+  virtual machine chooses from is not kept whole) or `E-SELECTION-CHANGED` at the place.
+  The check reads the bytes the application would write and asks the real linker what
+  they mean, so it is independent of every rule the plan computes before it; it changes
+  no model of the space.
 - **What the space can not see outside it.** A class outside the space that the provider
   of external declarations does not know can declare anything: a class that changes its
   package and names such a class in a package it leaves or enters, extends one, permits
@@ -159,6 +170,9 @@ warning does not.
 | `E-ACCESS-BROKEN` | error | an access that held before the renaming does not hold after it: a class, a member, a method handle, a nest or a sealed class of another run-time package |
 | `E-OVERRIDE-CHANGED` | error | a move makes or ends an override relation of methods with default access |
 | `W-EXTERNAL-UNKNOWN` | warning | a class that changes its package depends on a class outside the space that the provider does not know |
+| `E-RESOLUTION-CHANGED` | error | a reference resolves to another declaration after the renaming than the renaming expects |
+| `E-AMBIGUOUS-RESOLUTION` | error | a set of candidates a virtual machine chooses from is not kept whole |
+| `E-SELECTION-CHANGED` | error | a virtual invocation selects another method on a run-time class of the space |
 | `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
 | `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
 | `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
@@ -190,6 +204,7 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes
 - src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them: before, or after
 - src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package: access, protected members, method handles, nests, sealed classes, overriding
+- src/main/java/annotate4j/classfile/rename/Rehearsal.java - the final state rehearsed on copies of the changed files and linked, before the first model changes
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5, asked of the resolver and of both worlds of a renaming
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding needs to know about the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -202,6 +217,8 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package — access, protected members, method handles, nests, override relations, sealed classes, the unknown outside
+- src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the final state is what the renaming expects, a change the plan does not make turns the oracle red, a difference is named by its kind
+- src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 

@@ -347,6 +347,31 @@ before and does not hold after is an error at the place that loses it.
   after the renaming exactly when they were before, and the relations among the classes
   of the space are what they were: only the references to the outside are checked.
 
+### Rehearsal — the final state, before the first change
+**File:** src/main/java/annotate4j/classfile/rename/Rehearsal.java
+**Purpose:** the post-link invariant of section 4.4.6 of the plan. Before the first model
+of the space is changed, the plan is applied to copies of the class files it changes,
+the copies are put in a staging space of their own — with `ClassSpace.addClass(binaryName,
+version, file)`, one file per multi-release version — next to the models of the files the
+plan does not change, which are only read; the staging space is linked with the provider
+of external declarations of the real one, and its snapshot is compared with the expected
+state.
+**Features:**
+- The expected state is the snapshot of the space as it is (`Linker.snapshot()`), mapped
+  through the final names with `LinkSnapshot.renamed`: every class to the name it gets,
+  and every member to its owner under the new name with the renamed classes written into
+  its descriptor — an owner that is an array type (`[].clone()`, the reference javac
+  writes for the values of an enumeration) among them.
+- A reference that resolves to another declaration than expected, or to none, is
+  `E-RESOLUTION-CHANGED`; a candidate set that is not kept whole is
+  `E-AMBIGUOUS-RESOLUTION`; a virtual invocation that selects another method on a
+  run-time class of the space is `E-SELECTION-CHANGED`; a use that is not among the uses
+  of the final state is named by its kind. The address of a place is the address it had
+  before the renaming.
+- The states are compared as sets keyed by file, site and runtime: the order of two
+  snapshots may differ where a name is part of the order.
+- A plan with an error is not rehearsed: nothing of it is applied.
+
 ### What a changed file can not tell
 - **An attribute the specification does not define** (`W-OPAQUE-ATTRIBUTE`) may read any
   text of the pool with indexes of its own. Nothing of such a file is changed in place
@@ -462,6 +487,18 @@ before and does not hold after is an error at the place that loses it.
   `getfield`, `putfield` or `invokevirtual` through the declaring class, it refuses; the
   bytes prove the object on the stack to be of the referring class only when the
   reference names the referring class or a subclass of it.
+- **The final state is rehearsed on copies, not simulated.** To ask whether a reference
+  still resolves as it should, the mechanism does not write a second resolver that maps
+  names: it applies the plan to copies of the files, the way the application will apply
+  it to the models, and asks the real linker what the result means. The oracle is thereby
+  independent of every rule the plan computes before it — the tests take one change out
+  of a plan and see it red — and it found its first defect on its first run over a real
+  jar: the reference `[LNodeId;.clone()` of an enumeration, whose owner is an array type
+  the expected state did not map.
+- **The staging space borrows what it does not change.** The models of the files the
+  plan does not change are read by the linker of the staging space and are not copied:
+  the linker changes nothing, and the copies of the changed files are loaded from their
+  bytes, so the rehearsal changes no model of the space and not its stamp.
 - **The serializable classes are found through the provider too.** A class of the space
   extends classes of a library the provider may not know; when the provider knows them
   (`java/util/ArrayList` implements `Serializable` through its interfaces), the warning
@@ -477,6 +514,7 @@ before and does not hold after is an error at the place that loses it.
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes of a set
 - src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them
 - src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package
+- src/main/java/annotate4j/classfile/rename/Rehearsal.java - the final state rehearsed on copies of the changed files and linked
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding asks of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -496,6 +534,8 @@ before and does not hold after is an error at the place that loses it.
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package
+- src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the rehearsal of the final state
+- src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
@@ -508,4 +548,4 @@ before and does not hold after is an error at the place that loses it.
 ---
 
 *Last updated: 2026-12-08*
-*Areas: annotate4j.classfile.utils, annotate4j.classfile.rename, annotate4j.classfile.link*
+*Areas: annotate4j.classfile.utils, annotate4j.classfile.rename, annotate4j.classfile.link, annotate4j.classfile.space*

@@ -63,7 +63,10 @@ as it was stored.
   ordinal in it, the original bytes, the time, the comment, the compression method; a
   directory entry has no bytes.
 - `ClassFileEntry`: the model, the multi-release version, the flag of a module
-  descriptor, the original binary name, the flag "changed".
+  descriptor, the original binary name, the flag "changed". An entry of a model added by
+  hand carries the version it was added for: `ClassSpace.addClass(binaryName, version,
+  file)` gives a class a file per version the way a jar does, under the canonical path
+  of that version.
 - `outputPath()`: the original path of an entry that keeps the name of its class — even
   when the path is not the canonical one, even when only the content changed; the
   canonical path of a class that was renamed or added by hand. A module descriptor keeps

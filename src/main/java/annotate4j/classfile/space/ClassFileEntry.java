@@ -150,6 +150,21 @@ public final class ClassFileEntry extends StoredEntry {
      * @throws IllegalArgumentException when the model does not declare a class of that name
      */
     static ClassFileEntry added(String binaryName, ClassFile file, int sequence) {
+        return added(binaryName, file, 0, sequence);
+    }
+
+    /**
+     * An entry for a model added by hand as the file of a multi-release version of the
+     * node of the class it declares: the base file for the version 0.
+     *
+     * @param binaryName the name the caller says the class has
+     * @param file       the model
+     * @param version    the multi-release version, 0 for the base file
+     * @param sequence   the sequence number the entry gets in the space
+     * @return the entry
+     * @throws IllegalArgumentException when the model does not declare a class of that name
+     */
+    static ClassFileEntry added(String binaryName, ClassFile file, int version, int sequence) {
         boolean module = ClassNames.isModule(file);
         String name = module ? ClassNames.moduleName(file) : ClassNames.className(file);
         if (name == null || name.isEmpty()) {
@@ -161,7 +176,7 @@ public final class ClassFileEntry extends StoredEntry {
             throw new IllegalArgumentException("the model declares " + (module ? "the module " : "the class ")
                     + name + ", not " + binaryName);
         }
-        return new ClassFileEntry(null, null, sequence, 0, null, null, null, -1, file, 0, module, name);
+        return new ClassFileEntry(null, null, sequence, 0, null, null, null, -1, file, version, module, name);
     }
 
     /** Marks the model as changed: the one who may is the space, in {@link ClassSpace#markChanged}. */

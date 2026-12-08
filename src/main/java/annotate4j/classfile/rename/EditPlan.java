@@ -51,6 +51,7 @@ import java.util.TreeMap;
  */
 final class EditPlan {
 
+    private final Linker linker;
     private final long stamp;
     private final ClassRenames names;
     private final List<RenameProblem> problems;
@@ -58,9 +59,10 @@ final class EditPlan {
     /** The class files the plan changes, in the order of the space. */
     private final List<FilePlan> files;
 
-    private EditPlan(long stamp, ClassRenames names, List<RenameProblem> problems, List<RenameChange> changes,
+    private EditPlan(Linker linker, ClassRenames names, List<RenameProblem> problems, List<RenameChange> changes,
                      List<FilePlan> files) {
-        this.stamp = stamp;
+        this.linker = linker;
+        this.stamp = linker.versionStamp();
         this.names = names;
         this.problems = List.copyOf(problems);
         this.changes = List.copyOf(changes);
@@ -104,7 +106,11 @@ final class EditPlan {
             checkPools(files, problems);
             checkOutputPaths(linker.space(), names, problems);
         }
-        return new EditPlan(linker.versionStamp(), names, problems, changes, files);
+        if (problems.stream().noneMatch(RenameProblem::isError)) {
+            // the post-link invariant of section 4.4.6 of the plan, before the first model is changed
+            problems.addAll(Rehearsal.of(linker, names, files));
+        }
+        return new EditPlan(linker, names, problems, changes, files);
     }
 
     /**
@@ -388,7 +394,10 @@ final class EditPlan {
      * @return the differences between the final state and the expected one
      */
     List<RenameProblem> rehearse() {
-        throw new UnsupportedOperationException("EditPlan comes with plan task 5.4");
+        if (hasErrors()) {
+            return List.of();         // nothing of the set is applied: there is no final state to expect
+        }
+        return Rehearsal.of(linker, names, files);
     }
 
     /**
@@ -397,7 +406,7 @@ final class EditPlan {
      * @return the expected state
      */
     annotate4j.classfile.link.LinkSnapshot expectedState() {
-        throw new UnsupportedOperationException("EditPlan comes with plan task 5.4");
+        return Rehearsal.expectedState(linker, names);
     }
 
     /**
