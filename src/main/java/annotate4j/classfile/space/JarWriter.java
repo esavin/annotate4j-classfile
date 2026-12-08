@@ -6,7 +6,6 @@ import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.jar.Manifest;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -48,9 +47,6 @@ import java.util.zip.ZipOutputStream;
  * @author Eugene Savin
  */
 public final class JarWriter {
-
-    /** Where the manifest of a jar lives. */
-    private static final String MANIFEST = "META-INF/MANIFEST.MF";
 
     /** The directory the entries of a signature live in. */
     private static final String META_INF = "META-INF/";
@@ -97,11 +93,11 @@ public final class JarWriter {
         }
         checkOutputPaths(written);
         int versioned = countVersionedClassFiles(entries);
-        if (versioned > 0 && !saysMultiRelease(entries)) {
+        if (versioned > 0 && !MultiReleaseManifest.isMultiRelease(space)) {
             problems.add(new JarWriteReport.Problem(JarWriteReport.MULTI_RELEASE_MANIFEST, "the jar holds " + versioned
                     + " versioned class " + (versioned == 1 ? "entry" : "entries") + " under " + MultiReleasePaths.PREFIX
                     + ", but its manifest does not say Multi-Release: true: a virtual machine reads the base files only;"
-                    + " the manifest is not rewritten", manifestPath(entries)));
+                    + " the manifest is not rewritten", MultiReleaseManifest.manifestPath(space)));
         }
         Path temporary = temporaryFile(target);
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(temporary))) {
@@ -221,34 +217,6 @@ public final class JarWriter {
             }
         }
         return versioned;
-    }
-
-    /**
-     * Whether the manifest of the output makes the jar a multi-release jar: the main
-     * attribute {@code Multi-Release} of its {@code META-INF/MANIFEST.MF}. A jar without a
-     * manifest, or with one that cannot be read, does not.
-     */
-    private static boolean saysMultiRelease(List<StoredEntry> entries) {
-        for (StoredEntry entry : entries) {
-            if (!entry.isClassFile() && MANIFEST.equals(entry.outputPath()) && entry.bytes() != null) {
-                try {
-                    String value = new Manifest(new ByteArrayInputStream(entry.bytes())).getMainAttributes().getValue("Multi-Release");
-                    return value != null && Boolean.parseBoolean(value.trim());
-                } catch (IOException malformed) {
-                    return false;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static String manifestPath(List<StoredEntry> entries) {
-        for (StoredEntry entry : entries) {
-            if (MANIFEST.equals(entry.outputPath())) {
-                return MANIFEST;
-            }
-        }
-        return "(no manifest)";
     }
 
     /** The bytes of the entry as they are written: the original bytes, or the dump of a changed model. */

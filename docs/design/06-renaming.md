@@ -374,6 +374,64 @@ state.
   snapshots may differ where a name is part of the order.
 - A plan with an error is not rehearsed: nothing of it is applied.
 
+### StringConstants — the constants that spell an old name
+**File:** src/main/java/annotate4j/classfile/rename/StringConstants.java
+**Purpose:** plan task 5.6 and decision D12 of the plan. A string constant is not a
+reference the format knows; whether it names a class is a question of the code that reads
+it. The constant is left and reported, or — with `adaptClassStrings(true)` — adapted in
+the form it was written in.
+**Features:**
+- A site of the kind `STRING` — the `string_index` of a `CONSTANT_String_info` — whose
+  entry spells an old binary name, or the same name with dots, is an ordinary constant
+  when nothing that reads it says otherwise: `W-STRING-OLD-NAME` at its first use, or
+  the site pointed at the entry of the new text — binary stays binary, dotted stays
+  dotted — through the `VirtualPool`, so that a constant that shares its entry with the
+  name of the class is adapted through a copy.
+- An enumeration is a file with `ACC_ENUM` or `java/lang/Enum` as its superclass. A
+  constant its initializer loads with `ldc` is the name of a constant of the enumeration
+  (`Enum.name()` gives it back) and is never adapted; when the initializer can not be
+  decoded, no constant of the file is adapted and every constant that spells an old name
+  is reported.
+- The list of the names of the components of a record is the first string after the first
+  class among the arguments of a bootstrap method whose handle is
+  `java/lang/runtime/ObjectMethods.bootstrap`: javac of JDK 17 writes the bootstrap with
+  six arguments (the lookup, the name and the `MethodType` of the call site among them)
+  and javac of JDK 25 with three (and a `TypeDescriptor`), and the list stands in the same
+  place in both. It is never adapted; when a literal of the file shares the entry with it
+  (`ldc` in a method), every bootstrap argument that points at the entry is pointed at a
+  copy that keeps the old text (`PoolEditor.copyString`), and the literal is adapted.
+- A site of the kind `ANNOTATION_STRING` is reported and never adapted.
+- The adaptations are listed as changes of the kind `STRING`, by the text before and after.
+
+### ResourceWarnings — what is left outside the class files
+**File:** src/main/java/annotate4j/classfile/rename/ResourceWarnings.java
+**Purpose:** section 4.7 of the plan. Every entry of the space that is not a class file
+is inspected for the old names, by its own rule when it has one, and nothing is
+rewritten.
+**Features:**
+- `META-INF/MANIFEST.MF` is read with `java.util.jar.Manifest`: `Main-Class` is
+  `W-MANIFEST-MAIN-CLASS`, any other attribute of the main section or of an entry that
+  names a class is `W-MANIFEST-REFERENCE`; the class is named as the attribute spells it
+  and as the renaming renames it. A manifest that can not be read is
+  `W-UNPARSABLE-TEXT` and is scanned like any resource.
+- `META-INF/services/<service>`: the name of the file is `W-SERVICE-FILE` when it names a
+  class; a line of the content (not a comment, not blank) is `W-SERVICE-FILE` when it
+  names one.
+- Any other resource: its bytes are read as ISO-8859-1 — every byte is a character, so a
+  name written in ASCII is found in a binary resource too — and, when the bytes are text
+  in UTF-8, as UTF-8. A token is a maximal run of letters, digits, `_`, `$`, `.`, `/` and
+  `\`; a token is a class when it is an old binary name, an old dotted name, or an old
+  binary name behind an `L`. In a module file of Kotlin a class is also a simple name
+  that follows its package, since such a file lists the classes of a package that way;
+  the rule is applied to that kind of file only, since a package followed by a word that
+  happens to be a simple name (`com.fasterxml.jackson.core` followed by `Version` in a
+  `pom.xml`) is not a class.
+- The package directives of every module descriptor — `exports`, `opens`,
+  `ModulePackages` — are `W-MODULE-DESCRIPTOR` when a class of the space leaves their
+  package for another or enters it; a rename inside the package is not reported.
+- A changed versioned class file behind a manifest that does not say
+  `Multi-Release: true` (`MultiReleaseManifest.isMultiRelease`) is `W-MR-MANIFEST`.
+
 ### What a changed file can not tell
 - **An attribute the specification does not define** (`W-OPAQUE-ATTRIBUTE`) may read any
   text of the pool with indexes of its own. Nothing of such a file is changed in place
@@ -501,6 +559,24 @@ state.
   plan does not change are read by the linker of the staging space and are not copied:
   the linker changes nothing, and the copies of the changed files are loaded from their
   bytes, so the rehearsal changes no model of the space and not its stamp.
+- **A string is adapted in the form it was written in, and never when a program reads
+  it as something else.** `Class.forName` takes the dotted name and a resource loader
+  may take the binary one; the constant is the user's text, and the mechanism changes
+  the class in it and nothing else. The name of a constant of an enumeration and the
+  list of the names of the components of a record are read by the platform as names of
+  members, not of classes: adapting them would break `Enum.name()`, `valueOf`,
+  `toString` and `equals` of a record, which the tests run in a loader of their own.
+- **The bootstrap of ObjectMethods is recognized by where its list of names stands, not
+  by an argument number.** JDK 25's javac writes it with three static arguments and
+  `TypeDescriptor` where JDK 17's writes six with `MethodType`; the first string after
+  the class of the record is the list in both.
+- **The places of the snapshot do not move when the pool grows.** The rehearsal compares
+  the state of every reference before and after a renaming by `SiteRef`, and a renaming
+  that adds entries to the end of a pool would move every site after the pool if the
+  number of a site were its raw position. The sites of the pool entries keep their
+  numbers and the sites after the pool are numbered down from the largest `int`; the
+  order of the walk stays. The defect was found by the rehearsal on a record whose
+  bootstrap method got a copy.
 - **The serializable classes are found through the provider too.** A class of the space
   extends classes of a library the provider may not know; when the provider knows them
   (`java/util/ArrayList` implements `Serializable` through its interfaces), the warning
@@ -517,6 +593,9 @@ state.
 - src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them
 - src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package
 - src/main/java/annotate4j/classfile/rename/Rehearsal.java - the final state rehearsed on copies of the changed files and linked
+- src/main/java/annotate4j/classfile/rename/StringConstants.java - the string constants that spell an old name
+- src/main/java/annotate4j/classfile/rename/ResourceWarnings.java - what is left outside the class files and reported
+- src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest makes the jar multi-release
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding asks of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -538,6 +617,8 @@ state.
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package
 - src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the rehearsal of the final state
 - src/test/java/annotate4j/classfile/rename/PackageRenameTest.java - TestNG test: the request that renames a package
+- src/test/java/annotate4j/classfile/rename/WarningsTest.java - TestNG test: the string constants and everything left outside the class files
+- src/test/java/annotate4j/classfile/tests/corpus/ResourceWarningsCorpusTest.java - TestNG test over the corpus: the resources of jackson-core and kotlin-stdlib
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming

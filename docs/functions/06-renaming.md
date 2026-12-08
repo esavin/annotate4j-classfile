@@ -83,6 +83,46 @@ warning does not.
   package, as the old one and as the new one. A package the space holds no class of is
   `E-UNKNOWN-TARGET`. The classes keep their place in the order of the entries, and a
   renamed class gets its canonical path under the new package.
+- **String constants that name the class.** A string constant that spells the old name
+  of a renamed class — `Class.forName("com.x.Foo")` for one — is data, not a reference
+  the class file format knows. By default it is left as it is and reported with
+  `W-STRING-OLD-NAME` at the constant: a lookup of the class by that name does not find
+  it after the renaming. With `RenameOptions.defaults().adaptClassStrings(true)` the
+  `CONSTANT_String_info` entry is pointed at the new name in the form the constant was
+  written in — `com/x/Foo` stays binary, `com.x.Foo` stays dotted — and the report lists
+  the adaptation as a change of the kind `STRING`. A string that shares its entry with
+  the name of the class is adapted through a copy: the entry of the name is not touched.
+  Three kinds of string are never adapted: the name an enumeration gives one of its
+  constants (`Enum.name()` gives it back), the list of the names of the components of a
+  record that its bootstrap method `java/lang/runtime/ObjectMethods.bootstrap` reads, and
+  a string value of an annotation, which is reported. When a literal of a record shares
+  its entry with that list, the bootstrap arguments are pointed at a copy that keeps the
+  old text and the literal is adapted. When the initializer of an enumeration can not be
+  decoded, no constant of that file is adapted and every constant that spells an old
+  name is reported.
+- **What the renaming leaves outside the class files.** The mechanism rewrites class
+  files only, and reports every other place that names a renamed class:
+  - `W-SERVICE-FILE`: a file of `META-INF/services` names a renamed class in its name
+    (the service) or in a line of its content (a provider).
+  - `W-MANIFEST-MAIN-CLASS`: `Main-Class` names a renamed class — the jar does not find
+    its main class any more. `W-MANIFEST-REFERENCE`: any other attribute of the manifest
+    names one (`Premain-Class`, `Agent-Class`, the headers of OSGi among them); the
+    manifest is read with `java.util.jar.Manifest`, which joins a header folded over
+    lines.
+  - `W-RESOURCE-OLD-NAME`: any other resource names a renamed class in its bytes, in the
+    binary form, in the dotted form, behind the `L` of a descriptor, or — in a module
+    file of Kotlin (`.kotlin_module`), which lists the classes of a package as the
+    package and their simple names — as a simple name after the package. A resource that
+    names none is not reported, whatever its bytes.
+  - `W-MODULE-DESCRIPTOR`: a package directive of a module descriptor — `exports`,
+    `opens`, `ModulePackages` — names a package that a renamed class leaves or enters.
+    The class references of a descriptor — `uses`, `provides` with its providers,
+    `ModuleMainClass` — are rewritten like any other class reference.
+  - `W-MR-MANIFEST`: the renaming changes a class file under `META-INF/versions/`, and
+    the manifest does not say `Multi-Release: true`.
+  - `W-UNPARSABLE-TEXT`: the manifest can not be read; it is scanned like any resource.
+  
+  Nothing of these is rewritten; the jar writer writes every resource from its bytes.
 - **The requests do not cascade.** Every name a request spells is read against the state
   of the space the requests were made against — the version stamp of the first request of
   the set. A request `A → B` is never applied to the result of a request `B → C`: a name
@@ -163,7 +203,9 @@ warning does not.
   request named, in a fixed order: the classes in the order of the nodes of the space.
 - **The options.** `RenameOptions.defaults()`, `adaptClassStrings(boolean)` and
   `strictExternal(boolean)`; an options object is immutable, a method with the name of an
-  option gives a copy with the option set.
+  option gives a copy with the option set. `adaptClassStrings(true)` adapts the string
+  constants that spell an old name (above); `strictExternal(true)` makes
+  `W-EXTERNAL-UNKNOWN` an error.
 
 ## The codes of the report
 
@@ -180,6 +222,14 @@ warning does not.
 | `E-RESOLUTION-CHANGED` | error | a reference resolves to another declaration after the renaming than the renaming expects |
 | `E-AMBIGUOUS-RESOLUTION` | error | a set of candidates a virtual machine chooses from is not kept whole |
 | `E-SELECTION-CHANGED` | error | a virtual invocation selects another method on a run-time class of the space |
+| `W-STRING-OLD-NAME` | warning | a string constant, or a string value of an annotation, spells the old name of a renamed class and is left as it is |
+| `W-SERVICE-FILE` | warning | a file of `META-INF/services` names a renamed class in its name or its content |
+| `W-MANIFEST-MAIN-CLASS` | warning | `Main-Class` of the manifest names a renamed class |
+| `W-MANIFEST-REFERENCE` | warning | another attribute of the manifest names a renamed class |
+| `W-RESOURCE-OLD-NAME` | warning | a resource names a renamed class in its bytes |
+| `W-MODULE-DESCRIPTOR` | warning | a package directive of a module descriptor names a package a renamed class leaves or enters |
+| `W-MR-MANIFEST` | warning | a changed versioned class file behind a manifest without `Multi-Release: true` |
+| `W-UNPARSABLE-TEXT` | warning | the manifest can not be read |
 | `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
 | `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
 | `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
@@ -212,6 +262,9 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them: before, or after
 - src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package: access, protected members, method handles, nests, sealed classes, overriding
 - src/main/java/annotate4j/classfile/rename/Rehearsal.java - the final state rehearsed on copies of the changed files and linked, before the first model changes
+- src/main/java/annotate4j/classfile/rename/StringConstants.java - the string constants that spell an old name: adapted in their form, or reported
+- src/main/java/annotate4j/classfile/rename/ResourceWarnings.java - the service files, the manifest, the resources, the module descriptors and the multi-release manifest that are left as they are and reported
+- src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest of the entries makes the jar multi-release
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5, asked of the resolver and of both worlds of a renaming
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding needs to know about the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -226,6 +279,8 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package — access, protected members, method handles, nests, override relations, sealed classes, the unknown outside
 - src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the final state is what the renaming expects, a change the plan does not make turns the oracle red, a difference is named by its kind
 - src/test/java/annotate4j/classfile/rename/PackageRenameTest.java - TestNG test: a package with the packages below it, a package below on its own, the default package, a dotted name
+- src/test/java/annotate4j/classfile/rename/WarningsTest.java - TestNG test: string constants adapted or reported, enumerations and records, service files, the manifest, resources, a module descriptor, a multi-release layout without its attribute
+- src/test/java/annotate4j/classfile/tests/corpus/ResourceWarningsCorpusTest.java - TestNG test over the corpus: the resources of jackson-core and kotlin-stdlib are reported and not rewritten
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming

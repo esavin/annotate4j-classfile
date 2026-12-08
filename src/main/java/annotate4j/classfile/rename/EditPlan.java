@@ -96,15 +96,18 @@ final class EditPlan {
             }
             PackageChange.check(linker, names, options, problems);
         }
+        List<RenameChange> stringChanges = new ArrayList<RenameChange>();
         if (problems.stream().noneMatch(RenameProblem::isError)) {
             for (ClassFileEntry entry : linker.files()) {
-                FilePlan file = planFile(linker, entry, names, problems);
+                FilePlan file = planFile(linker, entry, names, options, problems, stringChanges);
                 if (file.isChanged()) {
                     files.add(file);
                 }
             }
+            changes.addAll(stringChanges);
             checkPools(files, problems);
             checkOutputPaths(linker.space(), names, problems);
+            ResourceWarnings.check(linker, names, files.stream().anyMatch(file -> file.entry().version() > 0), problems);
         }
         if (problems.stream().noneMatch(RenameProblem::isError)) {
             // the post-link invariant of section 4.4.6 of the plan, before the first model is changed
@@ -117,7 +120,8 @@ final class EditPlan {
      * Plans one class file: every site that reads a text as a type says what it wants,
      * every entry is decided, and the copies are interned.
      */
-    private static FilePlan planFile(Linker linker, ClassFileEntry entry, ClassRenames names, List<RenameProblem> problems) {
+    private static FilePlan planFile(Linker linker, ClassFileEntry entry, ClassRenames names, RenameOptions options,
+                                     List<RenameProblem> problems, List<RenameChange> stringChanges) {
         FileSites sites = linker.file(entry);
         List<ConstantPoolItem> pool = entry.classFile().getConstantPoolList();
         FilePlan plan = new FilePlan(entry, names.after(entry.binaryName()));
@@ -204,6 +208,8 @@ final class EditPlan {
             virtual.need(innerName.text());
             plan.redirect(innerName.position(), innerName.text());
         }
+        // the string constants that spell an old name: adapted or reported (plan task 5.6)
+        StringConstants.plan(linker, entry, sites, plan, virtual, names, options, problems, stringChanges);
         plan.additions(virtual.additions());
         plan.positions(virtual.positions());
         if (plan.isChanged()) {

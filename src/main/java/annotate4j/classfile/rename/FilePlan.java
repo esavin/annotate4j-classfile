@@ -34,18 +34,23 @@ final class FilePlan {
         /** The site is pointed at the entry of the text. */
         REDIRECT,
         /** The {@code name_index} of the {@code CONSTANT_Class_info} entry is pointed at the entry of the binary name. */
-        CLASS_NAME
+        CLASS_NAME,
+        /** The {@code string_index} of a {@code CONSTANT_String_info} entry is pointed at the entry of the adapted text. */
+        STRING,
+        /** A bootstrap argument is pointed at a copy of the {@code CONSTANT_String_info} entry that keeps the old text. */
+        STRING_COPY
     }
 
     /**
      * One site to write.
      *
-     * @param position   the position of the site among the sites of the file, from 0
-     * @param how        how it is written
-     * @param classIndex for {@link How#CLASS_NAME}: the index of the {@code CONSTANT_Class_info} entry, from 1
-     * @param text       the text the site is to hold
+     * @param position    the position of the site among the sites of the file, from 0
+     * @param how         how it is written
+     * @param entryIndex  for {@link How#CLASS_NAME} the index of the class entry, for {@link How#STRING_COPY} the index
+     *                    of the string entry, both from 1; 0 otherwise
+     * @param text        the text the site is to hold, or the text of the copy
      */
-    private record Redirection(int position, How how, int classIndex, String text) {
+    private record Redirection(int position, How how, int entryIndex, String text) {
     }
 
     private final ClassFileEntry entry;
@@ -117,6 +122,16 @@ final class FilePlan {
         redirections.add(new Redirection(position, How.CLASS_NAME, classIndex, name));
     }
 
+    /** Points the {@code string_index} of a string entry at the entry of the adapted text. */
+    void string(int position, String text) {
+        redirections.add(new Redirection(position, How.STRING, 0, text));
+    }
+
+    /** Points a bootstrap argument at a copy of the string entry that keeps the text it has. */
+    void stringCopy(int position, int stringIndex, String text) {
+        redirections.add(new Redirection(position, How.STRING_COPY, stringIndex, text));
+    }
+
     /**
      * Says how many entries the plan adds to the pool of the file: what the virtual pool
      * of the planning counted.
@@ -158,13 +173,16 @@ final class FilePlan {
         Map<Object, Integer> classIndexes = null;
         for (Redirection redirection : redirections) {
             ReferenceSite site = sites.sites().get(redirection.position());
-            if (redirection.how() == How.CLASS_NAME) {
-                if (classIndexes == null) {
-                    classIndexes = classIndexes(sites.entry().classFile().getConstantPoolList());
+            assert !site.isInstruction() : "the operand of an instruction is a byte of code[] and never changes: " + site.location();
+            switch (redirection.how()) {
+                case CLASS_NAME -> {
+                    if (classIndexes == null) {
+                        classIndexes = classIndexes(sites.entry().classFile().getConstantPoolList());
+                    }
+                    editor.setClassName(classIndexes.get(site.owner()), redirection.text());
                 }
-                editor.setClassName(classIndexes.get(site.owner()), redirection.text());
-            } else {
-                editor.redirect(site, editor.utf8(redirection.text()));
+                case STRING_COPY -> editor.redirect(site, editor.copyString(redirection.entryIndex(), redirection.text()));
+                default -> editor.redirect(site, editor.utf8(redirection.text()));
             }
         }
     }

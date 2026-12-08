@@ -180,10 +180,19 @@ final class UsageIndex {
         Map<ReferenceSite, Integer> positions = new IdentityHashMap<ReferenceSite, Integer>();
         Map<Object, ReferenceSite> references = new IdentityHashMap<Object, ReferenceSite>();
         boolean opaqueCode = sitesOf.problems().stream().anyMatch(problem -> problem.code().equals(RenameProblem.UNPARSABLE_CODE));
+        // the sites of the entries of the pool are the first sites of a file; a site after them is numbered from the
+        // end of the range of an int, so that entries added to the pool move no site of the file (plan task 5.6)
+        int poolSites = 0;
+        for (ReferenceSite site : sites) {
+            if (site.owner() instanceof ConstantPoolItem) {
+                poolSites++;
+            }
+        }
         for (int position = 0; position < sites.size(); position++) {
             ReferenceSite site = sites.get(position);
-            SiteRef place = new SiteRef(file, entryName, position);
-            positions.put(site, position);
+            int number = position < poolSites ? position : Integer.MAX_VALUE - (position - poolSites);
+            SiteRef place = new SiteRef(file, entryName, number);
+            positions.put(site, number);
             places.put(place, site);
             ConstantPoolItem item = item(pool, site.index());
             switch (site.kind()) {

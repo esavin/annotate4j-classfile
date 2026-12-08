@@ -95,6 +95,16 @@ The rule is public: `strictVersion(path)` and `classVersion(path, location)` are
 preflight of the output paths of the renaming ([Renaming](./06-renaming.md)) asks which
 multi-release version a path would read back as, before a model is changed.
 
+### The manifest of a multi-release jar
+**File:** src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java
+**Purpose:** one place that says whether the manifest of the entries of a space makes the
+jar a multi-release jar — the main attribute {@code Multi-Release} is {@code true} — and
+where that manifest is. The jar writer asks it before it reports
+{@code W-MR-MANIFEST} (versioned class entries behind a manifest that does not say it),
+and so does the renaming mechanism when it changes a versioned class file
+([Renaming](./06-renaming.md)); a jar without a manifest, or with one that can not be
+read, is not multi-release.
+
 ### The rule of the output paths
 **File:** src/main/java/annotate4j/classfile/space/OutputPaths.java
 **Purpose:** the one rule a path of the output must follow so that writing a space and
@@ -214,6 +224,7 @@ public JarWriteReport write(Path destination) throws IOException, FieldWriteExce
 - src/test/java/annotate4j/classfile/space/JarWriterSignatureTest.java - TestNG test: the signatures
 - src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: nothing partial when the writer fails
 - src/main/java/annotate4j/classfile/space/OutputPaths.java - the rule of the output paths
+- src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest of the entries makes the jar multi-release
 - src/test/java/annotate4j/classfile/space/JarWriterPreflightTest.java - TestNG test: the paths are checked before anything is written
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
 

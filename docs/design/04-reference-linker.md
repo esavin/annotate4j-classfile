@@ -645,10 +645,13 @@ stamp, as plain data: no live object of the linker, so the state a linker finds 
   renaming can be compared with the state before it.
 **Features:**
 - A place is named by a {@code SiteRef}: the position of its file in the space, the class
-  with the identity of its version, and the position of the site in the file. These are
-  coordinates a renaming does not move — the position of a site depends on the structure
-  of the file, not on the texts of its pool. The address is asked from the linker:
-  {@code Linker.address(SiteRef)}.
+  with the identity of its version, and the number of the site in the file. These are
+  coordinates a renaming does not move — the number of a site follows the structure of
+  the file, not the texts of its pool. The sites of the entries of the pool are the first
+  sites of a file and keep their numbers; a site after them is numbered down from
+  `Integer.MAX_VALUE` by its distance from the first site after the pool, so that entries
+  a renaming adds to the end of the pool move no site (the numbers keep the order of the
+  walk). The address is asked from the linker: {@code Linker.address(SiteRef)}.
 - `ResolutionState`: the reference, the view, the status and the targets — physical keys
   with the identity of the multi-release file. `SelectionState`: the resolved method and
   the method every run-time class selects. `UsageState`: kind, member, place, view,

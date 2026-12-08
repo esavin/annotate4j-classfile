@@ -89,7 +89,8 @@ Java packages (all under the `annotate4j.classfile` root package):
   (heuristics for printing types).
   Files: `src/main/java/annotate4j/classfile/utils/`.
 - `annotate4j.classfile.space` — the class space: `ClassSpace`, `ClassNode`,
-  `ClassFileEntry`, `StoredEntry`; the jar writer of a space.
+  `ClassFileEntry`, `StoredEntry`; the jar writer of a space; `MultiReleaseManifest`
+  (whether the manifest makes the jar multi-release).
   Files: `src/main/java/annotate4j/classfile/space/`.
 - `annotate4j.classfile.link` — the reference linker of the renaming mechanism: `Linker`
   (built over a class space, changes nothing), `SiteKind` and `SiteTable` (the
@@ -123,9 +124,11 @@ Java packages (all under the `annotate4j.classfile` root package):
   severity, message, location), and behind them `Request`/`Requests`/`ClassRenames` (the
   set of requests resolved into the final names), `BinaryNames` and `LookedUpByName` (the
   rules of a new name), `EditPlan`, `FilePlan`, `Texts`, `InnerNames` and `VirtualPool`
-  (the plan of a set over the files), and `Hierarchy` with `PackageChange` (the relations
-  that depend on packages, before and after). The member requests of the plan join it
-  with stage 6.
+  (the plan of a set over the files), `Hierarchy` with `PackageChange` (the relations
+  that depend on packages, before and after), `Rehearsal` (the final state linked on
+  copies before the first change), `StringConstants` (the constants that spell an old
+  name) and `ResourceWarnings` (what is left outside the class files). The member
+  requests of the plan join it with stage 6.
   Files: `src/main/java/annotate4j/classfile/rename/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
