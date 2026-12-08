@@ -25,13 +25,15 @@ import java.util.Map;
  * {@code src/test/resources/rename} — inheritance, interfaces, nested, inner, local and
  * anonymous classes, generics, lambdas, annotations read at run time with the class
  * literals of a class, of an array and of {@code void}, an enumeration, an exception,
- * array constants and a class looked up by its name from a string constant, and from
- * release 17 on records — are compiled when the test runs for the releases 8, 11, 17
- * and 21; after every class of the program is renamed into another package
- * {@code App.run()} in a loader of its own returns the same string as before the
- * renaming. Without {@code adaptClassStrings(true)} the program says that it could not
- * find its own class by the name the constant spells: the lookups by name are what the
- * option is for.
+ * array constants, a class looked up by its name from a string constant, a string
+ * constant that shares its entry of the constant pool with the name of a class, and from
+ * release 17 on records — are compiled when the test runs for the releases 8, 11, 17 and
+ * 21; after every class of the program is renamed into another package {@code App.run()}
+ * in a loader of its own returns the same string as before the renaming. Without
+ * {@code adaptClassStrings(true)} the program says that it could not find its own class
+ * by the name the constant spells, and that the constant which shares its entry with
+ * the name of the annotation no longer says that name: the lookups by name are what the
+ * option is for, and the shared entry keeps its text.
  *
  * @author Eugene Savin
  */
@@ -57,7 +59,7 @@ public class RenameProgramTest {
         // the shape of the program's string: what the classes say before anything is renamed
         Assert.assertTrue(before.startsWith("circle(" + Math.PI * 4 + ");9.0;18.0;[circle(" + Math.PI * 4 + ")];nested;seed;local;")
                 && before.contains(";boxed;42;2.5;5;4;16;ran;app:App:[4, 5];Circle;void;param:Square;true;RED:g:1:2;boom;finally;"
-                        + "Circle;true;int[][];0;App;"), before);
+                        + "Circle;true;int[][];0;true;App;"), before);
         Assert.assertTrue(hasRecords(release)
                 ? before.endsWith("App;record Point[x=1, label=one] true true 4 2 one held Record") : before.endsWith("App;no records"),
                 before);
@@ -84,7 +86,8 @@ public class RenameProgramTest {
     }
 
     @Test(dataProvider = "releases")
-    public void testWithoutTheOptionTheProgramDoesNotFindItsClassesByName(int release) throws Exception {
+    public void testWithoutTheOptionTheProgramDoesNotFindItsClassesByNameAndTheSharedEntryKeepsItsText(int release)
+            throws Exception {
         Map<String, String> sources = sources(BASE, "base");
         if (hasRecords(release)) {
             sources.putAll(sources(RECORDS, "records"));
@@ -104,7 +107,7 @@ public class RenameProgramTest {
 
         String without = run(out, "moved.App");
         Assert.assertNotEquals(without, before, "the lookups by name do not find the classes under the old names");
-        Assert.assertTrue(without.contains(";no own class;"), without);
+        Assert.assertTrue(without.contains(";int[][];0;false;no own class;"), without);
         Assert.assertTrue(without.endsWith("no records"), without);
     }
 

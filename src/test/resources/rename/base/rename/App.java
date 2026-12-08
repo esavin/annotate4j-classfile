@@ -10,7 +10,8 @@ import java.util.Arrays;
  * class, generics with a generic method and a wildcard, lambdas and a method reference,
  * annotations read at run time with class literals of a class, of an array and of
  * {@code void}, an enumeration, an exception, array constants, a class looked up by its
- * name from a string constant — and, when the release has records and the sources of
+ * name from a string constant, a string constant that shares its entry of the constant
+ * pool with the name of a class — and, when the release has records and the sources of
  * {@code rename.records} are compiled with it, a record looked up by its name.
  * <p>
  * The string says no binary name: a class is named by its simple name only, so that the
@@ -143,6 +144,13 @@ public class App {
     /** The name of this class as a string constant: a lookup of the class by it works only when the constant follows the renaming. */
     public static final String OWN_NAME = "rename.App";
 
+    /**
+     * The binary name of the annotation as a string constant. It is the same bytes as the
+     * name of the class in the class entry of this file, so the compiler gives both one
+     * entry of the constant pool: data that says what a type says.
+     */
+    public static final String MARKER_AS_BINARY_NAME = "rename/Marker";
+
     @Marker(value = "circle", type = Circle[].class)
     private final Circle circle = new Circle(2);
 
@@ -245,6 +253,8 @@ public class App {
         out.append(Color[][].class.getComponentType().isArray()).append(';');
         out.append(int[][].class.getSimpleName()).append(';');
         out.append(new Circle[0].length).append(';');
+        // a string constant that shares its entry with the name of a class: the program compares it with the class at run time
+        out.append(Marker.class.getName().replace('.', '/').equals(MARKER_AS_BINARY_NAME)).append(';');
         // a class looked up by its name from a string constant that names the class
         try {
             out.append(Class.forName(OWN_NAME).getSimpleName()).append(';');
