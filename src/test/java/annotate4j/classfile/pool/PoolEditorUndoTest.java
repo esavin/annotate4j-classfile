@@ -1,6 +1,5 @@
 package annotate4j.classfile.pool;
 
-import annotate4j.classfile.ClassFileFixtures;
 import annotate4j.classfile.link.ReferenceSite;
 import annotate4j.classfile.link.SiteKind;
 import annotate4j.classfile.pool.PoolEditorTest.Fixture;
