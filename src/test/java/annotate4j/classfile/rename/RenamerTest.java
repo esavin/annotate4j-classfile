@@ -207,10 +207,10 @@ public class RenamerTest {
         Assert.assertTrue(problem.location().startsWith("pkg/Other@"), "the address of the class that is there: "
                 + problem.location());
 
-        // the cycle pkg/Foo -> pkg/Bar -> pkg/Foo
+        // the cycle pkg/Foo -> pkg/Bar -> pkg/Foo: both new names are taken in the original space
         Renamer cycle = new Renamer(space, RenameOptions.defaults());
         cycle.renameClass("pkg/Foo", "pkg/Bar").renameClass("pkg/Bar", "pkg/Foo");
-        Assert.assertEquals(RenameFixtures.codes(cycle.check()), List.of(RenameProblem.NAME_TAKEN));
+        Assert.assertEquals(RenameFixtures.codes(cycle.check()), List.of(RenameProblem.NAME_TAKEN, RenameProblem.NAME_TAKEN));
 
         // a new name that is a class nobody renames
         Renamer taken = new Renamer(space, RenameOptions.defaults());
@@ -327,7 +327,8 @@ public class RenamerTest {
         Renamer renamer = new Renamer(space, RenameOptions.defaults());
         renamer.renameClass("pkg/Foo", "pkg/New");
         space.markChanged(RenameFixtures.entry(space, "pkg/Other"));
-        renamer.renameClass("pkg/Bar", "pkg/NewBar");
+        // the request made against a state that is no more is refused as it is made, and so is apply()
+        Assert.assertThrows(IllegalStateException.class, () -> renamer.renameClass("pkg/Bar", "pkg/NewBar"));
         Assert.assertThrows(IllegalStateException.class, renamer::apply);
         Assert.assertNotNull(space.node("pkg/Foo"));
         Assert.assertNotNull(space.node("pkg/Bar"));
@@ -338,8 +339,8 @@ public class RenamerTest {
         ClassSpace space = RenameFixtures.space(SOURCES);
         Renamer renamer = new Renamer(space, RenameOptions.defaults());
         renamer.renameClass("pkg/Foo", "pkg/New");
-        space.addClass("added/Later", ClassFileFixtures.load(ClassFileFixtures.compile("Later",
-                "package added; public class Later { }", "--release", "8")));
+        space.addClass("Later", ClassFileFixtures.load(ClassFileFixtures.compile("Later",
+                "public class Later { }", "--release", "8")));
         Assert.assertThrows(IllegalStateException.class, renamer::apply);
         Assert.assertNotNull(space.node("pkg/Foo"));
     }
@@ -349,14 +350,14 @@ public class RenamerTest {
         ClassSpace space = RenameFixtures.space(SOURCES);
         Renamer renamer = new Renamer(space, RenameOptions.defaults());
         renamer.renameClass("pkg/Foo", "pkg/New");
-        Assert.assertNull(renamer.plan(), "no plan before it is asked for");
+        Assert.assertEquals(renamer.plansBuilt(), 0, "no plan before it is asked for");
         EditPlan first = renamer.plan();
         Assert.assertNotNull(first);
         Assert.assertFalse(first.hasErrors(), first.problems().toString());
         Assert.assertSame(renamer.plan(), first, "the plan is built once for the stamp");
         Assert.assertEquals(renamer.plansBuilt(), 1, "one plan for the stamp");
         RenameReport checked = renamer.check();
-        Assert.assertSame(renamer.plan(), first, "check() keeps the plan it built");
+        Assert.assertSame(renamer.plan(), first, "check() keeps the plan that was built");
         Assert.assertEquals(renamer.plansBuilt(), 1, "check() built no second plan");
         RenameReport applied = renamer.apply();
         Assert.assertEquals(renamer.plansBuilt(), 1, "apply() used the plan of check()");
