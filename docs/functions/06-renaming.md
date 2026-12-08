@@ -265,6 +265,7 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/StringConstants.java - the string constants that spell an old name: adapted in their form, or reported
 - src/main/java/annotate4j/classfile/rename/ResourceWarnings.java - the service files, the manifest, the resources, the module descriptors and the multi-release manifest that are left as they are and reported
 - src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest of the entries makes the jar multi-release
+- src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a renaming over the written jar: the validator, the stale types, the references inside the jar, the bytes, the virtual machine, the state of the references
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5, asked of the resolver and of both worlds of a renaming
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding needs to know about the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -284,6 +285,7 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
+- src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: the oracles over the written jar
 
 ### Related Functions
 - [Class Space and Jar Writing](./04-class-space-and-jar-writing.md) - the space the renaming changes and the jar it is written to

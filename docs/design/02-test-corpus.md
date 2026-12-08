@@ -115,6 +115,33 @@ reader of the JDK.
 - **The image of the JDK** (`ImageSweep`, the CI job `jdk-image`): the round trip over
   every class file of the running JDK — 27 000+ files — as a separate job, with
   `--ops` the instruction representation of every `Code` attribute as well.
+- **The oracles of a class renaming** (`RenameOracles`,
+  src/main/java/annotate4j/classfile/rename/RenameOracles.java — main code, since
+  `RenameSweep classes` asks the same questions as the corpus tests;
+  [Renaming](./06-renaming.md)): the corpus tests of the renaming rename every class of
+  an artifact and check the jar the renaming wrote:
+  - *the validator*: the violations of every file before the renaming are the baseline,
+    compared per file by `(rule, severity, address, message)` with the new names written
+    back to the old ones; a violation the baseline has not — on an entry the renaming
+    added to the pool as much as on one the pool held — is a failure, and one that
+    disappears is a difference;
+  - *the stale types*: no class entry, descriptor or signature that the grammars read
+    names a class by its old name (`Linker.mentions`);
+  - *the references inside the jar*: a class reference that names a class of the jar by
+    its old name is stale; one that names it by its new name must resolve to a class of
+    the jar;
+  - *the bytes*: every class file of the written jar is read again and written again,
+    byte for byte;
+  - *the virtual machine*: every class is loaded, verified and initialized in a loader
+    over the jar with the platform as its parent — the test class path, where the
+    original jars lie, never answers — and the classes that fail are compared with the
+    classes that failed before the renaming, in the order of the original names; the
+    oracle sees a reference when the code that makes it runs, so a reference left in a
+    method body is seen by the stale-type oracle and by the program test, not here;
+  - *the state of the references*: the snapshot of the linker built after the
+    application is the snapshot the renaming expects (`LinkSnapshot.renamed`), compared
+    as sets: the positions of a file do not move when its pool grows, but the order of
+    the lists may.
 
 ### The fixtures
 **File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
@@ -251,6 +278,8 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - src/test/java/annotate4j/classfile/tests/corpus/CorruptionResilienceTest.java - the resilience to corruption
 - src/test/java-jdk24/annotate4j/classfile/tests/corpus/JdkClassFileDifferentialTest.java - the differential test against `java.lang.classfile`
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the sweep over the image of the JDK
+- src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a class renaming: the validator, the stale types, the references inside the jar, the bytes, the virtual machine, the state of the references
+- src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: every oracle finds nothing after a sound renaming, and sees a reference left behind
 
 ### The fixtures
 - src/test/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder

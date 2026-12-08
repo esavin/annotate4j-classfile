@@ -432,6 +432,26 @@ rewritten.
 - A changed versioned class file behind a manifest that does not say
   `Multi-Release: true` (`MultiReleaseManifest.isMultiRelease`) is `W-MR-MANIFEST`.
 
+### RenameOracles — the checks of a result
+**File:** src/main/java/annotate4j/classfile/rename/RenameOracles.java
+**Purpose:** the independent checks of the result of a renaming (plan task 5.7): they
+read the jar the renaming wrote and nothing of the plan. Main code, because
+`RenameSweep classes` asks the same questions as the corpus tests. The six oracles are
+described with the corpus ([Test Corpus](./02-test-corpus.md)).
+**Features:**
+- `baseline(space)` and `state(space, newToOld)`: the violations of every class file
+  as `(rule, severity, address, message)`, the second with the new names written back to
+  the old ones; `newViolations(baseline, state)` gives every violation that is new, that
+  is gone, and every file that is not there any more or was not there.
+- `staleTypes(space, classes)`: every place the linker finds that names a class by its
+  old name; `referencesOutside(space, classes)`: every class entry that names a class
+  of the jar by its old name, or by its new name without the class being in the space.
+- `redumpDifferences(space)`: every class file that is not written again as it was read.
+- `initializationFailures(jar, classes)`: the classes a loader over the jar with the
+  platform as its parent can not load, verify or initialize, with the kind of the failure.
+- `postLinkDifferences(expected, found)`: the differences between the snapshot the
+  renaming expects and the snapshot of the linker built after the application.
+
 ### What a changed file can not tell
 - **An attribute the specification does not define** (`W-OPAQUE-ATTRIBUTE`) may read any
   text of the pool with indexes of its own. Nothing of such a file is changed in place
@@ -596,6 +616,7 @@ rewritten.
 - src/main/java/annotate4j/classfile/rename/StringConstants.java - the string constants that spell an old name
 - src/main/java/annotate4j/classfile/rename/ResourceWarnings.java - what is left outside the class files and reported
 - src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest makes the jar multi-release
+- src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a renaming over the written jar
 - src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5
 - src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding asks of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
@@ -618,6 +639,7 @@ rewritten.
 - src/test/java/annotate4j/classfile/rename/RehearsalTest.java - TestNG test: the rehearsal of the final state
 - src/test/java/annotate4j/classfile/rename/PackageRenameTest.java - TestNG test: the request that renames a package
 - src/test/java/annotate4j/classfile/rename/WarningsTest.java - TestNG test: the string constants and everything left outside the class files
+- src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: the oracles over the written jar
 - src/test/java/annotate4j/classfile/tests/corpus/ResourceWarningsCorpusTest.java - TestNG test over the corpus: the resources of jackson-core and kotlin-stdlib
 - src/test/java/annotate4j/classfile/space/ClassSpaceVersionedModelTest.java - TestNG test: a class file of a multi-release version added by hand
 - src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
