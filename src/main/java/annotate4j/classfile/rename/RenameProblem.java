@@ -38,6 +38,12 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String RESERVED_NAME = "E-RESERVED-NAME";
     /** Something outside the class files finds the class by its name: a serialized stream names a {@code Serializable} class by its name. */
     public static final String LOOKED_UP_BY_NAME = "W-LOOKED-UP-BY-NAME";
+    /** An access that the files had before the renaming is not permitted after it: a class, a member, a nest or a sealed class of another run-time package (sections 5.4.4, 5.4.3.5, 4.10.1.8 and 5.3.5). */
+    public static final String ACCESS_BROKEN = "E-ACCESS-BROKEN";
+    /** A move changes which methods with default access override one another (section 5.4.5). */
+    public static final String OVERRIDE_CHANGED = "E-OVERRIDE-CHANGED";
+    /** What a class outside the space declares can not be told: the provider does not know it. */
+    public static final String EXTERNAL_UNKNOWN = "W-EXTERNAL-UNKNOWN";
 
     /** The level of a problem. */
     public enum Severity {
