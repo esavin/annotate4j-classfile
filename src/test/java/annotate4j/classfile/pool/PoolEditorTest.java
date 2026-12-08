@@ -128,13 +128,16 @@ public class PoolEditorTest {
         Assert.assertEquals(editor.utf8("pkg/New"), added);
         Assert.assertEquals(pool.size(), size + 1, "nothing is added twice");
 
-        // the length is a number of bytes of modified UTF-8, not of chars
-        int cyrillic = editor.utf8("имя\u0000\u10400");
+        // the length is a number of bytes of modified UTF-8, not of chars: three Cyrillic letters of two bytes,
+        // U+0000 of two (C0 80), and a supplementary character of six (its two surrogate code units)
+        String supplementary = "имя\u0000\uD801\uDC00";
+        int cyrillic = editor.utf8(supplementary);
         Utf8Info encoded = (Utf8Info) pool.get(cyrillic - 1);
-        Assert.assertEquals(encoded.getBytes().length, 14, "three Cyrillic letters of two bytes, U+0000 of two, U+10400 of six");
+        Assert.assertEquals(supplementary.length(), 6, "six chars, fourteen bytes");
+        Assert.assertEquals(encoded.getBytes().length, 14);
         Assert.assertEquals(encoded.getLength(), 14);
-        Assert.assertEquals(encoded.getBytesStr(), "имя\u0000\u10400");
-        Assert.assertEquals(editor.utf8("имя\u0000\u10400"), cyrillic, "found again by its bytes");
+        Assert.assertEquals(encoded.getBytesStr(), supplementary);
+        Assert.assertEquals(editor.utf8(supplementary), cyrillic, "found again by its bytes");
 
         // an empty text is an entry like any other; a null text is refused
         Assert.assertEquals(editor.utf8(""), size + 3);
