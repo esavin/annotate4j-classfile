@@ -27,6 +27,21 @@ warning does not.
 - **The classes outside the space.** By default they are read from the platform of the
   running virtual machine; a constructor with an `ExternalDeclarationProvider` gives the
   tests a deterministic provider (see [Reference Linker](../design/04-reference-linker.md)).
+- **The names a request may ask for.** A new binary name is identifiers separated by
+  `/`, each of at least one code point and without `.`, `;` and `[` (sections 4.2.1 and
+  4.2.2 of the specification), and without `<`, `>` and `:`, which a signature can not
+  spell; a package is such a name or the empty string, the default package. A name under
+  `java/`, a name under `META-INF/versions/` and a name of more than 65 535 bytes in
+  modified UTF-8 are refused too. Anything else is `E-NAME-INVALID`, with the reason.
+- **A module is never renamed.** The node of a module descriptor is named by its module;
+  a request that asks for it is `E-RESERVED-NAME`: the descriptor is not renamed and the
+  request is not silently skipped. The classes of the module are renamed like any other
+  class.
+- **What is found by its name outside the class files.** A class that implements
+  `Serializable` or `Externalizable` — itself, through an ancestor of the space or
+  through one the provider of external declarations knows — is renamed with
+  `W-LOOKED-UP-BY-NAME`: a serialized stream names the class by its name, and a stream
+  written before the renaming does not find the class after it.
 - **The requests do not cascade.** Every name a request spells is read against the state
   of the space the requests were made against — the version stamp of the first request of
   the set. A request `A → B` is never applied to the result of a request `B → C`: a name
@@ -116,10 +131,12 @@ warning does not.
 | `E-UNKNOWN-TARGET` | error | a class or a package the space does not hold is asked for |
 | `E-REQUEST-CONFLICT` | error | two requests disagree on the new name of one class |
 | `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request; or the canonical path of the new name is the path of an entry that keeps it |
-| `E-NAME-INVALID` | error | the new name is not a name a class file can spell, or would give the file a path under `META-INF/versions/` |
+| `E-NAME-INVALID` | error | the new name is not a name a class file can spell, is under `java/` or `META-INF/versions/`, or would give the file a path under `META-INF/versions/` |
+| `E-RESERVED-NAME` | error | a module descriptor is asked for as a target |
 | `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
 | `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
 | `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
+| `W-LOOKED-UP-BY-NAME` | warning | a renamed class implements `Serializable` or `Externalizable` |
 | `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define of a file the set changes may name classes the mechanism can not rewrite |
 | `E-MR-DIVERGES` | error | the versions of a multi-release class declare a member differently |
 | `E-UNPARSABLE-CODE` | error | a method whose `code[]` can not be decoded, in a file the renaming would change |
@@ -142,6 +159,8 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/RenameProblem.java - one problem of the renaming
 - src/main/java/annotate4j/classfile/rename/Request.java - a request: a class or a package
 - src/main/java/annotate4j/classfile/rename/Requests.java - the resolution of the requests into the final names
+- src/main/java/annotate4j/classfile/rename/BinaryNames.java - what a new name must be to be written into a class file
+- src/main/java/annotate4j/classfile/rename/LookedUpByName.java - whether a class implements `Serializable` or `Externalizable`
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
@@ -151,6 +170,7 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
+- src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 
 ### Related Functions

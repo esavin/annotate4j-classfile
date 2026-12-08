@@ -17,9 +17,12 @@ import java.util.Map;
  * resolved — the state they were made against:
  * <ul>
  * <li>a request {@code old == new} is ignored, and the same request twice is one request;</li>
+ * <li>a new name that is not a binary name a class file can spell ({@link BinaryNames})
+ *     is {@code E-NAME-INVALID};</li>
+ * <li>a class or a package the space does not hold is {@code E-UNKNOWN-TARGET}, and a
+ *     module descriptor is {@code E-RESERVED-NAME} (decision D22 of the plan);</li>
  * <li>two requests that give one class two names are {@code E-REQUEST-CONFLICT}; a class
  *     request refines a package request only when it gives the same final name;</li>
- * <li>a class or a package the space does not hold is {@code E-UNKNOWN-TARGET};</li>
  * <li>a new name that is the name of a class of the space is {@code E-NAME-TAKEN}, whether
  *     or not that class is renamed too — a chain or a cycle of names is refused this way,
  *     and a request is never applied to the result of another;</li>
@@ -56,11 +59,27 @@ final class Requests {
                     if (oldName.equals(newName)) {
                         continue;         // a request that changes nothing is not a request
                     }
-                    if (space.node(oldName) == null) {
+                    ClassNode node = space.node(oldName);
+                    if (node == null) {
                         problems.add(unknown(request, "the space holds no class named " + oldName));
                         continue;
                     }
-                    put(space, planned, asked, oldName, newName, request, problems);
+                    if (node.isModule()) {
+                        // decision D22 of the plan: a module descriptor is never renamed, and never silently skipped
+                        problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
+                                "the node " + oldName + " is a module descriptor: a module is not renamed, whatever the name"
+                                + " of the class its descriptor declares; asked by " + request.described(),
+                                ReferenceSite.where(node.files().get(0))));
+                        continue;
+                    }
+                    String why = BinaryNames.problem(newName);
+                    if (why != null) {
+                        problems.add(new RenameProblem(RenameProblem.NAME_INVALID, RenameProblem.Severity.ERROR,
+                                "the class " + oldName + " can not be renamed to " + shown(newName) + ": " + why
+                                + "; asked by " + request.described(), newName));
+                        continue;
+                    }
+                    put(planned, asked, oldName, newName, request, problems);
                 }
                 case PackageRequest packageRequest -> {
                     String oldPackage = packageRequest.oldPackage();
@@ -68,11 +87,18 @@ final class Requests {
                     if (oldPackage.equals(newPackage)) {
                         continue;
                     }
+                    String why = BinaryNames.packageProblem(newPackage);
+                    if (why != null) {
+                        problems.add(new RenameProblem(RenameProblem.NAME_INVALID, RenameProblem.Severity.ERROR,
+                                "the package " + shown(oldPackage) + " can not be renamed to " + shown(newPackage) + ": " + why
+                                + "; asked by " + request.described(), newPackage));
+                        continue;
+                    }
                     boolean any = false;
                     for (ClassNode node : space.classes()) {
                         if (!node.isModule() && packageRequest.covers(node.name())) {
                             any = true;
-                            put(space, planned, asked, node.name(), packageRequest.renamed(node.name()), request, problems);
+                            put(planned, asked, node.name(), packageRequest.renamed(node.name()), request, problems);
                         }
                     }
                     if (!any) {
@@ -95,8 +121,8 @@ final class Requests {
     }
 
     /** Notes what a request asks for a class; a second request that asks another name is a conflict. */
-    private static void put(ClassSpace space, Map<String, String> planned, Map<String, String> asked, String oldName,
-                            String newName, Request request, List<RenameProblem> problems) {
+    private static void put(Map<String, String> planned, Map<String, String> asked, String oldName, String newName,
+                            Request request, List<RenameProblem> problems) {
         String first = planned.get(oldName);
         if (first != null) {
             if (!first.equals(newName)) {
@@ -142,6 +168,11 @@ final class Requests {
                     + asked.get(oldNames.get(0)) + " and " + asked.get(oldNames.get(1)) + ": two classes can not have one name",
                     ReferenceSite.where(first)));
         }
+    }
+
+    /** An empty name is shown as the empty string, since it is what the request asked for. */
+    private static String shown(String name) {
+        return name.isEmpty() ? "\"\"" : name;
     }
 
     private static RenameProblem unknown(Request request, String what) {

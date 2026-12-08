@@ -179,6 +179,37 @@ against the space the requests were made against.
 - The final names come out in the order of the nodes of the space, whatever the order of
   the requests, as a `ClassRenames` (src/main/java/annotate4j/classfile/rename/ClassRenames.java):
   the old name to the new one, with the way back.
+- A request is refused before anything is planned when its target is not a class of the
+  space (`E-UNKNOWN-TARGET`), when its target is a module descriptor
+  (`E-RESERVED-NAME`, decision D22) or when its new name is not a binary name a class
+  file can spell (`E-NAME-INVALID`, by `BinaryNames`).
+
+### BinaryNames — what a new name must be
+**File:** src/main/java/annotate4j/classfile/rename/BinaryNames.java
+**Purpose:** the rule of sections 4.2.1 and 4.2.2 of the specification as the mechanism
+applies it to a new name, with the two the mechanism adds.
+**Features:**
+- Identifiers separated by `/`, each of at least one code point and without `.`, `;`
+  and `[`; without `<`, `>` and `:` too, which a signature can not spell inside an
+  identifier.
+- Not under `java/`: the packages of the platform are not the mechanism's to fill. Not
+  under `META-INF/versions/`: the canonical path of such a name is the path of a versioned
+  file of a multi-release jar.
+- At most 65 535 bytes in modified UTF-8 (`ModifiedUtf8.byteLength`).
+- A package is a binary name that may be empty — the default package.
+- The problem says which rule the name breaks, and the report shows it with the request.
+
+### LookedUpByName — what is found by its name outside the class files
+**File:** src/main/java/annotate4j/classfile/rename/LookedUpByName.java
+**Purpose:** decision D21 of the plan: a class that implements `java/io/Serializable` or
+`java/io/Externalizable` is renamed with `W-LOOKED-UP-BY-NAME`.
+**Features:**
+- The ancestors are walked from the class through every file of it in the space (a class
+  of a multi-release jar may implement the interface in one version and inherit it in
+  another) and through the classes the provider of external declarations knows, as one
+  hierarchy; a class nobody knows ends a branch.
+- The warning names the interface and the class that declares it on the way — the class
+  itself, an ancestor of the space, or `java/util/ArrayList` for a class that extends it.
 
 ### EditPlan — the plan of a set
 **File:** src/main/java/annotate4j/classfile/rename/EditPlan.java
@@ -341,12 +372,26 @@ its new one.
   without a temporary name, and the plan refuses it conservatively (section 4.6 of the
   plan): a name is taken if the space the requests were made against holds it, whether or
   not its owner is renamed by the same set.
+- **A name under `META-INF/versions/` is refused as a name, and checked again as a
+  path.** The canonical path of a class named `META-INF/versions/9/X` reads back as the
+  file of version 9 of its class; refusing the name at the request gives the reason where
+  the user looks for it, and the preflight of the output paths (through
+  `MultiReleasePaths.classVersion`) catches what a rule of names does not foresee.
+- **The target is looked at before the name.** A request for a class the space does not
+  hold, or for a module, says so whatever the new name is: the user reads the first
+  reason, and it is about the thing the request names.
+- **The serializable classes are found through the provider too.** A class of the space
+  extends classes of a library the provider may not know; when the provider knows them
+  (`java/util/ArrayList` implements `Serializable` through its interfaces), the warning
+  is exact, and when it does not, the branch ends and nothing is claimed.
 
 ## Source Files
 
 - src/main/java/annotate4j/classfile/rename/Renamer.java - the renaming mechanism: the requests, `check()`, `apply()`
 - src/main/java/annotate4j/classfile/rename/Request.java - a request of a set: a class or a package
 - src/main/java/annotate4j/classfile/rename/Requests.java - the resolution of the requests into the final names of the classes
+- src/main/java/annotate4j/classfile/rename/BinaryNames.java - what a new name must be to be written into a class file
+- src/main/java/annotate4j/classfile/rename/LookedUpByName.java - whether a class implements `Serializable` or `Externalizable`
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes of a set
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
@@ -363,6 +408,7 @@ its new one.
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
+- src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes

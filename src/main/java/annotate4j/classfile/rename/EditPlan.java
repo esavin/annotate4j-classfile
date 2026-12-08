@@ -84,6 +84,14 @@ final class EditPlan {
         }
         List<FilePlan> files = new ArrayList<FilePlan>();
         if (problems.stream().noneMatch(RenameProblem::isError)) {
+            // decision D21 of the plan: what is found by its name outside the class files
+            for (String old : names.olds()) {
+                LookedUpByName.of(linker, old).ifPresent(found -> problems.add(new RenameProblem(RenameProblem.LOOKED_UP_BY_NAME,
+                        RenameProblem.Severity.WARNING, "the class " + old + " is renamed to " + names.of(old) + ": it implements "
+                        + found.lookedUp() + " through " + found.declared() + ", and a serialized stream names the class by its"
+                        + " name: a stream written before the renaming does not find the class after it",
+                        ReferenceSite.where(linker.space().node(old).files().get(0)))));
+            }
             for (ClassFileEntry entry : linker.files()) {
                 FilePlan file = planFile(linker, entry, names, problems);
                 if (file.isChanged()) {
