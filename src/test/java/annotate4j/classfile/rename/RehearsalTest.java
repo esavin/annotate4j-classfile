@@ -9,13 +9,13 @@ import annotate4j.classfile.link.SelectionState;
 import annotate4j.classfile.link.SiteRef;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
-import annotate4j.classfile.structure.Field;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 /**
@@ -63,17 +63,16 @@ public class RehearsalTest {
         renamer.renameClass("q/B", "r/New");
         EditPlan plan = renamer.plan();
         FilePlan a = planOf(plan, "p/A");
-        ClassFileEntry entry = a.entry();
-        // the descriptor of the field b is shared with the references to the methods of q/B; the plan forgets to
-        // change it in place: the references would name the new class with the old descriptor
-        int descriptor = -1;
-        for (Field field : entry.classFile().getFieldList()) {
-            if ("b".equals(EditPlan.text(entry.classFile().getConstantPoolList(), field.getNameIndex() & 0xFFFF))) {
-                descriptor = field.getDescriptorIndex() & 0xFFFF;
+        // the entry that names q/B in the pool of p/A is read by the class entry the references to the methods of q/B
+        // name: the plan forgets to change it in place, and the references would name a class that is not there
+        Integer name = null;
+        for (Map.Entry<Integer, String> text : a.textsInPlace().entrySet()) {
+            if (text.getValue().equals("r/New")) {
+                name = text.getKey();
             }
         }
-        Assert.assertTrue(descriptor > 0);
-        Assert.assertNotNull(a.textsInPlace().remove(descriptor), "the plan changed the descriptor in place");
+        Assert.assertNotNull(name, "the plan changes the name of the class in place: " + a.textsInPlace());
+        a.textsInPlace().remove(name);
 
         List<RenameProblem> found = plan.rehearse();
 
