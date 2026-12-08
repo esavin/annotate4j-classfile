@@ -120,14 +120,15 @@ public class ClassRenameTest {
         // the row of the member class in the file of the outer class and in the file that uses it
         Assert.assertEquals(innerName(space, "pkg/Other", "moved/Outer$Thing"), "Thing");
         Assert.assertEquals(innerName(space, "pkg/Use", "moved/Outer$Thing"), "Thing");
-        Assert.assertEquals(innerName(space, "pkg/Use", "pkg/Other"), "Other");
-        Assert.assertEquals(innerName(space, "pkg/Other", "pkg/Other"), "Other");
         Assert.assertEquals(innerName(space, "pkg/Other", "moved/Static2"), "Static2");
-        Assert.assertEquals(innerName(space, "pkg/Other", "moved/Outer$Thing"), "Thing");
-        // the rows still name the outer class of the member class and keep the access flags
+        // a top-level class has no row of its own: the row of a member class names it as the outer class, in the
+        // file that uses the member class and in the file of the member class itself
         InnerClass row = row(space, "pkg/Use", "moved/Outer$Thing");
         Assert.assertEquals(className(space, "pkg/Use", row.getOuterClassInfoIndex() & 0xFFFF), "pkg/Other");
         Assert.assertEquals(row.getInnerClassAccessFlags(), (short) 0x0001);
+        InnerClass own = row(space, "moved/Outer$Thing", "moved/Outer$Thing");
+        Assert.assertEquals(className(space, "moved/Outer$Thing", own.getOuterClassInfoIndex() & 0xFFFF), "pkg/Other");
+        Assert.assertEquals(innerName(space, "moved/Outer$Thing", "moved/Outer$Thing"), "Thing");
     }
 
     @Test
@@ -142,8 +143,12 @@ public class ClassRenameTest {
                 .renameClass("pkg/Outer$1", "moved/First")
                 .renameClass("pkg/Outer$2", "pkg/Other$2")
                 .apply();
+        ClassSpace again = RenameFixtures.space(NESTED, "--release", "8");
+        new Renamer(again, RenameOptions.defaults()).renameClass("pkg/Outer$1Local", "pkg/Other$2Thing").apply();
 
         Assert.assertEquals(innerName(space, "pkg/Outer", "moved/Outer$7Local"), "Local", "the number of the local class is dropped");
+        Assert.assertEquals(innerName(again, "pkg/Outer", "pkg/Other$2Thing"), "Thing",
+                "a local class renamed to another own name gets that name, without the number");
         Assert.assertNull(innerName(space, "pkg/Outer", "moved/First"), "an anonymous class keeps 0");
         Assert.assertNull(innerName(space, "pkg/Outer", "pkg/Other$2"), "an anonymous class keeps 0");
         // the row of the anonymous class still names it
