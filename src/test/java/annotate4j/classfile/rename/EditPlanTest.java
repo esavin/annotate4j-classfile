@@ -14,8 +14,6 @@ import annotate4j.classfile.structure.attribute.CodeAttribute;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.StringInfo;
-import annotate4j.classfile.structure.operation.LdcOperation;
-import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.core.bin.dump.exceptions.FieldWriteException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
@@ -27,8 +25,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The plan of a set of requests over the texts of the class files (plan task 5.1): the
@@ -137,8 +137,7 @@ public class EditPlanTest {
         ClassFile modelB = b.classFile();
         Assert.assertEquals(modelB.getConstantPoolList().size(), sizeB + 1, "one entry: the new name of the class");
         Assert.assertEquals(className(modelB, modelB.getThisClassIndex() & 0xFFFF), "r/New");
-        Assert.assertNotNull(stringsLoadedBy(modelB).get("q/B"), "the string constant that shared the entry keeps its text");
-        Assert.assertEquals(stringsLoadedBy(modelB).size(), 1);
+        Assert.assertEquals(stringConstants(modelB), Set.of("q/B"), "the string constant that shared the entry keeps its text");
     }
 
     @Test
@@ -160,7 +159,7 @@ public class EditPlanTest {
         ClassFile model = RenameFixtures.entry(space, "sample/Sample").classFile();
         List<ConstantPoolItem> pool = model.getConstantPoolList();
         int size = pool.size();
-        Assert.assertEquals(stringsLoadedBy(model).get("Lp/D;"), "Lp/D;", "the precondition: the method loads the descriptor");
+        Assert.assertEquals(stringConstants(model), Set.of("Lp/D;"), "the precondition: the string constant spells the descriptor");
 
         new Renamer(space, RenameOptions.defaults()).renameClass("p/D", "q/D").apply();
 
@@ -168,7 +167,7 @@ public class EditPlanTest {
         Assert.assertEquals(descriptor(model, field(model, "d")), "Lq/D;");
         Assert.assertEquals(field(model, "d").getDescriptorIndex() & 0xFFFF, size + 1, "the field is pointed at the copy");
         Assert.assertEquals(EditPlan.text(pool, shared), "Lp/D;", "the shared entry is left as it is");
-        Assert.assertEquals(stringsLoadedBy(model).get("Lp/D;"), "Lp/D;", "the string constant keeps its text");
+        Assert.assertEquals(stringConstants(model), Set.of("Lp/D;"), "the string constant keeps its text");
     }
 
     // ---- the decision and the interning follow the final state of the pool ----
@@ -207,13 +206,12 @@ public class EditPlanTest {
         Path jar = RenameFixtures.jar(sources, "--release", "8");
         ClassSpace first = RenameFixtures.load(jar);
         ClassSpace second = RenameFixtures.load(jar);
-        Assert.assertEquals(RenameFixtures.bytesOfEveryClass(first), RenameFixtures.bytesOfEveryClass(second));
+        assertSameBytes(RenameFixtures.bytesOfEveryClass(second), RenameFixtures.bytesOfEveryClass(first));
 
         new Renamer(first, RenameOptions.defaults()).renameClass("q/B", "x/B").renameClass("r/C", "y/C").apply();
         new Renamer(second, RenameOptions.defaults()).renameClass("r/C", "y/C").renameClass("q/B", "x/B").apply();
 
-        Assert.assertEquals(RenameFixtures.bytesOfEveryClass(second), RenameFixtures.bytesOfEveryClass(first),
-                "the same bytes whatever the order of the requests");
+        assertSameBytes(RenameFixtures.bytesOfEveryClass(second), RenameFixtures.bytesOfEveryClass(first));
         Assert.assertEquals(RenameFixtures.bytesOfEveryClass(first).keySet().size(), 3);
     }
 
@@ -249,7 +247,7 @@ public class EditPlanTest {
         Assert.assertEquals(((ClassInfo) pool.get(secondClass - 1)).getNameIndex() & 0xFFFF, alone,
                 "the second class entry is pointed at the entry changed in place, whose final text is the new name");
         Assert.assertEquals(descriptor(model, field(model, "d")), "Lq/D;");
-        Assert.assertEquals(stringsLoadedBy(model).get("p/D"), "p/D");
+        Assert.assertEquals(stringConstants(model), Set.of("p/D"));
         Assert.assertTrue(entry.isChanged());
     }
 
@@ -355,7 +353,10 @@ public class EditPlanTest {
                         """), "--release", "8");
         long stamp = space.versionStamp();
         Map<String, byte[]> bytes = RenameFixtures.bytesOfEveryClass(space);
-        String longName = "n/" + "b".repeat(60000);
+        // the name fits a Utf8 entry (65 500 bytes); the class signature of C, which names the class once more
+        // behind java/lang/Object and with the argument of the interface, does not
+        String longName = "n/" + "b".repeat(65498);
+        Assert.assertTrue(longName.length() < 65535, "ASCII: as many bytes as characters");
         Assert.assertTrue(space.linker().file(RenameFixtures.entry(space, "p/C")).sites().stream()
                 .anyMatch(site -> site.kind() == annotate4j.classfile.link.SiteKind.SIGNATURE), "the class has a signature");
 
@@ -441,23 +442,15 @@ public class EditPlanTest {
         throw new AssertionError("no method " + name);
     }
 
-    /** The texts of the string constants the methods load with {@code ldc}, by their text. */
-    private static Map<String, String> stringsLoadedBy(ClassFile file) {
-        Map<String, String> loaded = new LinkedHashMap<String, String>();
-        for (Method method : file.getMethodList()) {
-            for (Object attribute : method.getAttributeList()) {
-                if (attribute instanceof CodeAttribute code && code.getOperationList() != null) {
-                    for (Operation operation : code.getOperationList().getOperations()) {
-                        if (operation instanceof LdcOperation ldc) {
-                            StringInfo string = (StringInfo) file.getConstantPoolList().get((ldc.getIndex() & 0xFF) - 1);
-                            String text = EditPlan.text(file.getConstantPoolList(), string.getStringIndex() & 0xFFFF);
-                            loaded.put(text, text);
-                        }
-                    }
-                }
+    /** The texts of the string constants of a class file: one for every {@code CONSTANT_String_info} entry of its pool. */
+    private static Set<String> stringConstants(ClassFile file) {
+        Set<String> texts = new LinkedHashSet<String>();
+        for (ConstantPoolItem item : file.getConstantPoolList()) {
+            if (item instanceof StringInfo string) {
+                texts.add(EditPlan.text(file.getConstantPoolList(), string.getStringIndex() & 0xFFFF));
             }
         }
-        return loaded;
+        return texts;
     }
 
     private static String className(ClassFile file, int classIndex) {
@@ -475,12 +468,17 @@ public class EditPlanTest {
         return out.toByteArray();
     }
 
-    private static void assertNothingChanged(ClassSpace space, Map<String, byte[]> bytes) {
-        Map<String, byte[]> now = RenameFixtures.bytesOfEveryClass(space);
-        Assert.assertEquals(now.keySet(), bytes.keySet());
-        for (Map.Entry<String, byte[]> entry : bytes.entrySet()) {
-            Assert.assertTrue(Arrays.equals(now.get(entry.getKey()), entry.getValue()), entry.getKey() + " is written as it was");
+    /** Two spaces write every class file under the same name to the same bytes. */
+    private static void assertSameBytes(Map<String, byte[]> actual, Map<String, byte[]> expected) {
+        Assert.assertEquals(actual.keySet(), expected.keySet());
+        for (Map.Entry<String, byte[]> entry : expected.entrySet()) {
+            Assert.assertTrue(Arrays.equals(actual.get(entry.getKey()), entry.getValue()),
+                    entry.getKey() + " is written to the same bytes");
         }
+    }
+
+    private static void assertNothingChanged(ClassSpace space, Map<String, byte[]> bytes) {
+        assertSameBytes(RenameFixtures.bytesOfEveryClass(space), bytes);
         for (var stored : space.entries()) {
             if (stored instanceof ClassFileEntry file) {
                 Assert.assertFalse(file.isChanged(), file.binaryName() + " is not marked as changed");
