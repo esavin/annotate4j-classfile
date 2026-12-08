@@ -509,7 +509,7 @@ public class EditPlanTest {
      * shared and a renaming of the interface needs an entry the pool can not hold.
      * Everywhere else a {@code Utf8} filler stands.
      */
-    static final class FullPoolClass {
+    public static final class FullPoolClass {
 
         private static final int THIS_CLASS = 2;
         private static final int INTERFACE = 6;
@@ -518,7 +518,7 @@ public class EditPlanTest {
         private static final int INIT = 9;
         private static final int NO_ARGS = 10;
 
-        static byte[] bytes(String interfaceName) throws IOException {
+        public static byte[] bytes(String interfaceName) throws IOException {
             List<byte[]> entries = new ArrayList<byte[]>(PoolEditor.MAX_POSITIONS);
             entries.add(utf8("sample/Sample"));
             entries.add(classInfo(1));

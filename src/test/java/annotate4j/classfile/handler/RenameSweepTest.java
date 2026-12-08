@@ -3,6 +3,11 @@ package annotate4j.classfile.handler;
 import annotate4j.classfile.ClassFileFixtures;
 import annotate4j.classfile.JarFixtures;
 import annotate4j.classfile.dump.EntrySizeDumpBuilder;
+import annotate4j.classfile.pool.PoolEditor;
+import annotate4j.classfile.rename.EditPlanTest.FullPoolClass;
+import annotate4j.classfile.space.ClassFileEntry;
+import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.structure.attribute.Attribute;
 import annotate4j.classfile.structure.attribute.SourceFileAttribute;
@@ -52,6 +57,12 @@ public class RenameSweepTest {
                 .addAll(JarFixtures.classFiles(classes))
                 .add(JarFixtures.file("pkg/readme.txt", "not a class file".getBytes(StandardCharsets.UTF_8)))
                 .write(directory.resolve("sound.jar"));
+    }
+
+    private static Run sweep(RenameSweep tool, String... args) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int exitCode = tool.run(args, new PrintStream(out, true, StandardCharsets.UTF_8));
+        return new Run(exitCode, out.toString(StandardCharsets.UTF_8));
     }
 
     private static Run sweep(String... args) throws IOException {
@@ -241,5 +252,112 @@ public class RenameSweepTest {
         expectRejected("roundtrip", "a", "b");
         expectRejected("classes", "x");
         expectRejected("roundtrip", "notes.txt");
+    }
+
+    // ---- the mode classes (plan task 5.7) ----
+
+    private static final String HIGH = "package p;\n\npublic interface High {\n}\n";
+
+    @Test
+    public void testEveryClassOfAJarIsRenamedAndTheOraclesAreGreenWithTheResultOk() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+
+        Run run = sweep("classes", "--adapt-strings", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("mode: classes\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("classes: 2 candidates, 2 renamed, 0 diagnosed rejected\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("class files written and read again: 2\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("failures: 0 ("), run.summary());
+        Assert.assertTrue(run.summary().endsWith("RESULT: OK\n"), run.summary());
+    }
+
+    @Test
+    public void testAClassTheRenamingCanNotBeAppliedForIsDiagnosedAndRejected() throws Exception {
+        // the class with the full pool names p/High as a string constant: its own name can only be changed through a
+        // copy, and the pool has no room for one; p/High itself is renamed in place in that file
+        Path high = ClassFileFixtures.compileDirectory(Map.of("p/High.java", HIGH), "--release", "8");
+        Path jar = JarFixtures.jar()
+                .add(JarFixtures.file("p/High.class", Files.readAllBytes(high.resolve("p/High.class"))))
+                .add(JarFixtures.file("sample/Sample.class", FullPoolClass.bytes("p/High")))
+                .write(Files.createTempDirectory("renamesweep-classes").resolve("full.jar"));
+
+        Run run = sweep("classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("classes: 2 candidates, 1 renamed, 1 diagnosed rejected\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("E-POOL-OVERFLOW"), run.summary());
+        Assert.assertTrue(run.summary().contains("sample/Sample"), run.summary());
+        Assert.assertTrue(run.summary().endsWith("RESULT: OK\n"), run.summary());
+    }
+
+    @Test
+    public void testAClassNameTheRenamingDoesNotChangeIsAFailureInThreeOracles() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        // the seam of the tests: after the renaming the name of pkg/Alpha is put back in its own file
+        RenameSweep tool = new RenameSweep().hook(new RenameSweep.Hook() {
+            @Override
+            public void afterRenaming(ClassSpace space, Map<String, String> classes) {
+                ClassFileEntry alpha = space.node("renamed/pkg/Alpha").files().get(0);
+                new PoolEditor(alpha.classFile(), space.linker().file(alpha))
+                        .setClassName(alpha.classFile().getThisClassIndex() & 0xFFFF, "pkg/Alpha");
+                space.markChanged(alpha);
+            }
+        });
+
+        Run run = sweep(tool, "classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 1, run.summary());
+        Assert.assertTrue(run.summary().contains("RESULT: FAILURES="), run.summary());
+        for (String kind : List.of("stale types", "references", "virtual machine")) {
+            Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*" + kind + ": [1-9][0-9]*.*"), kind + " is a failure:\n" + run.summary());
+        }
+    }
+
+    @Test
+    public void testANewViolationOfTheValidatorIsAFailure() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        RenameSweep tool = new RenameSweep().hook(new RenameSweep.Hook() {
+            @Override
+            public void afterRenaming(ClassSpace space, Map<String, String> classes) {
+                // a flag the specification does not assign to a method of the version: V-16
+                space.node("renamed/pkg/Beta").files().get(0).classFile().getMethodList().get(0).setAccessFlags((short) 0x8000);
+                space.markChanged(space.node("renamed/pkg/Beta").files().get(0));
+            }
+        });
+
+        Run run = sweep(tool, "classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 1, run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*new validator violations: [1-9][0-9]*.*"), run.summary());
+        Assert.assertTrue(run.summary().contains("V-16"), run.summary());
+    }
+
+    @Test
+    public void testAFileThatCanBeWrittenOnlyWithAnErrorIsAFailure() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        RenameSweep tool = new RenameSweep().hook(new RenameSweep.Hook() {
+            @Override
+            public void afterRenaming(ClassSpace space, Map<String, String> classes) {
+                // the length of a text no longer says how many bytes follow: the dumper refuses the file
+                ClassFileEntry beta = space.node("renamed/pkg/Beta").files().get(0);
+                Utf8Info text = (Utf8Info) beta.classFile().getConstantPoolList().get(0);
+                text.setLength((short) (text.getLength() - 1));
+                space.markChanged(beta);
+            }
+        });
+
+        Run run = sweep(tool, "classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 1, run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*write errors: [1-9][0-9]*.*"), run.summary());
+    }
+
+    @Test
+    public void testTheModeClassesRejectsABadCommandLine() throws Exception {
+        expectRejected("classes");
+        expectRejected("classes", "--no-such-option", "x");
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        expectRejected("classes", jar.toString(), jar.toString());
     }
 }

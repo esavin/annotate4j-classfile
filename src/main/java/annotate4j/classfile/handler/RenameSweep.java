@@ -62,6 +62,7 @@ public class RenameSweep {
             + "  exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line\n";
 
     private final static String ROUNDTRIP = "roundtrip";
+    private final static String CLASSES = "classes";
 
     private final static String SOURCES = "sources";
     private final static String UNREADABLE = "unreadable jars";
@@ -74,6 +75,27 @@ public class RenameSweep {
     private final static String[] KINDS = {SOURCES, UNREADABLE, LOAD_ERRORS, WRITE_ERRORS, DIFFERENCES, NO_CLASSES};
 
     public RenameSweep() {
+    }
+
+    /**
+     * The seam of the tests of the mode {@code classes}: what happens after a jar was
+     * renamed and before it is written. The tests change a model through it to see an
+     * oracle of the tool fail.
+     */
+    interface Hook {
+
+        /** Called after the renaming of a jar was applied, before the jar is written. */
+        default void afterRenaming(annotate4j.classfile.space.ClassSpace space, java.util.Map<String, String> classes) {
+        }
+    }
+
+    private Hook hook = new Hook() {
+    };
+
+    /** Gives the tool its hook; the tests inject their failures with it. */
+    RenameSweep hook(Hook hook) {
+        this.hook = java.util.Objects.requireNonNull(hook, "hook");
+        return this;
     }
 
     public static void main(String[] args) {
@@ -125,14 +147,18 @@ public class RenameSweep {
         if (operands.isEmpty()) {
             throw new IllegalArgumentException("no <mode> given");
         }
-        if (!ROUNDTRIP.equals(operands.get(0))) {
-            throw new IllegalArgumentException("unknown mode " + operands.get(0) + ", the mode is " + ROUNDTRIP);
+        if (!ROUNDTRIP.equals(operands.get(0)) && !CLASSES.equals(operands.get(0))) {
+            throw new IllegalArgumentException("unknown mode " + operands.get(0) + ", the modes are " + ROUNDTRIP + " and "
+                    + CLASSES);
         }
         if (operands.size() < 2) {
             throw new IllegalArgumentException("no <source> given");
         }
         if (operands.size() > 2) {
             throw new IllegalArgumentException("exactly one <source> is allowed");
+        }
+        if (CLASSES.equals(operands.get(0))) {
+            throw new UnsupportedOperationException("the mode classes comes with plan task 5.7");
         }
         return new RoundTrip(operands.get(1), expectedJars, out).sweep();
     }
