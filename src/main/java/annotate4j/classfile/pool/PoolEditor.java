@@ -14,9 +14,13 @@ import annotate4j.classfile.utils.ModifiedUtf8;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,11 +47,20 @@ import java.util.concurrent.ConcurrentHashMap;
  * <b>The invariants after every operation.</b> The index of an existing entry does not
  * change. A new entry goes to the end of the list the pool already is — the list is never
  * replaced, since the entries of the pool, the instructions and the context of the
- * validator hold it. {@code constant_pool_count} is one more than the size of that list. A
- * new entry has its tag, a {@code Utf8} entry its {@code length} and its bytes, and every
- * new entry knows the pool it belongs to. A text is found by its bytes: a
- * {@code Utf8} entry whose bytes are not the canonical encoding of the text it decodes to
- * is not taken for that text.
+ * validator hold it — and only while the pool holds fewer than {@value #MAX_POSITIONS}
+ * entries: a chain of a text and the entry that needs it is refused whole, before its
+ * first link is added. {@code constant_pool_count} is one more than the size of that list.
+ * A new entry has its tag, a {@code Utf8} entry its {@code length} and its bytes, and every
+ * new entry knows the pool it belongs to. A text is found by its bytes: a {@code Utf8}
+ * entry whose bytes are not the canonical encoding of the text it decodes to is not taken
+ * for that text.
+ * <p>
+ * <b>The lookups do not walk the pool.</b> The editor keeps an index of the {@code Utf8}
+ * entries by their decoded text and an index of the {@code NameAndType} entries by their
+ * name and their descriptor, built once over the pool; the candidates an index names are
+ * told apart by their bytes. The indexes follow every change: a text changed in place
+ * moves its entry to the text it now decodes to, and every {@code NameAndType} entry that
+ * holds its index to the pair it now names.
  *
  * @author Eugene Savin
  */
@@ -84,11 +97,26 @@ public final class PoolEditor {
     /** The fields of the model by class and name: found once, written many times. */
     private static final Map<String, Field> FIELDS = new ConcurrentHashMap<String, Field>();
 
+    /** A name with a descriptor: what a {@code CONSTANT_NameAndType_info} entry says. */
+    private record Pair(String name, String descriptor) {
+    }
+
     private final ClassFile file;
     private final FileSites sites;
     private final List<ConstantPoolItem> pool;
     /** How many sites of every kind point at a {@code Utf8} entry, by index of the entry: its roles as they are now. */
     private final Map<Integer, Map<SiteKind, Integer>> roles = new HashMap<Integer, Map<SiteKind, Integer>>();
+    /** The {@code Utf8} entries by the text they decode to, by ascending index: the candidates for a text. */
+    private final Map<String, List<Integer>> texts = new HashMap<String, List<Integer>>();
+    /** The {@code NameAndType} entries by the name and the descriptor they decode to, by ascending index. */
+    private final Map<Pair, List<Integer>> pairs = new HashMap<Pair, List<Integer>>();
+    /**
+     * How many times a {@code NameAndType} entry holds the index of a {@code Utf8} entry — once or twice — by the
+     * index of that entry and by the position of the pair.
+     */
+    private final Map<Integer, Map<Integer, Integer>> holders = new HashMap<Integer, Map<Integer, Integer>>();
+    /** The position in the pool of every entry: what re-keys a {@code NameAndType} entry that was pointed elsewhere. */
+    private final Map<ConstantPoolItem, Integer> positions = new IdentityHashMap<ConstantPoolItem, Integer>();
     private boolean changed;
 
     /**
@@ -116,6 +144,7 @@ public final class PoolEditor {
                         .merge(site.kind(), 1, Integer::sum);
             }
         }
+        index();
     }
 
     /**
@@ -129,14 +158,14 @@ public final class PoolEditor {
      * @throws NullPointerException     when the text is {@code null}
      * @throws IllegalArgumentException when the text needs more than 65 535 bytes, the most
      *                                  the {@code length} of the structure can say
+     * @throws IllegalStateException    when the pool is full
      */
     public int utf8(String text) {
         Objects.requireNonNull(text, "text");
         byte[] bytes = ModifiedUtf8.encode(text);
-        for (int i = 0; i < pool.size(); i++) {
-            if (pool.get(i) instanceof Utf8Info utf8 && Arrays.equals(utf8.getBytes(), bytes)) {
-                return i + 1;
-            }
+        int found = findText(text, bytes);
+        if (found > 0) {
+            return found;
         }
         Utf8Info entry = new Utf8Info();
         entry.setTag(UTF8);
@@ -158,19 +187,28 @@ public final class PoolEditor {
      * @return the index of the entry, from 1
      * @throws NullPointerException     when the name or the descriptor is {@code null}
      * @throws IllegalArgumentException when a text needs more than 65 535 bytes
+     * @throws IllegalStateException    when the pool can not hold the texts and the pair
      */
     public int nameAndType(String name, String descriptor) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(descriptor, "descriptor");
         byte[] nameBytes = ModifiedUtf8.encode(name);
         byte[] descriptorBytes = ModifiedUtf8.encode(descriptor);
-        for (int i = 0; i < pool.size(); i++) {
-            if (pool.get(i) instanceof NameAndTypeInfo entry && isText(entry.getNameIndex(), nameBytes)
-                    && isText(entry.getDescriptorIndex(), descriptorBytes)) {
-                return i + 1;
-            }
+        int found = findPair(name, descriptor, nameBytes, descriptorBytes);
+        if (found > 0) {
+            return found;
         }
-        return append(nameAndType(utf8(name), utf8(descriptor)));
+        int nameIndex = findText(name, nameBytes);
+        int descriptorIndex = findText(descriptor, descriptorBytes);
+        // the whole chain is checked before its first link is added
+        requireRoom(1 + (nameIndex > 0 ? 0 : 1) + (descriptorIndex > 0 ? 0 : 1));
+        if (nameIndex == 0) {
+            nameIndex = utf8(name);
+        }
+        if (descriptorIndex == 0) {
+            descriptorIndex = utf8(descriptor);
+        }
+        return append(nameAndType(nameIndex, descriptorIndex));
     }
 
     /**
@@ -185,18 +223,28 @@ public final class PoolEditor {
      * @param descriptor the descriptor of the member
      * @return the index of the copy
      * @throws NullPointerException     when the name or the descriptor is {@code null}
-     * @throws IllegalStateException    when the index is no {@code NameAndType} entry
+     * @throws IllegalStateException    when the index is no {@code NameAndType} entry, or
+     *                                  when the pool can not hold the texts and the copy
      * @throws IllegalArgumentException when a text needs more than 65 535 bytes
      */
     public int copyNameAndType(int index, String name, String descriptor) {
         if (!(entry(index) instanceof NameAndTypeInfo)) {
-            throw new IllegalStateException(notAnEntry(index, "a CONSTANT_NameAndType_info entry"));
+            throw new IllegalStateException(notAnEntry(index, "a CONSTANT_NameAndType_info entry to copy"));
         }
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(descriptor, "descriptor");
-        ModifiedUtf8.encode(name);
-        ModifiedUtf8.encode(descriptor);
-        return append(nameAndType(utf8(name), utf8(descriptor)));
+        byte[] nameBytes = ModifiedUtf8.encode(name);
+        byte[] descriptorBytes = ModifiedUtf8.encode(descriptor);
+        int nameIndex = findText(name, nameBytes);
+        int descriptorIndex = findText(descriptor, descriptorBytes);
+        requireRoom(1 + (nameIndex > 0 ? 0 : 1) + (descriptorIndex > 0 ? 0 : 1));
+        if (nameIndex == 0) {
+            nameIndex = utf8(name);
+        }
+        if (descriptorIndex == 0) {
+            descriptorIndex = utf8(descriptor);
+        }
+        return append(nameAndType(nameIndex, descriptorIndex));
     }
 
     /**
@@ -210,14 +258,21 @@ public final class PoolEditor {
      * @param text            the text of the copy
      * @return the index of the copy
      * @throws NullPointerException     when the text is {@code null}
-     * @throws IllegalStateException    when the index is no {@code String} entry
+     * @throws IllegalStateException    when the index is no {@code String} entry, or when the
+     *                                  pool can not hold the text and the copy
      * @throws IllegalArgumentException when the text needs more than 65 535 bytes
      */
     public int copyString(int stringInfoIndex, String text) {
         if (!(entry(stringInfoIndex) instanceof StringInfo)) {
-            throw new IllegalStateException(notAnEntry(stringInfoIndex, "a CONSTANT_String_info entry"));
+            throw new IllegalStateException(notAnEntry(stringInfoIndex, "a CONSTANT_String_info entry to copy"));
         }
-        int stringIndex = utf8(text);
+        Objects.requireNonNull(text, "text");
+        byte[] bytes = ModifiedUtf8.encode(text);
+        int stringIndex = findText(text, bytes);
+        requireRoom(1 + (stringIndex > 0 ? 0 : 1));
+        if (stringIndex == 0) {
+            stringIndex = utf8(text);
+        }
         StringInfo copy = new StringInfo();
         copy.setTag(STRING);
         copy.setStringIndex((short) stringIndex);
@@ -235,7 +290,7 @@ public final class PoolEditor {
      * @param classIndex the index of the {@code CONSTANT_Class_info} entry, from 1
      * @param name       the binary name of the class
      * @throws NullPointerException  when the name is {@code null}
-     * @throws IllegalStateException when the index is no {@code Class} entry
+     * @throws IllegalStateException if the index is no {@code Class} entry
      */
     public void setClassName(int classIndex, String name) {
         if (!(entry(classIndex) instanceof ClassInfo classInfo)) {
@@ -248,8 +303,7 @@ public final class PoolEditor {
         int from = classInfo.getNameIndex() & 0xFFFF;
         int to = utf8(name);
         if (to != from) {
-            Field field = field(ClassInfo.class, "nameIndex");
-            point(classInfo, field, ReferenceSite.NO_ELEMENT, SiteKind.CLASS_NAME, from, to);
+            point(classInfo, field(ClassInfo.class, "nameIndex"), ReferenceSite.NO_ELEMENT, SiteKind.CLASS_NAME, from, to);
         }
     }
 
@@ -278,12 +332,21 @@ public final class PoolEditor {
         if (!canChangeInPlace(utf8Index)) {
             throw new IllegalStateException(refused(utf8Index));
         }
-        if (text.equals(utf8.getBytesStr())) {
+        String before = utf8.getBytesStr();
+        if (text.equals(before)) {
             return;     // the entry already says so: a real no-op, nothing is re-encoded
         }
         byte[] bytes = ModifiedUtf8.encode(text);
+        Map<Integer, Pair> named = pairsHolding(utf8Index);
         utf8.setBytes(bytes);
         utf8.setLength((short) bytes.length);
+        // the entry is found under the text it decodes to now, and the pairs that hold its index name another pair
+        remove(texts, before, utf8Index);
+        put(texts, text, utf8Index);
+        for (Map.Entry<Integer, Pair> holder : named.entrySet()) {
+            remove(pairs, holder.getValue(), holder.getKey());
+            put(pairs, pair(holder.getKey()), holder.getKey());
+        }
         changed = true;
     }
 
@@ -361,30 +424,55 @@ public final class PoolEditor {
     }
 
     /**
-     * The pool editor comes with plan task 4.1.
+     * The number of entries the pool holds: the size of its list, which is one less than
+     * {@link #constantPoolCount()}.
      *
-     * @return the number of entries
+     * @return the positions taken, the placeholders of long and double constants among them
      */
     public int positions() {
-        throw new UnsupportedOperationException("PoolEditor.positions comes with plan task 4.1");
+        return pool.size();
     }
 
     /**
-     * The pool editor comes with plan task 4.1.
+     * How many entries can still be added to the pool.
      *
-     * @return the number of entries that can still be added
+     * @return {@value #MAX_POSITIONS} minus {@link #positions()}
      */
     public int room() {
-        throw new UnsupportedOperationException("PoolEditor.room comes with plan task 4.1");
+        return MAX_POSITIONS - pool.size();
     }
 
     /**
-     * The pool editor comes with plan task 4.1.
+     * Checks that the pool can hold a number of entries that are to be added: the renaming
+     * mechanism checks the whole set of its additions before it changes anything, and every
+     * operation of the editor checks again for itself.
      *
      * @param additions the number of entries to add
+     * @throws IllegalArgumentException when the number is negative
+     * @throws IllegalStateException    when the pool can not hold that many entries
      */
     public void requireRoom(int additions) {
-        throw new UnsupportedOperationException("PoolEditor.requireRoom comes with plan task 4.1");
+        if (additions < 0) {
+            throw new IllegalArgumentException(additions + " entries can not be added: a number of entries is not negative");
+        }
+        if (additions > room()) {
+            throw new IllegalStateException("the constant pool of " + location(sites) + " holds " + grouped(pool.size())
+                    + " entries, and constant_pool_count is a u2: at most " + grouped(MAX_POSITIONS)
+                    + " entries fit in a pool, so " + additions + " more would not fit");
+        }
+    }
+
+    /** A number with a space between its groups of three digits, the way the specification writes its counts. */
+    private static String grouped(int number) {
+        String digits = Integer.toString(number);
+        StringBuilder grouped = new StringBuilder();
+        for (int i = 0; i < digits.length(); i++) {
+            if (i > 0 && (digits.length() - i) % 3 == 0) {
+                grouped.append(' ');
+            }
+            grouped.append(digits.charAt(i));
+        }
+        return grouped.toString();
     }
 
     /**
@@ -396,14 +484,24 @@ public final class PoolEditor {
 
     // ---- the changes ----
 
-    /** Points the field of a structure at another index, and moves the role of the site when it has one. */
+    /** Points the field of a structure at another index; the role and the pair of the site follow. */
     private void point(Object owner, Field field, int element, SiteKind kind, int from, int to) {
         if (from == to) {
             return;     // the index the site holds is not a change
         }
+        Integer at = positions.get(owner);
+        boolean named = owner instanceof NameAndTypeInfo && at != null;
+        Pair before = named ? pair(at) : null;
         write(field, owner, element, to);
         if (kind.isUtf8Role()) {
             move(kind, from, to);
+        }
+        if (named) {
+            // the NameAndType entry holds the index of another text now: it names another pair
+            remove(pairs, before, at);
+            put(pairs, pair(at), at);
+            release(from, at);
+            hold(to, at);
         }
         changed = true;
     }
@@ -420,8 +518,9 @@ public final class PoolEditor {
         roles.computeIfAbsent(to, key -> new EnumMap<SiteKind, Integer>(SiteKind.class)).merge(kind, 1, Integer::sum);
     }
 
-    /** Puts an entry at the end of the pool: the list stays the one every holder of the pool knows. */
+    /** Puts an entry at the end of the pool, when it fits: the list stays the one every holder of the pool knows. */
     private int append(ConstantPoolItem entry) {
+        requireRoom(1);
         try {
             pool.add(entry);
         } catch (UnsupportedOperationException e) {
@@ -429,8 +528,16 @@ public final class PoolEditor {
                     + pool.getClass().getName(), e);
         }
         file.setConstantPoolCount((short) (pool.size() + 1));
+        int position = pool.size();
+        positions.put(entry, position);
+        if (entry instanceof Utf8Info utf8) {
+            put(texts, utf8.getBytesStr(), position);
+        } else if (entry instanceof NameAndTypeInfo) {
+            put(pairs, pair(position), position);
+            hold(position);
+        }
         changed = true;
-        return pool.size();
+        return position;
     }
 
     private NameAndTypeInfo nameAndType(int nameIndex, int descriptorIndex) {
@@ -523,6 +630,124 @@ public final class PoolEditor {
             throw new IllegalStateException("the model has no field " + name + " in " + owner.getName()
                     + " or in a class above it");
         });
+    }
+
+    // ---- the indexes ----
+
+    /** Builds the indexes over the pool as it is: its texts, its pairs and the pairs that hold the index of a text. */
+    private void index() {
+        texts.clear();
+        pairs.clear();
+        holders.clear();
+        positions.clear();
+        for (int i = 0; i < pool.size(); i++) {
+            ConstantPoolItem entry = pool.get(i);
+            if (entry == null) {
+                continue;       // the placeholder of a long or a double constant
+            }
+            int position = i + 1;
+            positions.put(entry, position);
+            if (entry instanceof Utf8Info utf8) {
+                put(texts, utf8.getBytesStr(), position);
+            } else if (entry instanceof NameAndTypeInfo) {
+                put(pairs, pair(position), position);
+                hold(position);
+            }
+        }
+    }
+
+    /** The {@code Utf8} entry with these bytes among the entries that decode to the text, or 0 when there is none. */
+    private int findText(String text, byte[] bytes) {
+        List<Integer> candidates = texts.get(text);
+        if (candidates == null) {
+            return 0;
+        }
+        for (int position : candidates) {
+            if (isText((short) position, bytes)) {
+                return position;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * The {@code NameAndType} entry whose two texts have these bytes, or 0 when there is none.
+     * The index names the entries that decode to the texts; the bytes tell a malformed entry apart.
+     */
+    private int findPair(String name, String descriptor, byte[] nameBytes, byte[] descriptorBytes) {
+        List<Integer> candidates = pairs.get(new Pair(name, descriptor));
+        if (candidates == null) {
+            return 0;
+        }
+        for (int position : candidates) {
+            NameAndTypeInfo entry = (NameAndTypeInfo) pool.get(position - 1);
+            if (isText(entry.getNameIndex(), nameBytes) && isText(entry.getDescriptorIndex(), descriptorBytes)) {
+                return position;
+            }
+        }
+        return 0;
+    }
+
+    /** What the {@code NameAndType} entry at a position names: the texts its two indexes lead to. */
+    private Pair pair(int position) {
+        NameAndTypeInfo entry = (NameAndTypeInfo) pool.get(position - 1);
+        return new Pair(text(entry.getNameIndex()), text(entry.getDescriptorIndex()));
+    }
+
+    /** Notes that the {@code NameAndType} entry at a position holds the index of each of the texts it leads to. */
+    private void hold(int position) {
+        NameAndTypeInfo entry = (NameAndTypeInfo) pool.get(position - 1);
+        for (short index : new short[]{entry.getNameIndex(), entry.getDescriptorIndex()}) {
+            if (text(index) != null) {
+                hold(index & 0xFFFF, position);
+            }
+        }
+    }
+
+    /** Notes that the {@code NameAndType} entry at a position holds the index of the {@code Utf8} entry at another. */
+    private void hold(int utf8Index, int position) {
+        holders.computeIfAbsent(utf8Index, key -> new LinkedHashMap<Integer, Integer>()).merge(position, 1, Integer::sum);
+    }
+
+    /** The {@code NameAndType} entry at a position holds the index of the {@code Utf8} entry at another once less. */
+    private void release(int utf8Index, int position) {
+        Map<Integer, Integer> holding = holders.get(utf8Index);
+        if (holding != null && holding.merge(position, -1, Integer::sum) <= 0) {
+            holding.remove(position);
+            if (holding.isEmpty()) {
+                holders.remove(utf8Index);
+            }
+        }
+    }
+
+    /** The pairs of the {@code NameAndType} entries that hold the index of a {@code Utf8} entry, by their position. */
+    private Map<Integer, Pair> pairsHolding(int utf8Index) {
+        Map<Integer, Pair> named = new LinkedHashMap<Integer, Pair>();
+        Map<Integer, Integer> holding = holders.get(utf8Index);
+        if (holding != null) {
+            for (int position : holding.keySet()) {
+                named.put(position, pair(position));
+            }
+        }
+        return named;
+    }
+
+    private static <K> void put(Map<K, List<Integer>> index, K key, int position) {
+        List<Integer> positions = index.computeIfAbsent(key, k -> new ArrayList<Integer>());
+        int at = Collections.binarySearch(positions, position);
+        if (at < 0) {
+            positions.add(-at - 1, position);
+        }
+    }
+
+    private static <K> void remove(Map<K, List<Integer>> index, K key, int position) {
+        List<Integer> positions = index.get(key);
+        if (positions != null) {
+            positions.remove(Integer.valueOf(position));
+            if (positions.isEmpty()) {
+                index.remove(key);
+            }
+        }
     }
 
     // ---- the roles ----
