@@ -102,15 +102,20 @@ public class PoolEditorLimitTest {
         Assert.assertTrue(counting.size() > 20, "the fixture has a pool to walk: " + counting.size() + " entries");
         PoolEditor editor = new PoolEditor(model, fixture.sites());
 
+        // what the lookups must give, found by a walk of the pool made before the counting starts
+        int string = PoolEditorTest.indexOfUtf8(model, "Ljava/lang/String;");
+        int run = PoolEditorTest.indexOfUtf8(model, "run");
+        int pair = PoolEditorTest.indexOfNameAndType(model, "value", "()Ljava/lang/String;");
+        Assert.assertTrue(string > 0 && run > 0 && pair > 0, "the fixture holds the three entries");
+
         // every read of an entry is counted from here on: a lookup inspects the entries that may be the one asked
         // for and no other, whatever their number in the pool is
         counting.accesses = 0;
         int lookups = 0;
         for (int i = 0; i < 200; i++) {
-            Assert.assertEquals(editor.utf8("Ljava/lang/String;"), PoolEditorTest.indexOfUtf8(model, "Ljava/lang/String;"));
-            Assert.assertEquals(editor.utf8("run"), PoolEditorTest.indexOfUtf8(model, "run"));
-            Assert.assertEquals(editor.nameAndType("value", "()Ljava/lang/String;"),
-                    PoolEditorTest.indexOfNameAndType(model, "value", "()Ljava/lang/String;"));
+            Assert.assertEquals(editor.utf8("Ljava/lang/String;"), string);
+            Assert.assertEquals(editor.utf8("run"), run);
+            Assert.assertEquals(editor.nameAndType("value", "()Ljava/lang/String;"), pair);
             lookups += 3;
         }
         Assert.assertFalse(editor.isChanged(), "a lookup adds nothing");
@@ -129,11 +134,12 @@ public class PoolEditorLimitTest {
         Assert.assertEquals(editor.utf8(FullPool.HIGH_NAME), FullPool.HIGH_UTF8, "32 768: the first index that is a negative short");
         Assert.assertEquals(editor.utf8(FullPool.LAST_NAME), FullPool.LAST_UTF8);
 
-        // a scalar field: the name of the class entry comes to point at the entry of the high index
-        editor.setClassName(FullPool.THIS_CLASS, FullPool.HIGH_NAME);
-        ClassInfo own = (ClassInfo) PoolEditorTest.entry(model, FullPool.THIS_CLASS);
-        Assert.assertEquals(own.getNameIndex(), (short) FullPool.HIGH_UTF8, "the model keeps the index in a signed short");
-        Assert.assertEquals(own.getNameIndex() & 0xFFFF, FullPool.HIGH_UTF8);
+        // a scalar field: the name of the Class entry of java/lang/Object comes to point at the entry of the high
+        // index; the class of the file keeps its own name, which is what a space knows it by
+        editor.setClassName(FullPool.OBJECT, FullPool.HIGH_NAME);
+        ClassInfo object = (ClassInfo) PoolEditorTest.entry(model, FullPool.OBJECT);
+        Assert.assertEquals(object.getNameIndex(), (short) FullPool.HIGH_UTF8, "the model keeps the index in a signed short");
+        Assert.assertEquals(object.getNameIndex() & 0xFFFF, FullPool.HIGH_UTF8);
         Assert.assertEquals(PoolEditorTest.text(model, FullPool.HIGH_UTF8), FullPool.HIGH_NAME);
 
         // a scalar field that holds the index of a Class entry
@@ -187,7 +193,7 @@ public class PoolEditorLimitTest {
         Assert.assertEquals(again.getInterfaceIndexList().size(), 2);
         Assert.assertEquals(again.getInterfaceIndexList().get(0) & 0xFFFF, FullPool.LAST_CLASS);
         Assert.assertEquals(again.getInterfaceIndexList().get(1) & 0xFFFF, FullPool.HIGH_CLASS);
-        Assert.assertEquals(((ClassInfo) PoolEditorTest.entry(again, FullPool.THIS_CLASS)).getNameIndex() & 0xFFFF,
+        Assert.assertEquals(((ClassInfo) PoolEditorTest.entry(again, FullPool.OBJECT)).getNameIndex() & 0xFFFF,
                 FullPool.HIGH_UTF8);
         Assert.assertEquals(PoolEditorTest.text(again, FullPool.HIGH_UTF8), FullPool.HIGH_NAME);
         Assert.assertEquals(((ClassInfo) PoolEditorTest.entry(again, FullPool.LAST_CLASS)).getNameIndex() & 0xFFFF,
