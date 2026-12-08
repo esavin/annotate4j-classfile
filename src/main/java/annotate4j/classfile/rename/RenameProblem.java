@@ -20,6 +20,12 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String MR_DIVERGES = "E-MR-DIVERGES";
     /** A method whose {@code code[]} the model can not decode: how its instructions use the references of the file is not known. */
     public static final String UNPARSABLE_CODE = "E-UNPARSABLE-CODE";
+    /** A request names a class, a member or a package the space does not hold. */
+    public static final String UNKNOWN_TARGET = "E-UNKNOWN-TARGET";
+    /** Two requests for one class disagree on the name it gets. */
+    public static final String REQUEST_CONFLICT = "E-REQUEST-CONFLICT";
+    /** The new name of a class is the name of a class of the space, or the new name of another request. */
+    public static final String NAME_TAKEN = "E-NAME-TAKEN";
 
     /** The level of a problem. */
     public enum Severity {
