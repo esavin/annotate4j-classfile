@@ -236,6 +236,51 @@ public class PoolEditorTest {
         assertUtf8(entry, "Ljava/lang/CharSequence;", pool);
     }
 
+    // ---- (i) an entry whose bytes are not the encoding of its text ----
+
+    @Test
+    public void testAnEntryWhoseBytesAreNotTheEncodingOfItsTextIsNotReencodedByANoOp() throws Exception {
+        byte[] bytes = ClassFileFixtures.compile("Malformed",
+                "public class Malformed {\n    public java.lang.String name;\n}\n", "--release", "8");
+        ClassFile model = ClassFileFixtures.load(bytes);
+        List<ConstantPoolItem> pool = pool(model);
+        int described = field(model, "name").getDescriptorIndex() & 0xFFFF;
+        Utf8Info entry = (Utf8Info) pool.get(described - 1);
+        Assert.assertEquals(entry.getBytesStr(), "Ljava/lang/String;");
+
+        // the bytes of the entry are replaced by hand: a truncated sequence, an overlong form of two bytes and one of
+        // three bytes — each decodes to U+FFFD, and none is the encoding of that character
+        byte[][] malformed = {{(byte) 0xC3}, {(byte) 0xC1, (byte) 0x81}, {(byte) 0xE0, (byte) 0x81, (byte) 0x81}};
+        for (byte[] notCanonical : malformed) {
+            entry.setBytes(notCanonical);
+            entry.setLength((short) notCanonical.length);
+            Assert.assertEquals(entry.getBytesStr(), "\uFFFD");
+            Fixture fixture = fixture(new ClassSpace().addClass("Malformed", model), "Malformed");
+            Assert.assertEquals(fixture.sites.roles(described), Set.of(SiteKind.DESCRIPTOR), "the entry is a type alone");
+            PoolEditor editor = fixture.editor();
+            byte[] written = dump(model);
+
+            // its own text is no change: the bytes are not re-encoded, and the editor is not changed
+            editor.setText(described, entry.getBytesStr());
+            Assert.assertSame(entry.getBytes(), notCanonical, "the same array of bytes, not a canonical encoding of them");
+            Assert.assertEquals(entry.getLength(), (short) notCanonical.length);
+            Assert.assertFalse(editor.isChanged());
+            Assert.assertEquals(dump(model), written, "the file is written as it was");
+
+            // the canonical encoding of that text is another entry: the malformed one is not taken for it
+            int size = pool.size();
+            int canonical = editor.utf8("\uFFFD");
+            Assert.assertNotEquals(canonical, described, "the malformed entry is not the entry of that text");
+            assertUtf8((Utf8Info) pool.get(canonical - 1), "\uFFFD", pool);
+            Assert.assertSame(entry.getBytes(), notCanonical);
+            Assert.assertEquals(editor.isChanged(), pool.size() != size, "changed when an entry was added, and only then");
+
+            // a real change writes the canonical encoding of the new text
+            editor.setText(described, "Ljava/lang/Object;");
+            assertUtf8(entry, "Ljava/lang/Object;", pool);
+        }
+    }
+
     @Test
     public void testSetTextRefusesAFileWithAnAttributeTheSpecificationDoesNotDefine() throws Exception {
         // the file of the opaque attribute of the tests of the linker: its bytes may read any entry of the pool
@@ -573,7 +618,7 @@ public class PoolEditorTest {
     // ---- fixtures ----
 
     /** A class that calls a method of another class of the package and implements an interface of the JDK. */
-    private static final Map<String, String> REFERENCES = Map.of(
+    static final Map<String, String> REFERENCES = Map.of(
             "pkg/Callee.java", """
                     package pkg;
 
@@ -602,7 +647,7 @@ public class PoolEditorTest {
     /** The class files compiled from the sources, loaded into one space; the class is found by its binary name. */
     static Fixture fixture(Map<String, String> sources, String className, String... options) throws Exception {
         Path classes = ClassFileFixtures.compileDirectory(sources, options);
-        return of(ClassSpace.load(classes), className);
+        return fixture(ClassSpace.load(classes), className);
     }
 
     /** The sites of a file whose owner is the structure and whose field is the field of the model. */
@@ -687,10 +732,11 @@ public class PoolEditorTest {
 
     /** One class file by its bytes, added to a space by hand; the class is found by its binary name. */
     static Fixture fixture(String className, byte[] classFile) throws Exception {
-        return of(new ClassSpace().addClass(className, ClassFileFixtures.load(classFile)), className);
+        return fixture(new ClassSpace().addClass(className, ClassFileFixtures.load(classFile)), className);
     }
 
-    private static Fixture of(ClassSpace space, String className) {
+    /** A class of a space, with what the linker found in its base file. */
+    static Fixture fixture(ClassSpace space, String className) {
         ClassFileEntry entry = space.node(className).base().orElseThrow();
         return new Fixture(space, entry, entry.classFile(), space.linker().file(entry));
     }
