@@ -96,12 +96,23 @@ public class PoolEditorUndoTest {
             assertRestored(before, fixture, editor);
         }
 
-        // a site that is not what the kind of the site says, and a site that is stale
+        // a site that is not what the kind of the site says
+        {
+            PoolEditor editor = fixture.editor();
+            edit(editor, fixture);
+            ReferenceSite interfaces = PoolEditorTest.the(PoolEditorTest.sites(fixture.sites(), model, "interfaceIndexList"));
+            Assert.assertEquals(interfaces.index(), runnable);
+            Assert.assertThrows(IllegalStateException.class, () -> editor.redirect(interfaces, described));
+            assertRestored(before, fixture, editor);
+        }
+
+        // a site that is stale: the place was redirected after the walk
         {
             PoolEditor editor = fixture.editor();
             edit(editor, fixture);
             ReferenceSite superClass = PoolEditorTest.the(PoolEditorTest.sites(fixture.sites(), model, "superClassIndex"));
-            Assert.assertThrows(IllegalStateException.class, () -> editor.redirect(superClass, described));
+            Assert.assertEquals(superClass.index(), callee);
+            Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, PoolEditorTest.indexOfClass(model, "pkg/Caller"));
             Assert.assertThrows(IllegalStateException.class, () -> editor.redirect(superClass, callee));
             assertRestored(before, fixture, editor);
         }

@@ -42,9 +42,10 @@ import java.util.Set;
  * type is refused for a change in place; a {@code NameAndType} and a {@code String} entry
  * are copied, with the final descriptor and the final text, while the original stays
  * where it is for its other readers; a site is pointed at another entry — never the
- * operand of an instruction — and the roles of the entries follow; an entry whose bytes
- * are not the canonical encoding of its text is not re-encoded by a change that changes
- * nothing.
+ * operand of an instruction — and the roles of the entries follow, as
+ * {@code canChangeInPlace} says; an entry whose bytes are not the canonical encoding of
+ * its text is not re-encoded by a change that changes nothing; and an operation that is
+ * refused takes back what the editor did before it.
  *
  * @author Eugene Savin
  */
@@ -151,13 +152,17 @@ public class PoolEditorTest {
         Assert.assertEquals(encoded.getBytesStr(), supplementary);
         Assert.assertEquals(editor.utf8(supplementary), cyrillic, "found again by its bytes");
 
-        // an empty text is an entry like any other; a null text is refused
+        // an empty text is an entry like any other
         Assert.assertEquals(editor.utf8(""), size + 3);
+
+        // an operation that fails takes back what the editor did before it: the pool is as it was
         Assert.assertThrows(NullPointerException.class, () -> editor.utf8(null));
+        Assert.assertEquals(pool.size(), size, "a refused operation leaves the pool as it found it");
+        Assert.assertFalse(editor.isChanged());
+
         // more than 65 535 bytes: no CONSTANT_Utf8_info structure can hold the text
         Assert.assertThrows(IllegalArgumentException.class, () -> editor.utf8("x".repeat(65536)));
-
-        Assert.assertEquals(pool.size(), size + 3, "the refused text added nothing");
+        Assert.assertEquals(pool.size(), size, "the refused text added nothing");
     }
 
     // ---- (b) setText ----
@@ -231,9 +236,11 @@ public class PoolEditorTest {
         Assert.assertTrue(editor.isChanged());
         Assert.assertEquals(pool.size(), size, "a change in place adds nothing");
 
-        // a text that does not fit a CONSTANT_Utf8_info structure is refused before anything is written
+        // a text that does not fit a CONSTANT_Utf8_info structure is refused before anything is written, and the
+        // refusal takes the change back with it
         Assert.assertThrows(IllegalArgumentException.class, () -> editor.setText(described, "x".repeat(65536)));
-        assertUtf8(entry, "Ljava/lang/CharSequence;", pool);
+        assertUtf8(entry, "Ljava/lang/String;", pool);
+        Assert.assertFalse(editor.isChanged(), "the editor is as a fresh one after an operation that failed");
     }
 
     // ---- (i) an entry whose bytes are not the encoding of its text ----
@@ -346,11 +353,19 @@ public class PoolEditorTest {
         Assert.assertEquals(combined.getDescriptorIndex() & 0xFFFF, indexOfUtf8(model, "(Ljava/lang/CharSequence;)I"));
         Assert.assertEquals(pool.size(), size + 4);
 
-        Assert.assertThrows(NullPointerException.class, () -> editor.nameAndType(null, "I"));
-        Assert.assertThrows(NullPointerException.class, () -> editor.nameAndType("n", null));
-        Assert.assertThrows(IllegalArgumentException.class, () -> editor.nameAndType("x".repeat(65536), "I"));
-        Assert.assertThrows(IllegalArgumentException.class, () -> editor.nameAndType("n", "x".repeat(65536)));
+        // a pair of which a text does not fit a CONSTANT_Utf8_info structure is refused whole
+        PoolEditor fresh = fixture.editor();
+        Assert.assertThrows(IllegalArgumentException.class, () -> fresh.nameAndType("x".repeat(65536), "I"));
+        Assert.assertThrows(IllegalArgumentException.class, () -> fresh.nameAndType("n", "x".repeat(65536)));
         Assert.assertEquals(pool.size(), size + 4, "a refused pair adds nothing, not even one of its texts");
+        Assert.assertFalse(fresh.isChanged());
+
+        // a null name or descriptor is refused, and the refusal takes back what the editor did before it
+        Assert.assertThrows(NullPointerException.class, () -> editor.nameAndType(null, "I"));
+        Assert.assertEquals(pool.size(), size, "the four entries the editor had added are gone");
+        Assert.assertFalse(editor.isChanged());
+        Assert.assertThrows(NullPointerException.class, () -> fixture.editor().nameAndType("n", null));
+        Assert.assertEquals(pool.size(), size);
     }
 
     @Test
@@ -382,11 +397,13 @@ public class PoolEditorTest {
         Assert.assertEquals(again, copy + 1, "one entry: the NameAndType itself");
         Assert.assertEquals(pool.size(), size + 4);
 
+        PoolEditor other = fixture.editor();
         Assert.expectThrows(IllegalStateException.class,
-                () -> editor.copyNameAndType(model.getThisClassIndex() & 0xFFFF, "a", "B"));
-        Assert.expectThrows(IllegalStateException.class, () -> editor.copyNameAndType(0, "a", "B"));
-        Assert.assertThrows(NullPointerException.class, () -> editor.copyNameAndType(original, null, "B"));
+                () -> other.copyNameAndType(model.getThisClassIndex() & 0xFFFF, "a", "B"));
+        Assert.expectThrows(IllegalStateException.class, () -> other.copyNameAndType(0, "a", "B"));
+        Assert.expectThrows(NullPointerException.class, () -> other.copyNameAndType(original, null, "B"));
         Assert.assertEquals(pool.size(), size + 4, "a refused copy adds nothing");
+        Assert.assertFalse(other.isChanged());
     }
 
     // ---- (d) copyString ----
@@ -441,9 +458,11 @@ public class PoolEditorTest {
                 SharedPoolFixtures.SHARED_STRING);
 
         // no String entry at the index: refused, nothing added
+        PoolEditor other = fixture.editor();
         Assert.expectThrows(IllegalStateException.class,
-                () -> editor.copyString(model.getThisClassIndex() & 0xFFFF, "x"));
+                () -> other.copyString(model.getThisClassIndex() & 0xFFFF, "x"));
         Assert.assertEquals(pool.size(), size + 2);
+        Assert.assertFalse(other.isChanged());
     }
 
     // ---- setClassName ----
@@ -480,9 +499,11 @@ public class PoolEditorTest {
         Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, runnable);
         Assert.assertEquals(pool.size(), size + 1);
 
-        Assert.expectThrows(IllegalStateException.class, () -> editor.setClassName(pool.size() + 1, "pkg/X"));
-        Assert.expectThrows(NullPointerException.class, () -> editor.setClassName(callee, null));
+        PoolEditor other = fixture.editor();
+        Assert.expectThrows(IllegalStateException.class, () -> other.setClassName(pool.size() + 1, "pkg/X"));
+        Assert.expectThrows(NullPointerException.class, () -> other.setClassName(callee, null));
         Assert.assertEquals(pool.size(), size + 1);
+        Assert.assertFalse(other.isChanged());
     }
 
     // ---- redirect ----
@@ -556,35 +577,43 @@ public class PoolEditorTest {
         Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
         ClassFile model = fixture.model;
         PoolEditor editor = fixture.editor();
+        int before = pool(model).size();
         int callee = indexOfClass(model, "pkg/Callee");
         ClassInfo classInfo = (ClassInfo) pool(model).get(callee - 1);
         int oldName = classInfo.getNameIndex() & 0xFFFF;
         ReferenceSite className = the(sites(fixture.sites, classInfo, "nameIndex"));
         Assert.assertEquals(className.kind(), SiteKind.CLASS_NAME);
+        Assert.assertTrue(editor.canChangeInPlace(oldName), "the name of the class is a type alone");
 
         // a text nothing reads can not be changed in place: there is no type site to rewrite
         int fresh = editor.utf8("pkg/Renamed");
-        Assert.expectThrows(IllegalStateException.class, () -> editor.setText(fresh, "pkg/Other"));
+        Assert.assertFalse(editor.canChangeInPlace(fresh));
 
         // the name of the class comes to it: now it is a class name and may be changed in place
         editor.redirect(className, fresh);
         Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, fresh);
+        Assert.assertTrue(editor.canChangeInPlace(fresh));
         editor.setText(fresh, "pkg/Other");
         Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Other");
         // and the entry the name came from is read by nothing now
-        Assert.expectThrows(IllegalStateException.class, () -> editor.setText(oldName, "pkg/Changed"));
+        Assert.assertFalse(editor.canChangeInPlace(oldName));
 
         // a string constant comes to share the entry: it is not a type alone any more
         StringInfo greeting = (StringInfo) pool(model).get(indexOfString(model, "hello") - 1);
         ReferenceSite string = the(sites(fixture.sites, greeting, "stringIndex"));
         editor.redirect(string, fresh);
         Assert.assertEquals(text(model, greeting.getStringIndex() & 0xFFFF), "pkg/Other");
+        Assert.assertFalse(editor.canChangeInPlace(fresh));
+
+        // the refusal itself, at the end of the sequence: it takes the sequence back
         IllegalStateException shared = Assert.expectThrows(IllegalStateException.class,
                 () -> editor.setText(fresh, "pkg/Third"));
         Assert.assertTrue(shared.getMessage().contains("STRING"), shared.getMessage());
-        Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Other");
+        Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Callee",
+                "the entry that was refused took the edits before it back");
+        Assert.assertEquals(pool(model).size(), before);
+        Assert.assertFalse(editor.isChanged());
     }
-
     @Test
     public void testANameAndTypeChangedInPlaceIsFoundUnderItsNewNameAndUnderItsNewDescriptor() throws Exception {
         Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");

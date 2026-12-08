@@ -87,9 +87,11 @@ public class PoolEditorLimitTest {
         Assert.assertEquals(nearly.utf8("fresh"), FullPool.POSITIONS, "the last position, from 1");
         Assert.assertEquals(nearly.room(), 0);
         Assert.assertEquals(nearly.constantPoolCount(), 65535);
+        // refused again, and the refusal takes the entry the editor added back with it
         refused(() -> nearly.utf8("another"));
+        Assert.assertEquals(pool.size(), FullPool.POSITIONS - 1, "the editor is as a fresh one after a failed operation");
+        Assert.assertFalse(nearly.isChanged());
         Assert.assertThrows(IllegalArgumentException.class, () -> nearly.requireRoom(-1));
-        Assert.assertEquals(pool.size(), FullPool.POSITIONS);
     }
 
     // ---- (h) the lookups ----
@@ -131,6 +133,18 @@ public class PoolEditorLimitTest {
         Fixture fixture = FullPool.load(FullPool.bytes());
         ClassFile model = fixture.model();
         PoolEditor editor = fixture.editor();
+
+        // the operands of the two ldc instructions: a u1 in a byte, 128 and 255, sites of the linker and never
+        // rewritten; the refusal comes first, since an operation that fails takes back what the editor did
+        // before it
+        List<ReferenceSite> loaded = fixture.sites().sites().stream().filter(ReferenceSite::isInstruction).toList();
+        Assert.assertEquals(loaded.stream().map(ReferenceSite::index).sorted().toList(), List.of(128, 255),
+                "the linker reads the operand as the unsigned byte it is");
+        Assert.assertEquals(loaded.stream().map(ReferenceSite::kind).toList(), List.of(SiteKind.CONSTANT_INDEX, SiteKind.CONSTANT_INDEX));
+        byte[] code = PoolEditorTest.codeOf(model, "<init>").clone();
+        refused(() -> editor.redirect(loaded.get(0), FullPool.SECOND_STRING));
+        Assert.assertEquals(PoolEditorTest.codeOf(model, "<init>"), code, "not a byte of code[] changes");
+        Assert.assertFalse(editor.isChanged());
         Assert.assertEquals(editor.utf8(FullPool.HIGH_NAME), FullPool.HIGH_UTF8, "32 768: the first index that is a negative short");
         Assert.assertEquals(editor.utf8(FullPool.LAST_NAME), FullPool.LAST_UTF8);
 
@@ -171,17 +185,6 @@ public class PoolEditorLimitTest {
         Assert.assertEquals(indexes.indexes[1], (short) FullPool.LAST_CLASS);
         Assert.assertEquals(indexes.indexes[0] & 0xFFFF, FullPool.HIGH_CLASS);
         Assert.assertEquals(indexes.indexes[1] & 0xFFFF, FullPool.LAST_CLASS);
-
-        // the operands of the two ldc instructions: a u1 in a byte, 128 and 255, sites of the linker and never rewritten
-        List<ReferenceSite> loaded = fixture.sites().sites().stream().filter(ReferenceSite::isInstruction).toList();
-        Assert.assertEquals(loaded.stream().map(ReferenceSite::index).sorted().toList(), List.of(128, 255),
-                "the linker reads the operand as the unsigned byte it is");
-        Assert.assertEquals(loaded.stream().map(ReferenceSite::kind).toList(), List.of(SiteKind.CONSTANT_INDEX, SiteKind.CONSTANT_INDEX));
-        byte[] code = PoolEditorTest.codeOf(model, "<init>").clone();
-        refused(() -> editor.redirect(loaded.get(0), FullPool.SECOND_STRING));
-        Assert.assertEquals(PoolEditorTest.codeOf(model, "<init>"), code, "not a byte of code[] changes");
-        Assert.assertEquals(editor.positions(), FullPool.POSITIONS);
-        Assert.assertEquals(editor.constantPoolCount(), 65535);
 
         // written and read again: every index is the u2 it was written as
         byte[] written = PoolEditorTest.dump(model);

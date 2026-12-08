@@ -329,7 +329,7 @@ public final class PoolEditor {
             throw new IllegalStateException(notAnEntry(utf8Index, "a CONSTANT_Utf8_info entry whose text is to be"
                     + " changed"));
         }
-        if (!canChangeInPlace(utf8Index)) {
+        if (!typeAlone(utf8Index)) {
             throw new IllegalStateException(refused(utf8Index));
         }
         String before = utf8.getBytesStr();
@@ -473,6 +473,16 @@ public final class PoolEditor {
             grouped.append(digits.charAt(i));
         }
         return grouped.toString();
+    }
+
+    /**
+     * The pool editor comes with plan task 4.1.
+     *
+     * @param utf8Index the index of the entry, from 1
+     * @return whether the entry may be changed in place
+     */
+    public boolean canChangeInPlace(int utf8Index) {
+        throw new UnsupportedOperationException("PoolEditor.canChangeInPlace comes with plan task 4.1");
     }
 
     /**
@@ -753,7 +763,7 @@ public final class PoolEditor {
     // ---- the roles ----
 
     /** Whether a {@code Utf8} entry may be changed in place: read as a type and as nothing else, in a file without an opaque attribute. */
-    private boolean canChangeInPlace(int utf8Index) {
+    private boolean typeAlone(int utf8Index) {
         Map<SiteKind, Integer> roles = this.roles.get(utf8Index);
         if (roles == null || roles.isEmpty()) {
             return false;
