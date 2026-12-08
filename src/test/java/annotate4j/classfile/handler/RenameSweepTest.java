@@ -262,6 +262,7 @@ public class RenameSweepTest {
         expectRejected("roundtrip", "a", "b");
         expectRejected("cleanup", "x");
         expectRejected("roundtrip", "notes.txt");
+        expectRejected("roundtrip", "--adapt-strings", "x");
     }
 
     // ---- the mode classes (plan task 5.7) ----
