@@ -57,10 +57,13 @@ public class RenameOraclesTest {
                     package p;
 
                     public class User {
+                        // a reference the initializer resolves: the virtual machine sees a class that is not there
+                        public static final String LINE = String.valueOf(new Foo().lines().get(0));
+
                         public Foo foo;
 
                         public String use() {
-                            return new Foo().lines().get(0) + new Foo().new Inner().toString().length();
+                            return LINE + new Foo().new Inner().toString().length();
                         }
                     }
                     """);
