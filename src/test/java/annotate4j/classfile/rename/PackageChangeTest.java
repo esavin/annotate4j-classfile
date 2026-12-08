@@ -560,10 +560,16 @@ public class PackageChangeTest {
         lenient.renameClass("a/Outer", "b/Outer");
         RenameReport report = lenient.apply();
 
-        Assert.assertEquals(RenameFixtures.codes(report), List.of(RenameProblem.EXTERNAL_UNKNOWN), report.problems().toString());
-        Assert.assertFalse(report.problems().get(0).isError());
-        Assert.assertTrue(report.problems().get(0).location().contains("attribute «NestMembers»"), report.problems().get(0).location());
-        Assert.assertTrue(report.problems().get(0).message().contains("a/Outer$Inner"), report.problems().get(0).message());
+        // the row of NestMembers and the class entry the host names its member through
+        Assert.assertFalse(RenameFixtures.codes(report).isEmpty(), report.problems().toString());
+        for (RenameProblem problem : report.problems()) {
+            Assert.assertEquals(problem.code(), RenameProblem.EXTERNAL_UNKNOWN, problem.toString());
+            Assert.assertFalse(problem.isError());
+            Assert.assertTrue(problem.location().startsWith("a/Outer@"), problem.location());
+            Assert.assertTrue(problem.message().contains("a/Outer$Inner"), problem.message());
+        }
+        Assert.assertTrue(report.problems().stream().anyMatch(problem -> problem.location().contains("attribute «NestMembers»")),
+                report.problems().toString());
         Assert.assertNull(space.node("a/Outer"), "a warning does not block");
     }
 
@@ -576,8 +582,11 @@ public class PackageChangeTest {
         strict.renameClass("a/Outer", "b/Outer");
         RenameReport report = strict.apply();
 
-        Assert.assertEquals(RenameFixtures.codes(report), List.of(RenameProblem.EXTERNAL_UNKNOWN), report.problems().toString());
-        Assert.assertTrue(report.problems().get(0).isError());
+        Assert.assertFalse(RenameFixtures.codes(report).isEmpty(), report.problems().toString());
+        for (RenameProblem problem : report.problems()) {
+            Assert.assertEquals(problem.code(), RenameProblem.EXTERNAL_UNKNOWN, problem.toString());
+            Assert.assertTrue(problem.isError());
+        }
         Assert.assertNotNull(space.node("a/Outer"), "the error blocks the renaming");
     }
 
