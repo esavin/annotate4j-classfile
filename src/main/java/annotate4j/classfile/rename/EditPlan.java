@@ -75,7 +75,7 @@ final class EditPlan {
      * @param requests the requests, in the order they were made
      * @return the plan
      */
-    static EditPlan build(Linker linker, List<Request> requests) {
+    static EditPlan build(Linker linker, RenameOptions options, List<Request> requests) {
         List<RenameProblem> problems = new ArrayList<RenameProblem>();
         ClassRenames names = Requests.resolve(linker.space(), requests, problems);
         List<RenameChange> changes = new ArrayList<RenameChange>();
@@ -92,6 +92,9 @@ final class EditPlan {
                         + " name: a stream written before the renaming does not find the class after it",
                         ReferenceSite.where(linker.space().node(old).files().get(0)))));
             }
+            PackageChange.check(linker, names, options, problems);
+        }
+        if (problems.stream().noneMatch(RenameProblem::isError)) {
             for (ClassFileEntry entry : linker.files()) {
                 FilePlan file = planFile(linker, entry, names, problems);
                 if (file.isChanged()) {

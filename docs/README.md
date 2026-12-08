@@ -105,7 +105,9 @@ Java packages (all under the `annotate4j.classfile` root package):
   `RefKind`, `Invocation` and `Selection` (the lookup of section 5.4.3 and the selection of
   section 5.4.6 in a view), `EntryInfo` with `Supertypes` (what a file declares),
   `MemberKey`, `Declaration` and `LogicalMember` (a member, the file that declares it, and
-  a member across the versions of its class), `UsageIndex` with `Usage` and `UsageKind`
+  a member across the versions of its class), `OverrideRules` with `OverrideContext` (the
+  one rule of section 5.4.5, asked of the resolver and of the worlds of a renaming),
+  `UsageIndex` with `Usage` and `UsageKind`
   (where a class is named and where a member is used), `LinkSnapshot` with `SiteRef`,
   `ResolutionState`, `SelectionState` and `UsageState` (the state of every reference, to
   compare before and after a renaming).
@@ -119,9 +121,11 @@ Java packages (all under the `annotate4j.classfile` root package):
   `renameClass`/`renamePackage`, `check()` and `apply()`), `RenameOptions`,
   `RenameReport` with `RenameChange`, `RenameProblem` (a problem of the renaming: code,
   severity, message, location), and behind them `Request`/`Requests`/`ClassRenames` (the
-  set of requests resolved into the final names), `EditPlan`, `FilePlan` and
-  `VirtualPool` (the plan of a set over the files). The member requests of the plan join
-  it with stage 6.
+  set of requests resolved into the final names), `BinaryNames` and `LookedUpByName` (the
+  rules of a new name), `EditPlan`, `FilePlan`, `Texts`, `InnerNames` and `VirtualPool`
+  (the plan of a set over the files), and `Hierarchy` with `PackageChange` (the relations
+  that depend on packages, before and after). The member requests of the plan join it
+  with stage 6.
   Files: `src/main/java/annotate4j/classfile/rename/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`

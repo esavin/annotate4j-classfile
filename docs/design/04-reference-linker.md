@@ -529,7 +529,12 @@ same reference in a view is made once.
 - **Subtypes and overrides.** `isSubtype` walks the superclass and the interfaces of a
   class; `canOverride` is section 5.4.5 — not private, and public, or protected, or of the
   default access in the same run-time package, or meeting transitively through a public or
-  protected method of a class between the two.
+  protected method of a class between the two. The rule itself is `OverrideRules.canOverride`
+  (src/main/java/annotate4j/classfile/link/OverrideRules.java), asked of an
+  `OverrideContext` (src/main/java/annotate4j/classfile/link/OverrideContext.java): the
+  resolver is one, and the renaming mechanism asks the same rule of the world before and
+  the world after a renaming ([Renaming](./06-renaming.md)), so that what the resolver
+  selects and what the renaming preserves are one relation.
 - **The four outcomes.** The origin of a reference is computed from what the space
   declares, not from what the lookup found: a method that a superclass outside the space
   declares is found before one that an interface inside the space declares (5.4.3.3
@@ -820,6 +825,8 @@ public List<RenameProblem> problems(ClassFileEntry entry)
 - src/main/java/annotate4j/classfile/link/EntryInfo.java - what a class file declares
 - src/main/java/annotate4j/classfile/link/Supertypes.java - the flags, the superclass and the interfaces of a class as one file declares them
 - src/main/java/annotate4j/classfile/link/Resolver.java - the lookup of section 5.4.3 in the hierarchy of a view
+- src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5, whether a method can override another
+- src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding needs to know about the classes
 - src/main/java/annotate4j/classfile/link/Resolution.java - what a member reference means in a view
 - src/main/java/annotate4j/classfile/link/RefKind.java - field, method or interface method reference
 - src/main/java/annotate4j/classfile/link/MemberKey.java - the logical and the physical key of a member

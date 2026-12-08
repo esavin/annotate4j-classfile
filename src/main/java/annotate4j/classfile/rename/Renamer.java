@@ -239,7 +239,7 @@ public final class Renamer {
             throw stale();
         }
         if (plan == null) {
-            plan = EditPlan.build(linker(), List.copyOf(requests));
+            plan = EditPlan.build(linker(), options, List.copyOf(requests));
             plansBuilt++;
         }
         return plan;

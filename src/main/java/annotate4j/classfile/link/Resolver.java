@@ -43,7 +43,7 @@ import java.util.TreeSet;
  *
  * @author Eugene Savin
  */
-final class Resolver {
+final class Resolver implements OverrideContext {
 
     /** A guard against a cyclic hierarchy, which no virtual machine would load. */
     private static final int MAX_CHAIN = 1024;
@@ -724,49 +724,30 @@ final class Resolver {
     }
 
     /**
-     * Whether an instance method can override another (section 5.4.5): the overriding
-     * method is not private; the overridden one is public, or protected, or has the
-     * default access and is declared in the same run-time package — or, transitively, a
-     * public or protected method of a class between the two, in the package of the
-     * overridden one, makes the two meet.
+     * Whether an instance method can override another (section 5.4.5): the one rule of
+     * {@link OverrideRules}, asked of this resolver for the classes of its view.
      */
     private boolean canOverride(Found overriding, Found overridden) {
-        if (overriding.isPrivate() || overriding.isStatic() || overridden.isStatic() || overridden.isPrivate()) {
-            return false;
-        }
-        int level = AccessFlags.level(overridden.flags());
-        if (level == AccessFlags.PUBLIC || level == AccessFlags.PROTECTED) {
-            return true;
-        }
-        if (level == AccessFlags.PRIVATE) {
-            return false;
-        }
-        String overriddenPackage = runtimePackage(overridden.declaring());
-        if (runtimePackage(overriding.declaring()).equals(overriddenPackage)) {
-            return true;
-        }
-        // the transitive case: a public or protected method mB of a class B strictly between the declaring classes,
-        // in the package of the overridden method — mB overrides it there, and the overriding method overrides mB
-        Type between = type(overriding.declaring());
-        for (int depth = 0; between.known() && between.superclass() != null && depth < MAX_CHAIN; depth++) {
-            between = type(between.superclass());
-            if (!between.known() || between.name().equals(overridden.declaring())) {
-                break;
-            }
-            Found method = between.declared(overriding.key().name(), overriding.key().descriptor());
-            if (method != null && !method.isPrivate() && !method.isStatic()
-                    && AccessFlags.level(method.flags()) != 0 && AccessFlags.level(method.flags()) != AccessFlags.PRIVATE
-                    && runtimePackage(method.declaring()).equals(overriddenPackage)) {
-                return true;
-            }
-        }
-        return false;
+        return OverrideRules.canOverride(overriding.declaring(), overriding.flags(), overridden.declaring(), overridden.flags(),
+                overriding.key().name(), overriding.key().descriptor(), this);
     }
 
-    /** The run-time package of a class: its package, the classes of one loader being assumed. */
-    private static String runtimePackage(String binaryName) {
-        int slash = binaryName.lastIndexOf('/');
-        return slash < 0 ? "" : binaryName.substring(0, slash);
+    @Override
+    public String superclass(String className) {
+        Type type = type(className);
+        return type.known() ? type.superclass() : null;
+    }
+
+    @Override
+    public String runtimePackage(String className) {
+        return OverrideRules.runtimePackage(className);
+    }
+
+    @Override
+    public int declared(String className, String name, String descriptor) {
+        Type type = type(className);
+        Found found = type.known() ? type.declared(name, descriptor) : null;
+        return found == null ? -1 : found.flags();
     }
 
     // ---- the types of the view ----

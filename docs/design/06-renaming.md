@@ -284,6 +284,69 @@ its new one.
 - The row is pointed at the entry of the new simple name with `PoolEditor.redirect`; the
   entry of the old one stays for the rows of other classes and for whatever else reads it.
 
+### Hierarchy — the classes of a world
+**File:** src/main/java/annotate4j/classfile/rename/Hierarchy.java
+**Purpose:** the classes of one runtime view under one naming of them: the space as it is
+(the world before a renaming), or as the set of renames would name it (the world after).
+A relation that depends on packages is computed in both worlds by one and the same code;
+only the names and the packages differ.
+**Features:**
+- A type is known or unknown, with its flags, whether it is an interface, its superclass
+  and its interfaces, its nest host, the members of its nest, the classes it permits and
+  the flags of the members it declares; an internal type is read from the file the view
+  selects for it, or from its lowest file when the view has none, an external one from
+  the provider of external declarations. An array type is a class that implements
+  `Cloneable` and `Serializable`.
+- `subtype(sub, sup)`, `ancestors(name)` and `parents(name)` walk the superclass and the
+  interfaces as far as the world knows them; `samePackage(one, two)` compares run-time
+  packages.
+- The hierarchy is an `OverrideContext`: the rule of section 5.4.5 (`OverrideRules`) is
+  asked of it in the spelling of its world.
+
+### PackageChange — the checks of a change of package
+**File:** src/main/java/annotate4j/classfile/rename/PackageChange.java
+**Purpose:** section 4.4.4 of the plan. Every relation that a change of package can
+break is computed in the world before and in the world after the renaming; what held
+before and does not hold after is an error at the place that loses it.
+**Features:**
+- **Access to classes** (5.4.4): every class entry that a field, a member reference or an
+  instruction of a file names must stay public or of the run-time package of the file.
+  An entry only an attribute names is not resolved for the file and is not an access.
+- **Access to members** (5.4.4): every member reference of every file in every view that
+  selects the file; public members are accessible everywhere, private ones are a question
+  of the nest, protected ones need the subclass and — for a member that is not static —
+  the class the reference names to be the referring class, a subclass or a superclass of
+  it; members with default access need one run-time package.
+- **The protected check of the verifier** (4.10.1.8): a `getfield`, `putfield` or
+  `invokevirtual` of a protected member that the renaming makes cross-package, reached
+  through the declaring class itself, is refused: the object on the stack must be of the
+  referring class, which the bytes prove only when the reference names the referring
+  class or a subclass of it.
+- **Method handles** (5.4.3.5): for every method handle of every file, in every view,
+  the constraints of its kind — `REF_invokeSpecial` names the current class, a
+  superclass, a direct superinterface or `Object`; `REF_newInvokeSpecial` resolves to a
+  constructor of the class it names, of the run-time package of the current class when
+  it is protected; a protected member of `REF_getField`, `REF_putField` or
+  `REF_invokeVirtual` names, from another package, the current class or a subclass of it.
+- **Nests** (5.4.4): the host a file names and every member it lists must stay of the
+  run-time package of the file; the pair of a host and a member that names it is
+  reported once, at the member's `NestHost`.
+- **Sealed classes** (5.3.5): a direct subclass or subinterface with default access of a
+  sealed class of the space must stay of its run-time package; a public one is checked by
+  module and package, which the renaming keeps.
+- **Overriding** (5.4.5): every instance method that is not private of every class of
+  every view, against every ancestor that declares it with default access — only such a
+  method can begin or end being overridden by a move —, with `OverrideRules.canOverride`
+  asked of both worlds; a difference is `E-OVERRIDE-CHANGED` at the method.
+- **The unknown outside**: a class that changes its package and depends on a class the
+  provider does not know — one it names in a package it leaves or enters, one it extends
+  while it has default access, one it permits as its subclass, one it shares a nest with
+  — is `W-EXTERNAL-UNKNOWN` at the place, or an error with `strictExternal(true)`.
+- **When the packages keep to themselves.** When the renaming gives every package one new
+  name and merges no two packages, two classes of the space are of one run-time package
+  after the renaming exactly when they were before, and the relations among the classes
+  of the space are what they were: only the references to the outside are checked.
+
 ### What a changed file can not tell
 - **An attribute the specification does not define** (`W-OPAQUE-ATTRIBUTE`) may read any
   text of the pool with indexes of its own. Nothing of such a file is changed in place
@@ -380,6 +443,25 @@ its new one.
 - **The target is looked at before the name.** A request for a class the space does not
   hold, or for a module, says so whatever the new name is: the user reads the first
   reason, and it is about the thing the request names.
+- **The two worlds are compared, not simulated.** To know whether an access holds after
+  the renaming the mechanism does not change a model and ask the linker again: it reads
+  the same declarations under the new names, in a `Hierarchy` of the world after, and asks
+  one and the same rule of both worlds. Only the names and the packages differ between
+  them, so a difference is a difference of packages.
+- **A map of packages that keeps them apart proves the relations of the space.** A
+  prefix in front of every package changes the package of every class, and no relation
+  between two classes of the space with it; checking every reference of a corpus again
+  would cost minutes to find nothing. The mechanism tells the case by the map alone —
+  every old package goes to one new package, and no two old packages go to one.
+- **An entry an attribute names is not an access.** A `CONSTANT_Class_info` that only
+  `PermittedSubclasses`, `NestMembers` or `InnerClasses` names is not resolved for the
+  file that holds the attribute: a sealed class may list a subclass of another package
+  that is not public — the subclass is checked where it extends, at its own file.
+- **The rule of the verifier is proven or refused.** The mechanism does not follow the
+  stack. When a renaming makes a protected member of a superclass cross-package for a
+  `getfield`, `putfield` or `invokevirtual` through the declaring class, it refuses; the
+  bytes prove the object on the stack to be of the referring class only when the
+  reference names the referring class or a subclass of it.
 - **The serializable classes are found through the provider too.** A class of the space
   extends classes of a library the provider may not know; when the provider knows them
   (`java/util/ArrayList` implements `Serializable` through its interfaces), the warning
@@ -393,6 +475,10 @@ its new one.
 - src/main/java/annotate4j/classfile/rename/BinaryNames.java - what a new name must be to be written into a class file
 - src/main/java/annotate4j/classfile/rename/LookedUpByName.java - whether a class implements `Serializable` or `Externalizable`
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes of a set
+- src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them
+- src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package
+- src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5
+- src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding asks of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
 - src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say
@@ -409,6 +495,8 @@ its new one.
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
+- src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package
+- src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes
@@ -420,4 +508,4 @@ its new one.
 ---
 
 *Last updated: 2026-12-08*
-*Areas: annotate4j.classfile.utils, annotate4j.classfile.rename*
+*Areas: annotate4j.classfile.utils, annotate4j.classfile.rename, annotate4j.classfile.link*

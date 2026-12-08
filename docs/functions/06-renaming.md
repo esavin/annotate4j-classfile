@@ -42,6 +42,29 @@ warning does not.
   through one the provider of external declarations knows — is renamed with
   `W-LOOKED-UP-BY-NAME`: a serialized stream names the class by its name, and a stream
   written before the renaming does not find the class after it.
+- **The change of a package.** A request may give a class another package. The mechanism
+  compares every relation that depends on run-time packages before and after the renaming
+  and refuses the request that breaks one with `E-ACCESS-BROKEN` at the place that loses
+  it: a class with default access is no longer accessible from a class that left its
+  package, or that it left; a member with default or protected access is no longer
+  accessible from a class that moved away, or whose owner moved away — whether the
+  reference is a field, a method or a method handle (the constraints of section 5.4.3.5
+  on the kind of the handle among them); a protected member reached through its
+  declaring class with `getfield`, `putfield` or `invokevirtual` from a subclass that
+  moves to another package is refused unless the bytes prove the rule of section 4.10.1.8,
+  which they do only when the reference names the subclass itself or a subclass of it; a
+  member of a nest does not leave the run-time package of its host; a class with default
+  access does not leave the run-time package of the sealed class or interface it extends
+  or implements. A move that makes a method with default access override a method it did
+  not override, or end an override relation it had, is `E-OVERRIDE-CHANGED` at the method.
+  A request that gives every package a new name and merges no two packages — a prefix in
+  front of every package — changes none of these relations and is checked only against
+  the classes outside the space.
+- **What the space can not see outside it.** A class outside the space that the provider
+  of external declarations does not know can declare anything: a class that changes its
+  package and names such a class in a package it leaves or enters, extends one, permits
+  one as its subclass or shares a nest with one is reported with `W-EXTERNAL-UNKNOWN` at
+  the place, naming the class nobody knows. With `strictExternal(true)` these are errors.
 - **The requests do not cascade.** Every name a request spells is read against the state
   of the space the requests were made against — the version stamp of the first request of
   the set. A request `A → B` is never applied to the result of a request `B → C`: a name
@@ -133,6 +156,9 @@ warning does not.
 | `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request; or the canonical path of the new name is the path of an entry that keeps it |
 | `E-NAME-INVALID` | error | the new name is not a name a class file can spell, is under `java/` or `META-INF/versions/`, or would give the file a path under `META-INF/versions/` |
 | `E-RESERVED-NAME` | error | a module descriptor is asked for as a target |
+| `E-ACCESS-BROKEN` | error | an access that held before the renaming does not hold after it: a class, a member, a method handle, a nest or a sealed class of another run-time package |
+| `E-OVERRIDE-CHANGED` | error | a move makes or ends an override relation of methods with default access |
+| `W-EXTERNAL-UNKNOWN` | warning | a class that changes its package depends on a class outside the space that the provider does not know |
 | `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
 | `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
 | `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
@@ -162,6 +188,10 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/BinaryNames.java - what a new name must be to be written into a class file
 - src/main/java/annotate4j/classfile/rename/LookedUpByName.java - whether a class implements `Serializable` or `Externalizable`
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes
+- src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them: before, or after
+- src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package: access, protected members, method handles, nests, sealed classes, overriding
+- src/main/java/annotate4j/classfile/link/OverrideRules.java - the one rule of section 5.4.5, asked of the resolver and of both worlds of a renaming
+- src/main/java/annotate4j/classfile/link/OverrideContext.java - what the rule of overriding needs to know about the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
 - src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say: class names, descriptors, signatures
@@ -171,6 +201,8 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/ClassNameRulesTest.java - TestNG test: the names a request may ask for, a module as a target, a serializable class
+- src/test/java/annotate4j/classfile/rename/PackageChangeTest.java - TestNG test: the change of a package — access, protected members, method handles, nests, override relations, sealed classes, the unknown outside
+- src/test/java/annotate4j/classfile/tests/corpus/PackageChangeCorpusTest.java - TestNG test over the corpus: one class of commons-lang3 does not move away, the whole package does
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 
 ### Related Functions
