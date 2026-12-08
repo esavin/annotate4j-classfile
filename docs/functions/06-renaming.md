@@ -66,6 +66,26 @@ warning does not.
   copy at the end of the pool. The decision is made on the final state of the pool: a
   site wanting a text is pointed at an entry whose final text is that text, so the file
   gains as few entries as it can, whatever the order of the requests.
+- **The simple name of a nested class.** Every row of the {@code InnerClasses} attribute
+  of every file that names a renamed nested class gives it its new simple name: the last
+  segment of the new binary name after `/`, then the suffix after its last `$`. A class
+  whose own name did not change — only its package or its outer class did — keeps the
+  name the row gave it; the leading number of a local class is dropped the way javac
+  dropped it when it wrote the row ({Outer$1Local} is named {Local}); an anonymous
+  class keeps the index 0.
+- **The suffix form of a signature.** A signature that writes a nested class in the suffix
+  form {Lpkg/Outer<TT;>.Inner;} names the outer class too. When the whole class
+  {pkg/Outer$Inner} is renamed, the class type is printed in the binary form of its new
+  name; when only {pkg/Outer} is renamed, the inner class keeps its name and the class
+  type is printed in the binary form of that name, {Lpkg/Outer$Inner;}, so that the text
+  no longer names a class that is not called so.
+- **What the mechanism can not see is reported.** When the set changes a file that has an
+  attribute the specification does not define, every such attribute is reported with
+  {@code W-OPAQUE-ATTRIBUTE}: its bytes may name classes the mechanism can not rewrite,
+  and nothing of the file is changed in place. When the set changes a file in which a
+  descriptor or a signature of a type site is a text the grammar does not read, the text
+  is {@code E-UNPARSABLE-TEXT} at its site: whether it names a renamed class can not be
+  told. A file the set does not change is left alone with its unreadable texts.
 - **The limits are checked before anything changes.** A pool that can not hold the entries
   the set would add is `E-POOL-OVERFLOW`; a descriptor, a signature or a name that needs
   more than 65 535 bytes once the classes are renamed into it is `E-UTF8-TOO-LONG` at
@@ -99,7 +119,8 @@ warning does not.
 | `E-NAME-INVALID` | error | the new name is not a name a class file can spell, or would give the file a path under `META-INF/versions/` |
 | `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
 | `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
-| `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define may name classes the mechanism can not rewrite |
+| `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
+| `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define of a file the set changes may name classes the mechanism can not rewrite |
 | `E-MR-DIVERGES` | error | the versions of a multi-release class declare a member differently |
 | `E-UNPARSABLE-CODE` | error | a method whose `code[]` can not be decoded, in a file the renaming would change |
 
@@ -125,9 +146,11 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
 - src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say: class names, descriptors, signatures
+- src/main/java/annotate4j/classfile/rename/InnerNames.java - the simple name a row of the `InnerClasses` attribute gives a renamed nested, local or anonymous class
 - src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a file as the plan leaves it
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
+- src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 
 ### Related Functions

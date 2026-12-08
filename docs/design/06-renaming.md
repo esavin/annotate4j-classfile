@@ -229,6 +229,41 @@ with the renamed classes written into it by the grammar of its kind.
   entry, which is copied for the sites whose text could be read.
 - A derived text that needs more than 65 535 bytes (`ModifiedUtf8.byteLength`) is
   `E-UTF8-TOO-LONG` at the site and is left out of the plan: the error blocks the set.
+- A signature is rewritten when any class its operator receives is renamed — the full
+  binary name of a class type, or an outer class its suffix form names: the suffix form
+  `Lpkg/Outer<TT;>.Inner;` is rewritten when `pkg/Outer` alone is renamed, to
+  `Lpkg/Outer$Inner;`.
+
+### InnerNames — the simple name of a row of the InnerClasses attribute
+**File:** src/main/java/annotate4j/classfile/rename/InnerNames.java
+**Purpose:** the `inner_name_index` of a row of the `InnerClasses` attribute (section
+4.7.34 of the specification) gives a nested class its simple name; a renamed class gets
+its new one.
+**Features:**
+- The last segment of the new binary name after `/`, then the suffix after its last `$`.
+- When the own part of the binary name did not change — the package or the outer class
+  did —, the row keeps the inner name it had: the simple name of `Outer$Inner` is `Inner`
+  whatever package or outer class it moves to.
+- A local class is written `Outer$1Local` by javac and named `Local` in its row; when the
+  own name changes, the leading number of the new name is dropped the same way
+  (`Outer$7Local` is named `Local`). A member class whose name itself starts with digits
+  (`Outer$2Times`) is not a local class, and its digits stay.
+- An anonymous class has no inner name: its row keeps the index 0, whatever it is
+  renamed to.
+- The row is pointed at the entry of the new simple name with `PoolEditor.redirect`; the
+  entry of the old one stays for the rows of other classes and for whatever else reads it.
+
+### What a changed file can not tell
+- **An attribute the specification does not define** (`W-OPAQUE-ATTRIBUTE`) may read any
+  text of the pool with indexes of its own. Nothing of such a file is changed in place
+  (`FileSites.editableInPlace(int)` is false for every entry of the file): the sites that
+  read a text as a type are pointed at copies. When the plan changes the file, every such
+  attribute is reported.
+- **A text of a type site a grammar does not read** can not be rewritten, and whether it
+  names a renamed class can not be told. Its entry is never changed in place. When the
+  plan changes the file for other sites, the text is `E-UNPARSABLE-TEXT` at its site and
+  the set is refused; a file the plan does not change is left alone with its unreadable
+  texts — the guarantee that no old name is read as a type is made for parsed texts.
 
 ### FilePlan and VirtualPool — the change of one class file
 **File:** src/main/java/annotate4j/classfile/rename/FilePlan.java, src/main/java/annotate4j/classfile/rename/VirtualPool.java
@@ -316,6 +351,7 @@ with the renamed classes written into it by the grammar of its kind.
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
 - src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say
+- src/main/java/annotate4j/classfile/rename/InnerNames.java - the simple name a row of the `InnerClasses` attribute gives a renamed nested class
 - src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a class file as the plan leaves it
 - src/main/java/annotate4j/classfile/rename/RenameOptions.java - the options of the renaming
 - src/main/java/annotate4j/classfile/rename/RenameReport.java - the report of a set of requests
@@ -326,6 +362,7 @@ with the renamed classes written into it by the grammar of its kind.
 - src/main/java/annotate4j/classfile/utils/Signatures.java - the class names inside a signature, by the grammar of section 4.7.9.1
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
 - src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
+- src/test/java/annotate4j/classfile/rename/ClassRenameTest.java - TestNG test: the `InnerClasses` attribute, arrays and class literals of annotations, a shared string constant, the suffix form of a signature, an untouched file, an opaque attribute, an unreadable text
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes

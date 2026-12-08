@@ -10,6 +10,7 @@ import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.space.ClassSpaceException;
 import annotate4j.classfile.space.MultiReleasePaths;
 import annotate4j.classfile.space.StoredEntry;
+import annotate4j.classfile.structure.InnerClass;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
@@ -113,8 +114,18 @@ final class EditPlan {
             }
         }
         List<ReferenceSite> all = sites.sites();
+        List<Texts.Wish> innerNames = new ArrayList<Texts.Wish>();
+        List<Texts.Wish> unreadable = new ArrayList<Texts.Wish>();
         for (int position = 0; position < all.size(); position++) {
             ReferenceSite site = all.get(position);
+            if (site.kind() == SiteKind.INNER_NAME) {
+                // the inner_name_index of a row of the InnerClasses attribute: the simple name of a renamed class
+                Texts.Wish wish = innerName(site, position, pool, names);
+                if (wish != null) {
+                    innerNames.add(wish);
+                }
+                continue;
+            }
             if (!site.kind().isTypeRole()) {
                 continue;
             }
@@ -123,9 +134,13 @@ final class EditPlan {
                 continue;
             }
             Texts.Wish wish = Texts.wish(site, position, text, names, problems);
-            if (wish != null) {
-                wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>()).add(wish);
+            if (wish == null) {
+                continue;
             }
+            if (wish.text() == null) {
+                unreadable.add(wish);       // a grammar did not read the text: nothing may be assumed of the entry
+            }
+            wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>()).add(wish);
         }
         // the entries that can be changed in place are decided first, so that a copy is interned into the final
         // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
@@ -135,15 +150,15 @@ final class EditPlan {
             int utf8Index = entryWishes.getKey();
             List<Texts.Wish> wants = entryWishes.getValue();
             Set<String> texts = new HashSet<String>();
-            boolean unreadable = false;
+            boolean notReadable = false;
             for (Texts.Wish want : wants) {
                 if (want.text() == null) {
-                    unreadable = true;         // a grammar did not read the text: nothing may be assumed of the entry
+                    notReadable = true;        // a grammar did not read the text: nothing may be assumed of the entry
                 } else {
                     texts.add(want.text());
                 }
             }
-            if (!unreadable && texts.size() == 1 && sites.editableInPlace(utf8Index)) {
+            if (!notReadable && texts.size() == 1 && sites.editableInPlace(utf8Index)) {
                 // the entry is read as a type and as nothing else, and all its readers want one text: it says it
                 String text = texts.iterator().next();
                 plan.textInPlace(utf8Index, text);
@@ -166,9 +181,65 @@ final class EditPlan {
                 plan.redirect(copy.position(), copy.text());
             }
         }
+        for (Texts.Wish innerName : innerNames) {
+            // a row of the InnerClasses attribute is pointed at the entry of the new simple name; the entry of the
+            // old one stays for the rows of other classes and for whatever else reads it
+            virtual.need(innerName.text());
+            plan.redirect(innerName.position(), innerName.text());
+        }
         plan.additions(virtual.additions());
         plan.positions(virtual.positions());
+        if (plan.isChanged()) {
+            // what the linker can not see in a file the plan changes: an attribute the specification does not define
+            // may read any text of the pool, and a text of a type site a grammar does not read may name the class
+            for (RenameProblem problem : sites.problems()) {
+                if (problem.code().equals(RenameProblem.OPAQUE_ATTRIBUTE)) {
+                    problems.add(problem);
+                }
+            }
+            for (Texts.Wish wish : unreadable) {
+                problems.add(new RenameProblem(RenameProblem.UNPARSABLE_TEXT, RenameProblem.Severity.ERROR,
+                        "the text «" + text(pool, wish.site().index()) + "» is read as a " + kind(wish.site().kind())
+                        + " of a file the renaming changes, and the grammar of the JVM specification, " + section(wish.site().kind())
+                        + ", does not read it: whether it names a renamed class can not be told, and it can not be"
+                        + " rewritten", wish.site().location()));
+            }
+        }
         return plan;
+    }
+
+    /**
+     * The simple name a row of the {@code InnerClasses} attribute is to give a renamed
+     * class; nothing for a class that keeps its name and for an anonymous class, whose
+     * index stays 0.
+     */
+    private static Texts.Wish innerName(ReferenceSite site, int position, List<ConstantPoolItem> pool, ClassRenames names) {
+        if (!(site.owner() instanceof InnerClass row)) {
+            return null;
+        }
+        int innerName = row.getInnerNameIndex() & 0xFFFF;
+        if (innerName == 0) {
+            return null;            // an anonymous class has no inner name, whatever it is renamed to
+        }
+        int classIndex = row.getInnerClassInfoIndex() & 0xFFFF;
+        if (!(classIndex >= 1 && classIndex <= pool.size() && pool.get(classIndex - 1) instanceof ClassInfo named)) {
+            return null;
+        }
+        String oldName = text(pool, named.getNameIndex() & 0xFFFF);
+        if (oldName == null || !names.renames(oldName)) {
+            return null;
+        }
+        String oldInnerName = text(pool, innerName);
+        String newInnerName = InnerNames.simpleName(oldName, oldInnerName, names.of(oldName));
+        return newInnerName.equals(oldInnerName) ? null : new Texts.Wish(site, position, newInnerName);
+    }
+
+    private static String kind(SiteKind kind) {
+        return kind == SiteKind.SIGNATURE ? "signature" : kind == SiteKind.CLASS_NAME ? "class name" : "descriptor";
+    }
+
+    private static String section(SiteKind kind) {
+        return kind == SiteKind.SIGNATURE ? "section 4.7.9.1" : "section 4.3";
     }
 
     /** A pool that can not hold what the plan adds is refused before anything changes. */

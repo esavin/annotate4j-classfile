@@ -76,19 +76,24 @@ final class Texts {
         return null;
     }
 
-    /** A signature, by the grammar of section 4.7.9.1. */
+    /**
+     * A signature, by the grammar of section 4.7.9.1. A class type written in the suffix
+     * form of a nested class names its outer classes to the operator of the rewriting
+     * after its full name, so the signature is rewritten when any of them is renamed.
+     */
     private static Wish signature(ReferenceSite site, int position, String text, ClassRenames names,
                                   List<RenameProblem> problems) {
-        Optional<List<String>> read = Signatures.classNames(text);
-        if (read.isEmpty()) {
+        boolean[] renamed = {false};
+        Optional<String> rewritten = Signatures.rewrite(text, name -> {
+            if (names.renames(name)) {
+                renamed[0] = true;
+            }
+            return names.after(name);
+        });
+        if (rewritten.isEmpty()) {
             return new Wish(site, position, null);
         }
-        for (String name : read.get()) {
-            if (names.renames(name)) {
-                return wanted(site, position, Signatures.rewrite(text, names.function()).orElseThrow(), problems);
-            }
-        }
-        return null;
+        return renamed[0] ? wanted(site, position, rewritten.get(), problems) : null;
     }
 
     /**
