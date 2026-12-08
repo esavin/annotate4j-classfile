@@ -37,6 +37,7 @@ import java.util.Map;
  *
  * @author Eugene Savin
  */
+@Test(groups = "focused")
 public class RenameProgramTest {
 
     private static final String ROOT = "/rename/";

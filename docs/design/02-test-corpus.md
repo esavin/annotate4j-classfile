@@ -69,7 +69,10 @@ Every test method over the corpus declares
 `@Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)`: it runs after the
 focused tests, it is skipped when one of them failed, and it runs alone when the class is
 run alone. The annotation is on the methods, not on the class — TestNG 7.9 honours
-`ignoreMissingDependencies` on a method only.
+`ignoreMissingDependencies` on a method only. A dependency on one test of another class
+by its name (`dependsOnMethods`) would refuse to run the class alone — TestNG reports a
+method the run does not include — so the corpus tests depend on the group and never on a
+single method.
 
 ### The oracles
 **File:** src/test/java/annotate4j/classfile/tests/corpus/RoundTripTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusVersionsTest.java, src/test/java/annotate4j/classfile/tests/corpus/SpecCoverageTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusValidationTest.java, src/test/java/annotate4j/classfile/tests/corpus/CorruptionResilienceTest.java, src/test/java-jdk24/annotate4j/classfile/tests/corpus/JdkClassFileDifferentialTest.java
@@ -142,6 +145,44 @@ reader of the JDK.
     application is the snapshot the renaming expects (`LinkSnapshot.renamed`), compared
     as sets: the positions of a file do not move when its pool grows, but the order of
     the lists may.
+- **The class renaming over the corpus** (`ClassRenameCorpusTest`): every ordinary class
+  of snakeyaml, jackson-core and guava is renamed behind the package prefix `renamed/`
+  with `adaptClassStrings(true)` — 235, 211 and 838 classes, 1297 physical class files
+  among them 13 multi-release — and every oracle of a class renaming is asked of the jar
+  the renaming wrote. The packages keep their relation to each other, so the renaming is
+  never refused. The state the last oracle expects is built from the snapshot before the
+  application (`RenameOracles.expectedState`): every class under the name it gets, every
+  member under its new owner and its descriptor with the renamed classes written into
+  it — an owner that is an array type among them. The classes the virtual machine can not
+  initialize are compared in both directions, in the order of the old names. The three
+  artifacts run in parallel, and the method depends on the focused tests.
+- **The program of the renaming** (`RenameProgramTest`, the sources under
+  `src/test/resources/rename`): a program that spells everything the class file format
+  has — inheritance and a call through the superclass, an interface with a default
+  method, a static nested class, an inner class of a generic outer class, a local and an
+  anonymous class, generics with a generic method and a wildcard, an anonymous
+  implementation, a lambda and a method reference, an annotation read at run time with
+  the class literals of a class, of an array and of `void`, an enumeration, an
+  exception, array constants, a class looked up by its name from a string constant and,
+  from release 17, records looked up by name — is compiled when the test runs for the
+  releases 8, 11, 17 and 21. After every class of the program is renamed into another
+  package, `App.run()` in a `URLClassLoader` over the written jar with the platform as
+  its parent returns the string it returned before; without `adaptClassStrings(true)`
+  the lookups by name fail, which is what the option is for.
+- **The multi-release files under a loader** (`MultiReleaseRenameTest`): one
+  `URLClassLoader` reads the files of its own runtime only, so the oracle of the virtual
+  machine covers one version of every class. The test loads the entries of the jar for
+  the runtimes 8, 9, 11, 16, 17 and 21 with a loader of its own that takes, for a runtime
+  `N`, the newest file of a class not above `N` — the base file counting as the version
+  0 — before and after every class is renamed: a base caller with a versioned callee, the
+  file of version 9 of one class with the file of version 17 of another, and a class
+  that inherits the same method from one superclass up to 16 and from another from 17.
+- **The sweep of the class renaming** (`RenameSweep classes` in `RenameSweepCorpusTest`,
+  [Rename Sweep](../functions/05-rename-sweep.md)): the tool renames every ordinary class
+  of every one of the seven artifacts and asks the oracles of the jar it wrote; the run
+  ends with `RESULT: OK`, every class of the base entries is a candidate and is
+  renamed, every class file is written and read again, and the counters add up:
+  candidates = renamed + diagnosed rejected.
 
 ### The fixtures
 **File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
@@ -280,6 +321,11 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the sweep over the image of the JDK
 - src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a class renaming: the validator, the stale types, the references inside the jar, the bytes, the virtual machine, the state of the references
 - src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: every oracle finds nothing after a sound renaming, and sees a reference left behind
+- src/test/java/annotate4j/classfile/tests/corpus/ClassRenameCorpusTest.java - TestNG test over the corpus: every class of three artifacts is renamed and every oracle is green
+- src/test/java/annotate4j/classfile/tests/rename/RenameProgramTest.java - TestNG test: the program of the renaming says the same after every class is renamed, for the releases 8, 11, 17 and 21
+- src/test/resources/rename - the sources of the program of the renaming and of its records
+- src/test/java/annotate4j/classfile/rename/MultiReleaseRenameTest.java - TestNG test: every runtime of a multi-release jar reads the same version of every class before and after the renaming
+- src/test/java/annotate4j/classfile/tests/corpus/RenameSweepCorpusTest.java - TestNG test over the corpus: `RESULT: OK` of the sweep tool on every artifact
 
 ### The fixtures
 - src/test/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder
@@ -298,5 +344,5 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - .github/workflows/build.yml - the CI jobs `verify` and `jdk-image`
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-09*
 *Areas: annotate4j-classfile*

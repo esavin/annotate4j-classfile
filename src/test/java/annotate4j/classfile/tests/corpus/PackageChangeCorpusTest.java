@@ -22,7 +22,7 @@ import java.nio.file.Path;
  */
 public class PackageChangeCorpusTest {
 
-    @Test(dependsOnMethods = "annotate4j.classfile.rename.PackageChangeTest.testAClassWithDefaultAccessThatMovesAwayIsNotAccessibleFromThePackageItLeaves")
+    @Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)
     public void testOneClassOfCommonsLang3DoesNotMoveAwayAndTheWholePackageDoes() throws Exception {
         Path jar;
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {

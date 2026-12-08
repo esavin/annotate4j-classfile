@@ -57,7 +57,7 @@ public class ClassRenameCorpusTest {
 
     private static final String PREFIX = "renamed/";
 
-    @Test(dependsOnMethods = "annotate4j.classfile.rename.RenameOraclesTest.testEveryOracleFindsNothingAfterASoundRenaming")
+    @Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)
     public void testEveryClassOfThreeArtifactsIsRenamedBehindAPrefixAndEveryOracleIsGreen() throws Exception {
         Map<String, Path> jars;
         try (LoaderWarnings ignored = LoaderWarnings.silence()) {

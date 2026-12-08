@@ -26,7 +26,7 @@ import java.util.List;
  */
 public class ResourceWarningsCorpusTest {
 
-    @Test(dependsOnMethods = "annotate4j.classfile.rename.WarningsTest.testAServiceFileIsReportedForItsNameAndForItsContentAndLeftAsItIs")
+    @Test(dependsOnGroups = "focused", ignoreMissingDependencies = true)
     public void testTheResourcesOfJacksonCoreAndKotlinStdlibAreReportedAndNotRewritten() throws Exception {
         ClassSpace jackson = load("jackson-core-2.18.3");
         RenameReport core = prefix(jackson, RenameOptions.defaults().adaptClassStrings(true)).apply();
