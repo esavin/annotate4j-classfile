@@ -32,6 +32,8 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String POOL_OVERFLOW = "E-POOL-OVERFLOW";
     /** A text the renaming derives — a descriptor, a signature, a name — needs more than 65 535 bytes in modified UTF-8, the most a {@code CONSTANT_Utf8_info} structure can hold. */
     public static final String UTF8_TOO_LONG = "E-UTF8-TOO-LONG";
+    /** A text a site of a changed file holds as a descriptor or a signature, which the grammar of its kind does not read. */
+    public static final String UNPARSABLE_TEXT = "E-UNPARSABLE-TEXT";
 
     /** The level of a problem. */
     public enum Severity {
