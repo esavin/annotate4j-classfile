@@ -16,10 +16,10 @@ import java.util.OptionalInt;
  *
  * @author Eugene Savin
  */
-final class MultiReleasePaths {
+public final class MultiReleasePaths {
 
     /** The prefix of the versioned entries of a multi-release jar: {@code META-INF/versions/}. */
-    static final String PREFIX = "META-INF/versions/";
+    public static final String PREFIX = "META-INF/versions/";
 
     /** The first version a versioned entry may name (JEP 238: versioned entries start with 9). */
     private static final int FIRST_VERSION = 9;
@@ -35,7 +35,7 @@ final class MultiReleasePaths {
      * @param path the path of an entry
      * @return the version the path names, or empty
      */
-    static OptionalInt strictVersion(String path) {
+    public static OptionalInt strictVersion(String path) {
         if (!path.startsWith(PREFIX)) {
             return OptionalInt.empty();
         }
@@ -70,7 +70,7 @@ final class MultiReleasePaths {
      * @throws ClassSpaceException when the path is under {@code META-INF/versions/} and is
      *                            not of the strict form
      */
-    static int classVersion(String path, String location) throws ClassSpaceException {
+    public static int classVersion(String path, String location) throws ClassSpaceException {
         if (!path.startsWith(PREFIX)) {
             return 0;
         }

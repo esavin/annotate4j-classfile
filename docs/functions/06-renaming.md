@@ -51,6 +51,30 @@ warning does not.
   identity. Only when every file is changed are the entries marked as changed and the
   nodes renamed, so a failed application leaves the stamp of the space and the flag of
   every entry as they were.
+- **Where a class is renamed.** In the entry of the constant pool that names the class —
+  every `CONSTANT_Class_info`, the one of `this_class`, of a superclass, of an exception
+  handler, of a class literal, of a nest or of a permitted subclass among them —, inside
+  every descriptor that has the class as its type (the descriptor of an array of it and
+  the return descriptor of the class literal of an annotation among them), and inside
+  every signature that names it. A descriptor or a signature that names no renamed class
+  is left as it was; a class whose name an array entry is named by (`[Lp/D;`) is found by
+  the grammar of descriptors, never by a search for a letter.
+- **In place or by a copy.** A text that is read as a type and as nothing else is changed
+  in place. A text that something else reads too — a string constant that spells the same
+  bytes, a member name — and every text of a file that has an attribute the specification
+  does not define is left as it is, and the sites that read it as a type are pointed at a
+  copy at the end of the pool. The decision is made on the final state of the pool: a
+  site wanting a text is pointed at an entry whose final text is that text, so the file
+  gains as few entries as it can, whatever the order of the requests.
+- **The limits are checked before anything changes.** A pool that can not hold the entries
+  the set would add is `E-POOL-OVERFLOW`; a descriptor, a signature or a name that needs
+  more than 65 535 bytes once the classes are renamed into it is `E-UTF8-TOO-LONG` at
+  the site. Both are problems of the report, never exceptions on the way.
+- **The paths of the output are checked before anything changes.** A class whose new
+  canonical path would be the path of an entry that keeps it is `E-NAME-TAKEN` with the
+  address of both; a class whose new name would give its file a path under
+  `META-INF/versions/` — a path that reads back as a file of another multi-release
+  version — is `E-NAME-INVALID`.
 - **The node under its new name.** After `apply()` the class is found under its new
   binary name and under no other: `ClassSpace.node(oldName)` is `null` and
   `ClassSpace.node(newName)` gives the node with the same files and the same models, at
@@ -71,7 +95,10 @@ warning does not.
 |---|---|---|
 | `E-UNKNOWN-TARGET` | error | a class or a package the space does not hold is asked for |
 | `E-REQUEST-CONFLICT` | error | two requests disagree on the new name of one class |
-| `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request |
+| `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request; or the canonical path of the new name is the path of an entry that keeps it |
+| `E-NAME-INVALID` | error | the new name is not a name a class file can spell, or would give the file a path under `META-INF/versions/` |
+| `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
+| `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
 | `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define may name classes the mechanism can not rewrite |
 | `E-MR-DIVERGES` | error | the versions of a multi-release class declare a member differently |
 | `E-UNPARSABLE-CODE` | error | a method whose `code[]` can not be decoded, in a file the renaming would change |
@@ -97,8 +124,10 @@ The codes the later tasks of the plan add are documented here as they come.
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
+- src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say: class names, descriptors, signatures
 - src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a file as the plan leaves it
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
+- src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 
 ### Related Functions

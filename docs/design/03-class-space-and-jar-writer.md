@@ -67,7 +67,8 @@ as it was stored.
 - `outputPath()`: the original path of an entry that keeps the name of its class — even
   when the path is not the canonical one, even when only the content changed; the
   canonical path of a class that was renamed or added by hand. A module descriptor keeps
-  its original path.
+  its original path. `outputPathUnder(binaryName)` is the same question for a name the
+  class does not have yet: what the renaming asks before it changes a model.
 
 ### The reader of a source
 **File:** src/main/java/annotate4j/classfile/space/SourceReader.java
@@ -87,6 +88,9 @@ above without leading zeros and {@code <rest>} is not empty — because a virtua
 selects a versioned entry by comparing the directory name with the decimal string of its
 own major version. The version of a class file is its path's version, 0 outside
 {@code META-INF/versions/}; a class file under the prefix in any other form is refused.
+The rule is public: `strictVersion(path)` and `classVersion(path, location)` are what the
+preflight of the output paths of the renaming ([Renaming](./06-renaming.md)) asks which
+multi-release version a path would read back as, before a model is changed.
 
 ### The rule of the output paths
 **File:** src/main/java/annotate4j/classfile/space/OutputPaths.java

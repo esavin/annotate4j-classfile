@@ -94,6 +94,9 @@ models and everything else as it was stored.
   only its content changed. The canonical path, `<binary name>.class` or
   `META-INF/versions/N/<binary name>.class`, is given to a class whose name changed and to
   a class added by hand. A module descriptor always keeps its path.
+  `ClassFileEntry.outputPathUnder(String)` says which path a class file would be written
+  under if its class had a given binary name — the renaming mechanism asks it before it
+  renames.
 - **The paths are checked before anything is written.** Two entries that would be written
   under one path — a zip with one name twice is refused already when it is read — and a
   path that would change the version of a class when written and read again: a base file

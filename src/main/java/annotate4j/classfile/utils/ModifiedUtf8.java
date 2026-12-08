@@ -108,6 +108,27 @@ public final class ModifiedUtf8 {
     }
 
     /**
+     * The number of bytes the modified UTF-8 of a string takes: the value of the
+     * {@code length} item of the {@code CONSTANT_Utf8_info} structure that holds it. A
+     * caller that derives a text decides with it whether the structure can hold the text,
+     * before {@link #encode} refuses it.
+     *
+     * @param text the string
+     * @return the number of bytes, 0 for an empty string
+     * @throws NullPointerException when {@code text} is {@code null}
+     */
+    public static int byteLength(String text) {
+        Objects.requireNonNull(text, "text");
+        int length = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            // the null character takes two bytes (C0 80); nothing below U+0800 takes more
+            length += c != 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+        }
+        return length;
+    }
+
+    /**
      * Encodes a string into the {@code bytes} of a {@code CONSTANT_Utf8_info} structure: the
      * inverse of {@link #decode(byte[])} for every well-formed string, and the bytes that
      * {@code java.io.DataOutputStream.writeUTF} writes, without its two-byte length.
@@ -130,16 +151,11 @@ public final class ModifiedUtf8 {
      */
     public static byte[] encode(String text) {
         Objects.requireNonNull(text, "text");
-        int length = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            // the null character takes two bytes (C0 80); nothing below U+0800 takes more
-            length += c != 0 && c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
-            if (length > MAX_BYTES) {
-                throw new IllegalArgumentException("the string needs more than " + MAX_BYTES
-                        + " bytes in modified UTF-8, the most a CONSTANT_Utf8_info structure can hold"
-                        + " (the JVM specification, section 4.4.7)");
-            }
+        int length = byteLength(text);
+        if (length > MAX_BYTES) {
+            throw new IllegalArgumentException("the string needs more than " + MAX_BYTES
+                    + " bytes in modified UTF-8, the most a CONSTANT_Utf8_info structure can hold"
+                    + " (the JVM specification, section 4.4.7)");
         }
         byte[] bytes = new byte[length];
         int count = 0;

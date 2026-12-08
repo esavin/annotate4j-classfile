@@ -54,6 +54,7 @@ final class FilePlan {
     private final SortedMap<Integer, String> inPlace = new TreeMap<Integer, String>();
     private final List<Redirection> redirections = new ArrayList<Redirection>();
     private int additions;
+    private int positions;
 
     FilePlan(ClassFileEntry entry, String className) {
         this.entry = entry;
@@ -119,6 +120,24 @@ final class FilePlan {
      */
     void additions(int count) {
         additions = count;
+    }
+
+    /**
+     * How many positions the pool of the file holds after the plan.
+     *
+     * @param count the positions after the plan
+     */
+    void positions(int count) {
+        positions = count;
+    }
+
+    /**
+     * How many positions the pool of the file holds after the plan.
+     *
+     * @return the positions after the plan
+     */
+    int positions() {
+        return positions;
     }
 
     /**

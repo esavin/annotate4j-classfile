@@ -112,8 +112,19 @@ public final class ClassFileEntry extends StoredEntry {
      */
     @Override
     public String outputPath() {
-        String name = binaryName();
-        if (originalPath() == null || (!module && !name.equals(originalBinaryName))) {
+        return outputPathUnder(binaryName());
+    }
+
+    /**
+     * The path the entry would be written under if its class had the given binary name:
+     * what {@link #outputPath()} gives with that name in the model. The renaming mechanism
+     * checks the paths of the output of a set of requests before it changes a model.
+     *
+     * @param binaryName the binary name the class would have
+     * @return the path the entry would be written under
+     */
+    public String outputPathUnder(String binaryName) {
+        if (originalPath() == null || (!module && !binaryName.equals(originalBinaryName))) {
             StringBuilder path = new StringBuilder();
             if (version > 0) {
                 path.append(MultiReleasePaths.PREFIX).append(version).append('/');
@@ -121,7 +132,7 @@ public final class ClassFileEntry extends StoredEntry {
             if (module) {
                 path.append("module-info");
             } else {
-                path.append(name);
+                path.append(binaryName);
             }
             return path.append(".class").toString();
         }

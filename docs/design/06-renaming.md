@@ -41,11 +41,14 @@ class file takes.
 - `encode` refuses a string that needs more than 65 535 bytes with an
   `IllegalArgumentException`: the `length` of the structure is a `u2`, and a new constant
   the pool editor writes must fit it.
+- `byteLength` is the number of bytes the encoding takes, without writing it: the renaming
+  asks it of a text it derives and reports `E-UTF8-TOO-LONG` before `encode` would refuse.
 
 **API / Interface:**
 ```java
 public static String decode(byte[] bytes)
 public static byte[] encode(String text)
+public static int byteLength(String text)
 ```
 
 ### Descriptors
@@ -185,18 +188,47 @@ of the classes, a `FilePlan` for every class file the set touches, and the repor
 - `EditPlan.build(linker, requests)` resolves the requests, lists the renamings of the
   classes in the order of the nodes, and — when the requests themselves are not at fault —
   plans every class file of the space in the order of the entries; a file nothing changes
-  gets no plan and is written from its original bytes.
+  gets no plan and is written from its original bytes. Then it checks the room of every
+  pool of every planned file and the paths of the output.
 - The plan names a site by its position among the sites of its file and never by an object
   of the model, so that one and the same plan is applied to the model of the space and to
   a copy of it.
-- Not one index moves. A text that is read as a type and as nothing else — the question
-  of `FileSites.editableInPlace(int)` — is changed in place with `PoolEditor.setText`;
-  every other text is left as it is and the sites that read it as a type are pointed at
-  the entry of the new text with `PoolEditor.setClassName` or `PoolEditor.redirect`.
+- **The planning of a file is not one pass.** (1) Every site that reads a text as a type —
+  `CLASS_NAME`, `DESCRIPTOR` or `SIGNATURE` — says what text it wants (`Texts.wish`). (2)
+  Every entry is decided on what its sites want: in place when all its type sites want one
+  text, nothing else reads it and the file has no attribute the specification does not
+  define (`FileSites.editableInPlace(int)`); by copies otherwise. (3) The copies are
+  interned into the final state of the pool. (4) The pool is checked for room, and the
+  paths of the output are checked.
+- Not one index moves. A text changed in place is written with `PoolEditor.setText`; a
+  class entry is pointed at the entry of a name with `PoolEditor.setClassName`; a site of
+  a descriptor or a signature with `PoolEditor.redirect`.
 - The decisions are made on the final state of the pool, through the `VirtualPool` of the
   file: an entry changed in place is found under its new text and under no other from then
   on, and a site wanting a text is pointed at an entry whose final text is that text —
-  never at an entry that is about to say something else.
+  never at an entry that is about to say something else. A class entry whose name a string
+  constant shares is pointed at the entry another class entry changed in place, when both
+  name one class: the pool gains nothing.
+- A pool that would hold more than `PoolEditor.MAX_POSITIONS` entries is `E-POOL-OVERFLOW`
+  at the file; a path of the output that another entry keeps is `E-NAME-TAKEN` with the
+  address of both entries, and a path that reads back as a file of another multi-release
+  version (`MultiReleasePaths.classVersion`) is `E-NAME-INVALID`.
+
+### Texts — what a type site is to say
+**File:** src/main/java/annotate4j/classfile/rename/Texts.java
+**Purpose:** the text a site that reads an entry as a type is to hold after the renaming,
+with the renamed classes written into it by the grammar of its kind.
+**Features:**
+- A `CLASS_NAME` site — the `name_index` of a `CONSTANT_Class_info` — names a class by its
+  binary name or by the descriptor of an array of it: the binary name is replaced, the
+  descriptor of the array is rewritten by `Descriptors.rewrite`.
+- A `DESCRIPTOR` site is rewritten by `Descriptors.rewrite`, a `SIGNATURE` site by
+  `Signatures.rewrite`; a text that names no renamed class keeps its text, whatever its
+  grammar makes of it.
+- A text a grammar does not read is a wish without a text: nothing may be assumed of the
+  entry, which is copied for the sites whose text could be read.
+- A derived text that needs more than 65 535 bytes (`ModifiedUtf8.byteLength`) is
+  `E-UTF8-TOO-LONG` at the site and is left out of the plan: the error blocks the set.
 
 ### FilePlan and VirtualPool — the change of one class file
 **File:** src/main/java/annotate4j/classfile/rename/FilePlan.java, src/main/java/annotate4j/classfile/rename/VirtualPool.java
@@ -283,6 +315,7 @@ of the classes, a `FilePlan` for every class file the set touches, and the repor
 - src/main/java/annotate4j/classfile/rename/ClassRenames.java - the final names of the classes of a set
 - src/main/java/annotate4j/classfile/rename/EditPlan.java - the plan of a set of requests
 - src/main/java/annotate4j/classfile/rename/FilePlan.java - the change of one class file
+- src/main/java/annotate4j/classfile/rename/Texts.java - what a site that reads a text as a type is to say
 - src/main/java/annotate4j/classfile/rename/VirtualPool.java - the constant pool of a class file as the plan leaves it
 - src/main/java/annotate4j/classfile/rename/RenameOptions.java - the options of the renaming
 - src/main/java/annotate4j/classfile/rename/RenameReport.java - the report of a set of requests
@@ -292,6 +325,7 @@ of the classes, a `FilePlan` for every class file the set touches, and the repor
 - src/main/java/annotate4j/classfile/utils/Descriptors.java - the class names inside a descriptor, by the grammar of section 4.3
 - src/main/java/annotate4j/classfile/utils/Signatures.java - the class names inside a signature, by the grammar of section 4.7.9.1
 - src/test/java/annotate4j/classfile/rename/RenamerTest.java - TestNG test: the frame of the mechanism and its requests
+- src/test/java/annotate4j/classfile/rename/EditPlanTest.java - TestNG test: the texts, in place or by a copy, the limit of a pool and of a text, the paths of the output, the undo log
 - src/test/java/annotate4j/classfile/rename/RenameFixtures.java - class spaces for the tests of the renaming
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8Test.java - TestNG test: the decoding, against the bytes the JDK writes
 - src/test/java/annotate4j/classfile/utils/ModifiedUtf8EncodeTest.java - TestNG test: the encoding, against the bytes the JDK writes, and the limit of 65 535 bytes

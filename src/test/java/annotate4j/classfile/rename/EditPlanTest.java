@@ -238,7 +238,10 @@ public class EditPlanTest {
         Assert.assertEquals(((ClassInfo) pool.get(firstClass - 1)).getNameIndex() & 0xFFFF, alone);
         Assert.assertEquals(((ClassInfo) pool.get(secondClass - 1)).getNameIndex() & 0xFFFF, shared);
 
-        new Renamer(space, RenameOptions.defaults()).renameClass("p/D", "q/D").apply();
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameClass("p/D", "q/D");
+        Assert.assertEquals(planOf(renamer, entry).additions(), 0, "the plan adds nothing to the pool of the sample");
+        renamer.apply();
 
         Assert.assertEquals(pool.size(), size, "the pool gains nothing: the entry changed in place is the copy");
         Assert.assertEquals(EditPlan.text(pool, alone), "q/D");
@@ -456,6 +459,16 @@ public class EditPlanTest {
     private static String className(ClassFile file, int classIndex) {
         ClassInfo classInfo = (ClassInfo) file.getConstantPoolList().get(classIndex - 1);
         return EditPlan.text(file.getConstantPoolList(), classInfo.getNameIndex() & 0xFFFF);
+    }
+
+    /** The plan of the renamer for one class file of its space. */
+    private static FilePlan planOf(Renamer renamer, ClassFileEntry entry) {
+        for (FilePlan file : renamer.plan().files()) {
+            if (file.entry() == entry) {
+                return file;
+            }
+        }
+        throw new AssertionError("the plan does not change " + entry.binaryName());
     }
 
     private static byte[] dump(ClassFile model) {

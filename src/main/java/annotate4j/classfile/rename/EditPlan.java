@@ -4,16 +4,23 @@ import annotate4j.classfile.link.FileSites;
 import annotate4j.classfile.link.Linker;
 import annotate4j.classfile.link.ReferenceSite;
 import annotate4j.classfile.link.SiteKind;
+import annotate4j.classfile.pool.PoolEditor;
 import annotate4j.classfile.space.ClassFileEntry;
+import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.space.ClassSpaceException;
+import annotate4j.classfile.space.MultiReleasePaths;
+import annotate4j.classfile.space.StoredEntry;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -23,16 +30,21 @@ import java.util.TreeMap;
  * is: the application only performs what the plan checked.
  * <p>
  * <b>Not one index moves.</b> A text that is read as a type and as nothing else is
- * changed in place; every other text is copied at the end of the pool and the type sites
- * are pointed at the copy, so that a string constant that shares the entry keeps its
- * value. The decision is made on the final state of the pool: an entry the plan changes
- * in place is found under its new text and under no other, and a site wanting a text is
- * pointed at an entry whose <b>final</b> text is that text — never at an entry that is
- * about to say something else.
+ * changed in place; every other text is left as it is and the sites that read it as a
+ * type are pointed at the entry of the new text with {@code PoolEditor.setClassName} or
+ * {@code PoolEditor.redirect}. The decision is made on the final state of the pool,
+ * through the {@link VirtualPool} of the file: an entry changed in place is found under
+ * its new text and under no other from then on, and a site wanting a text is pointed at
+ * an entry whose <b>final</b> text is that text — never at an entry that is about to say
+ * something else.
  * <p>
- * The order of everything is the order of the entries of the space and of the sites of a
- * file, so that the plan, the indexes of the new entries and the report do not depend on
- * the order in which the requests were made.
+ * <b>The plan is not one pass.</b> First every type site says what text it wants; then
+ * every entry is decided — in place when all its type sites want one text it can hold
+ * and nothing else reads it, by copies otherwise; then the copies are interned into the
+ * final state of the pool; and last the room of the pool and the paths of the output are
+ * checked. The order of everything is the order of the entries of the space and of the
+ * sites of a file, so that the plan, the indexes of the new entries and the report do
+ * not depend on the order in which the requests were made.
  *
  * @author Eugene Savin
  */
@@ -77,63 +89,160 @@ final class EditPlan {
                     files.add(file);
                 }
             }
+            checkPools(files, problems);
+            checkOutputPaths(linker.space(), names, problems);
         }
         return new EditPlan(linker.versionStamp(), names, problems, changes, files);
     }
 
     /**
-     * Plans one class file: the class entries that name a renamed class, and the texts
-     * that name one inside a descriptor or a signature.
+     * Plans one class file: every site that reads a text as a type says what it wants,
+     * every entry is decided, and the copies are interned.
      */
     private static FilePlan planFile(Linker linker, ClassFileEntry entry, ClassRenames names, List<RenameProblem> problems) {
         FileSites sites = linker.file(entry);
         List<ConstantPoolItem> pool = entry.classFile().getConstantPoolList();
         FilePlan plan = new FilePlan(entry, names.after(entry.binaryName()));
         VirtualPool virtual = new VirtualPool(pool);
-        // what every text entry is to say, by the readers that name a renamed class: the name index → the new name
-        Map<Integer, String> namesWanted = new TreeMap<Integer, String>();
+        // what every type site wants, by the entry it reads
+        Map<Integer, List<Texts.Wish>> wishes = new TreeMap<Integer, List<Texts.Wish>>();
         Map<Object, Integer> classIndexes = new IdentityHashMap<Object, Integer>();
         for (int i = 0; i < pool.size(); i++) {
-            if (pool.get(i) instanceof ClassInfo classInfo) {
-                classIndexes.put(classInfo, i + 1);
-                int nameIndex = classInfo.getNameIndex() & 0xFFFF;
-                String text = text(pool, nameIndex);
-                if (text != null && names.renames(text)) {
-                    namesWanted.put(nameIndex, names.of(text));
-                }
+            if (pool.get(i) instanceof ClassInfo) {
+                classIndexes.put(pool.get(i), i + 1);
             }
         }
-        Map<ReferenceSite, Integer> positions = positions(sites);
-        for (Map.Entry<Integer, String> wanted : namesWanted.entrySet()) {
-            int utf8Index = wanted.getKey();
-            String before = text(pool, utf8Index);
-            if (sites.editableInPlace(utf8Index)) {
-                // the entry is read as a type and as nothing else: it says the new name from now on
-                plan.textInPlace(utf8Index, wanted.getValue());
-                virtual.retext(utf8Index, before, wanted.getValue());
+        List<ReferenceSite> all = sites.sites();
+        for (int position = 0; position < all.size(); position++) {
+            ReferenceSite site = all.get(position);
+            if (!site.kind().isTypeRole()) {
+                continue;
+            }
+            String text = text(pool, site.index());
+            if (text == null) {
+                continue;
+            }
+            Texts.Wish wish = Texts.wish(site, position, text, names, problems);
+            if (wish != null) {
+                wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>()).add(wish);
+            }
+        }
+        // the entries that can be changed in place are decided first, so that a copy is interned into the final
+        // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
+        // about to say something else is not the entry of the text it still says
+        List<Texts.Wish> copies = new ArrayList<Texts.Wish>();
+        for (Map.Entry<Integer, List<Texts.Wish>> entryWishes : wishes.entrySet()) {
+            int utf8Index = entryWishes.getKey();
+            List<Texts.Wish> wants = entryWishes.getValue();
+            Set<String> texts = new HashSet<String>();
+            boolean unreadable = false;
+            for (Texts.Wish want : wants) {
+                if (want.text() == null) {
+                    unreadable = true;         // a grammar did not read the text: nothing may be assumed of the entry
+                } else {
+                    texts.add(want.text());
+                }
+            }
+            if (!unreadable && texts.size() == 1 && sites.editableInPlace(utf8Index)) {
+                // the entry is read as a type and as nothing else, and all its readers want one text: it says it
+                String text = texts.iterator().next();
+                plan.textInPlace(utf8Index, text);
+                virtual.retext(utf8Index, text(pool, utf8Index), text);
             } else {
-                // a string or a member name shares the entry, or the file has an attribute the specification does
-                // not define: the class entries are pointed at the entry of the new name and the old one stays
-                virtual.need(wanted.getValue());
-                for (ReferenceSite site : sites.roleSites(utf8Index)) {
-                    if (site.kind() == SiteKind.CLASS_NAME) {
-                        plan.className(positions.get(site), classIndexes.get(site.owner()), wanted.getValue());
+                // a string, a member name or an unreadable text shares the entry, or the file has an attribute the
+                // specification does not define: the sites are pointed at the entries of the texts they want
+                for (Texts.Wish want : wants) {
+                    if (want.text() != null) {
+                        copies.add(want);
                     }
                 }
             }
         }
+        for (Texts.Wish copy : copies) {
+            virtual.need(copy.text());
+            if (copy.site().kind() == SiteKind.CLASS_NAME) {
+                plan.className(copy.position(), classIndexes.get(copy.site().owner()), copy.text());
+            } else {
+                plan.redirect(copy.position(), copy.text());
+            }
+        }
         plan.additions(virtual.additions());
+        plan.positions(virtual.positions());
         return plan;
     }
 
-    /** The positions of the sites of a file, by the site object. */
-    private static Map<ReferenceSite, Integer> positions(FileSites sites) {
-        Map<ReferenceSite, Integer> positions = new IdentityHashMap<ReferenceSite, Integer>();
-        List<ReferenceSite> all = sites.sites();
-        for (int i = 0; i < all.size(); i++) {
-            positions.put(all.get(i), i);
+    /** A pool that can not hold what the plan adds is refused before anything changes. */
+    private static void checkPools(List<FilePlan> files, List<RenameProblem> problems) {
+        for (FilePlan file : files) {
+            if (file.positions() > PoolEditor.MAX_POSITIONS) {
+                problems.add(new RenameProblem(RenameProblem.POOL_OVERFLOW, RenameProblem.Severity.ERROR,
+                        "the constant pool of " + ReferenceSite.where(file.entry()) + " holds "
+                        + Texts.grouped(file.entry().classFile().getConstantPoolList().size()) + " entries, and"
+                        + " constant_pool_count is a u2: at most " + Texts.grouped(PoolEditor.MAX_POSITIONS)
+                        + " entries fit in a pool, so the " + file.additions() + " the renaming would add do not fit",
+                        ReferenceSite.where(file.entry())));
+            }
         }
-        return positions;
+    }
+
+    /**
+     * The paths the output would have: no two entries under one path when the renaming
+     * causes it, and the path of every class file reading back as a file of the same
+     * multi-release version.
+     */
+    private static void checkOutputPaths(ClassSpace space, ClassRenames names, List<RenameProblem> problems) {
+        Map<String, StoredEntry> firsts = new HashMap<String, StoredEntry>();
+        for (StoredEntry stored : space.entries()) {
+            boolean renamed = false;
+            String path;
+            if (stored instanceof ClassFileEntry file) {
+                String newName = names.after(file.binaryName());
+                renamed = !newName.equals(file.binaryName());
+                path = file.outputPathUnder(newName);
+                int readsBack;
+                try {
+                    readsBack = MultiReleasePaths.classVersion(path, ReferenceSite.where(file));
+                } catch (ClassSpaceException ambiguous) {
+                    problems.add(new RenameProblem(RenameProblem.NAME_INVALID, RenameProblem.Severity.ERROR,
+                            ambiguous.getMessage(), ReferenceSite.where(file)));
+                    continue;
+                }
+                if (readsBack != file.version()) {
+                    problems.add(new RenameProblem(RenameProblem.NAME_INVALID, RenameProblem.Severity.ERROR,
+                            "the class " + file.binaryName() + " is renamed to " + newName + " and would be written under '"
+                            + path + "', the path of a file of the multi-release version " + readsBack + ": written and"
+                            + " read again, it would be the file of version " + readsBack + " of its class instead of its "
+                            + (file.version() == 0 ? "base file" : "file of version " + file.version())
+                            + "; a base file must be written outside " + MultiReleasePaths.PREFIX
+                            + ", and a versioned one under the directory of its own version", ReferenceSite.where(file)));
+                    continue;
+                }
+            } else {
+                path = stored.outputPath();
+            }
+            StoredEntry first = firsts.putIfAbsent(path, stored);
+            if (first != null && (renamed || renamed(first, names))) {
+                problems.add(new RenameProblem(RenameProblem.NAME_TAKEN, RenameProblem.Severity.ERROR,
+                        "two entries would be written under the path '" + path + "': " + described(stored, names)
+                        + ", which the renaming gives that path, and " + described(first, names)
+                        + ", which keeps it: two entries can not have one path", address(first)));
+            }
+        }
+    }
+
+    private static boolean renamed(StoredEntry entry, ClassRenames names) {
+        return entry instanceof ClassFileEntry file && !names.after(file.binaryName()).equals(file.binaryName());
+    }
+
+    private static String described(StoredEntry entry, ClassRenames names) {
+        if (entry instanceof ClassFileEntry file) {
+            return "the class " + names.after(file.binaryName()) + " (" + file.location() + ")";
+        }
+        return "the entry " + entry.location();
+    }
+
+    private static String address(StoredEntry entry) {
+        return entry instanceof ClassFileEntry file ? ReferenceSite.where(file) : entry.location();
     }
 
     /** The decoded text of the {@code Utf8} entry at an index, or {@code null} when there is none. */
