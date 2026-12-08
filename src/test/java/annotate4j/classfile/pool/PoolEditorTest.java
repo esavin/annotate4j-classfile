@@ -3,20 +3,29 @@ package annotate4j.classfile.pool;
 import annotate4j.classfile.ClassFileFixtures;
 import annotate4j.classfile.ClassFileFixtures.ClassFileBuilder;
 import annotate4j.classfile.SharedPoolFixtures;
+import annotate4j.classfile.dump.EntrySizeDumpBuilder;
 import annotate4j.classfile.link.FileSites;
+import annotate4j.classfile.link.ReferenceSite;
 import annotate4j.classfile.link.SiteKind;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.structure.Field;
+import annotate4j.classfile.structure.Method;
+import annotate4j.classfile.structure.attribute.Attribute;
+import annotate4j.classfile.structure.attribute.BootstrapMethod;
+import annotate4j.classfile.structure.attribute.CodeAttribute;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+import annotate4j.classfile.structure.constantpool.EightByteNumberInfo;
+import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
 import annotate4j.classfile.structure.constantpool.StringInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.utils.ModifiedUtf8;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,12 +36,15 @@ import java.util.Set;
 
 /**
  * The operations of the pool editor on one class file (plan task 4.1, items (a), (b),
- * (g), (d) and (i)): a {@code Utf8} entry is reused when the pool holds its bytes and
- * appended at the end of the same list when it does not; an entry that is read in a role
- * that is not a type is refused for a change in place; a {@code NameAndType} and a
- * {@code String} entry are copied, with the final descriptor and the final text, while
- * the original stays where it is for its other readers; and an entry whose bytes are not
- * the canonical encoding of its text is not re-encoded by a change that changes nothing.
+ * (d), (g) and (i)): a {@code Utf8} entry is reused when the pool holds its bytes and
+ * appended at the end of the same list when it does not, and so is a {@code NameAndType}
+ * entry by its name and its descriptor; an entry that is read in a role that is not a
+ * type is refused for a change in place; a {@code NameAndType} and a {@code String} entry
+ * are copied, with the final descriptor and the final text, while the original stays
+ * where it is for its other readers; a site is pointed at another entry — never the
+ * operand of an instruction — and the roles of the entries follow; an entry whose bytes
+ * are not the canonical encoding of its text is not re-encoded by a change that changes
+ * nothing.
  *
  * @author Eugene Savin
  */
@@ -252,12 +264,408 @@ public class PoolEditorTest {
         Assert.assertFalse(fixture.editor().isChanged());
     }
 
+    // ---- nameAndType and (g) copyNameAndType ----
+
+    @Test
+    public void testNameAndTypeGivesTheEntryOfTheNameAndTheDescriptorOrAppendsOne() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        PoolEditor editor = fixture.editor();
+        int size = pool.size();
+        int written = indexOfNameAndType(model, "value", "()Ljava/lang/String;");
+        Assert.assertTrue(written > 0, "the compiler wrote the NameAndType of the call of Callee.value()");
+
+        // a pair the pool holds: the entry is reused
+        Assert.assertEquals(editor.nameAndType("value", "()Ljava/lang/String;"), written);
+        Assert.assertEquals(pool.size(), size);
+        Assert.assertFalse(editor.isChanged());
+
+        // a name the pool does not hold and a descriptor it does not hold: the two texts and the pair
+        int added = editor.nameAndType("other", "(Ljava/lang/CharSequence;)I");
+        Assert.assertEquals(added, size + 3, "two Utf8 entries, then the NameAndType");
+        NameAndTypeInfo entry = (NameAndTypeInfo) pool.get(added - 1);
+        Assert.assertEquals(entry.getTag(), 12, "the tag of a CONSTANT_NameAndType_info");
+        Assert.assertEquals(text(model, entry.getNameIndex() & 0xFFFF), "other");
+        Assert.assertEquals(text(model, entry.getDescriptorIndex() & 0xFFFF), "(Ljava/lang/CharSequence;)I");
+        Assert.assertSame(entry.getConstantPoolList(), pool, "the entry knows the pool it belongs to");
+        Assert.assertEquals(editor.constantPoolCount(), size + 4);
+        Assert.assertEquals(editor.nameAndType("other", "(Ljava/lang/CharSequence;)I"), added, "found again");
+        Assert.assertEquals(pool.size(), size + 3, "nothing is added twice");
+
+        // two texts the pool holds in a pair it does not: both entries are reused, the pair alone is added
+        int pair = editor.nameAndType("value", "(Ljava/lang/CharSequence;)I");
+        Assert.assertEquals(pair, size + 4);
+        NameAndTypeInfo combined = (NameAndTypeInfo) pool.get(pair - 1);
+        Assert.assertEquals(combined.getNameIndex() & 0xFFFF, indexOfUtf8(model, "value"));
+        Assert.assertEquals(combined.getDescriptorIndex() & 0xFFFF, indexOfUtf8(model, "(Ljava/lang/CharSequence;)I"));
+        Assert.assertEquals(pool.size(), size + 4);
+
+        Assert.assertThrows(NullPointerException.class, () -> editor.nameAndType(null, "I"));
+        Assert.assertThrows(NullPointerException.class, () -> editor.nameAndType("n", null));
+        Assert.assertThrows(IllegalArgumentException.class, () -> editor.nameAndType("x".repeat(65536), "I"));
+        Assert.assertThrows(IllegalArgumentException.class, () -> editor.nameAndType("n", "x".repeat(65536)));
+        Assert.assertEquals(pool.size(), size + 4, "a refused pair adds nothing, not even one of its texts");
+    }
+
+    @Test
+    public void testCopyNameAndTypeTakesTheFinalDescriptorAndLeavesTheOriginalInPlace() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        PoolEditor editor = fixture.editor();
+        int original = indexOfNameAndType(model, "value", "()Ljava/lang/String;");
+        int size = pool.size();
+
+        int copy = editor.copyNameAndType(original, "other", "(Ljava/lang/CharSequence;)I");
+        Assert.assertEquals(copy, size + 3, "the name, the descriptor and the copy: three entries");
+        NameAndTypeInfo untouched = (NameAndTypeInfo) pool.get(original - 1);
+        Assert.assertEquals(text(model, untouched.getNameIndex() & 0xFFFF), "value", "the original keeps its name");
+        Assert.assertEquals(text(model, untouched.getDescriptorIndex() & 0xFFFF), "()Ljava/lang/String;",
+                "the original keeps its descriptor");
+        NameAndTypeInfo theCopy = (NameAndTypeInfo) pool.get(copy - 1);
+        Assert.assertEquals(theCopy.getTag(), 12);
+        Assert.assertEquals(text(model, theCopy.getNameIndex() & 0xFFFF), "other");
+        Assert.assertEquals(text(model, theCopy.getDescriptorIndex() & 0xFFFF), "(Ljava/lang/CharSequence;)I",
+                "the copy is born with the descriptor it ends with");
+        Assert.assertSame(theCopy.getConstantPoolList(), pool);
+        Assert.assertEquals(editor.constantPoolCount(), size + 4);
+        Assert.assertTrue(editor.isChanged());
+
+        // the texts are shared with the pool; a copy is a new entry even for a pair the pool holds
+        int again = editor.copyNameAndType(original, "other", "(Ljava/lang/CharSequence;)I");
+        Assert.assertEquals(again, copy + 1, "one entry: the NameAndType itself");
+        Assert.assertEquals(pool.size(), size + 4);
+
+        Assert.expectThrows(IllegalStateException.class,
+                () -> editor.copyNameAndType(model.getThisClassIndex() & 0xFFFF, "a", "B"));
+        Assert.expectThrows(IllegalStateException.class, () -> editor.copyNameAndType(0, "a", "B"));
+        Assert.assertThrows(NullPointerException.class, () -> editor.copyNameAndType(original, null, "B"));
+        Assert.assertEquals(pool.size(), size + 4, "a refused copy adds nothing");
+    }
+
+    // ---- (d) copyString ----
+
+    @Test
+    public void testCopyStringLeavesTheLdcOnTheOriginalStringAndPointsTheBootstrapArgumentAtTheCopy() throws Exception {
+        // the record of the fixtures of plan task 1.3: one CONSTANT_String_info, "x;y", is loaded by names() with ldc
+        // and is an argument of the bootstrap method of the record
+        Fixture fixture = fixture(SharedPoolFixtures.STRING_CLASS, SharedPoolFixtures.stringOfLdcAndBootstrapArgument());
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        int shared = indexOfString(model, SharedPoolFixtures.SHARED_STRING);
+        List<ReferenceSite> uses = fixture.sites.stringUses(shared);
+        ReferenceSite loaded = the(uses, ReferenceSite::isInstruction);
+        ReferenceSite argument = the(uses, site -> !site.isInstruction());
+        Assert.assertEquals(argument.field(), "bootstrapArguments");
+        Assert.assertEquals(argument.index(), shared);
+        int size = pool.size();
+        PoolEditor editor = fixture.editor();
+
+        int copy = editor.copyString(shared, "a;b");
+        Assert.assertEquals(copy, size + 2, "the text, then the String entry");
+        StringInfo theCopy = (StringInfo) pool.get(copy - 1);
+        Assert.assertEquals(theCopy.getTag(), 8, "the tag of a CONSTANT_String_info");
+        Assert.assertEquals(text(model, theCopy.getStringIndex() & 0xFFFF), "a;b");
+        Assert.assertSame(theCopy.getConstantPoolList(), pool);
+        Assert.assertEquals(text(model, ((StringInfo) pool.get(shared - 1)).getStringIndex() & 0xFFFF),
+                SharedPoolFixtures.SHARED_STRING, "the original still says x;y");
+        Assert.assertEquals(editor.constantPoolCount(), size + 3);
+
+        // the bootstrap argument points at the copy
+        editor.redirect(argument, copy);
+        BootstrapMethod bootstrap = (BootstrapMethod) argument.owner();
+        Assert.assertEquals(bootstrap.getBootstrapArguments().get(argument.element()) & 0xFFFF, copy);
+
+        // the operand of the ldc is a byte of code[]: the editor refuses it, and the code is as it was
+        byte[] code = codeOf(model, "names").clone();
+        Assert.assertEquals(loaded.index(), shared);
+        Assert.expectThrows(IllegalStateException.class, () -> editor.redirect(loaded, copy));
+        Assert.assertEquals(codeOf(model, "names"), code, "not a byte of code[] changes");
+
+        // written and read again: names() still loads "x;y", the bootstrap method takes "a;b"
+        Fixture again = fixture(SharedPoolFixtures.STRING_CLASS, dump(model));
+        List<ReferenceSite> left = again.sites.stringUses(shared);
+        Assert.assertEquals(left.size(), 1, "one use is left on the original: " + left);
+        Assert.assertTrue(left.get(0).isInstruction());
+        List<ReferenceSite> copyUses = again.sites.stringUses(copy);
+        Assert.assertEquals(copyUses.size(), 1, "the bootstrap argument alone: " + copyUses);
+        Assert.assertEquals(copyUses.get(0).field(), "bootstrapArguments");
+        Assert.assertEquals(text(again.model, ((StringInfo) entry(again.model, copy)).getStringIndex() & 0xFFFF), "a;b");
+        Assert.assertEquals(text(again.model, ((StringInfo) entry(again.model, shared)).getStringIndex() & 0xFFFF),
+                SharedPoolFixtures.SHARED_STRING);
+
+        // no String entry at the index: refused, nothing added
+        Assert.expectThrows(IllegalStateException.class,
+                () -> editor.copyString(model.getThisClassIndex() & 0xFFFF, "x"));
+        Assert.assertEquals(pool.size(), size + 2);
+    }
+
+    // ---- setClassName ----
+
+    @Test
+    public void testSetClassNamePointsTheClassEntryAtTheNameAndLeavesTheOldEntryAlone() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        PoolEditor editor = fixture.editor();
+        int callee = indexOfClass(model, "pkg/Callee");
+        ClassInfo classInfo = (ClassInfo) pool.get(callee - 1);
+        int oldName = classInfo.getNameIndex() & 0xFFFF;
+        Assert.assertEquals(fixture.sites.roles(oldName), Set.of(SiteKind.CLASS_NAME));
+        int size = pool.size();
+
+        // the name the entry already spells: nothing happens
+        editor.setClassName(callee, "pkg/Callee");
+        Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, oldName);
+        Assert.assertEquals(pool.size(), size);
+        Assert.assertFalse(editor.isChanged(), "the same name is no change");
+
+        // another name: the entry points at the Utf8 of that name, the old entry is not touched
+        editor.setClassName(callee, "pkg/Renamed");
+        Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Renamed");
+        Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, indexOfUtf8(model, "pkg/Renamed"));
+        Assert.assertEquals(pool.size(), size + 1, "one entry: the text");
+        Assert.assertEquals(text(model, oldName), "pkg/Callee", "the old entry stays for whatever else reads it");
+        Assert.assertTrue(editor.isChanged());
+
+        // a name the pool already spells: that entry is used
+        int runnable = ((ClassInfo) pool.get(indexOfClass(model, "java/lang/Runnable") - 1)).getNameIndex() & 0xFFFF;
+        editor.setClassName(callee, "java/lang/Runnable");
+        Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, runnable);
+        Assert.assertEquals(pool.size(), size + 1);
+
+        Assert.expectThrows(IllegalStateException.class, () -> editor.setClassName(pool.size() + 1, "pkg/X"));
+        Assert.expectThrows(NullPointerException.class, () -> editor.setClassName(callee, null));
+        Assert.assertEquals(pool.size(), size + 1);
+    }
+
+    // ---- redirect ----
+
+    @Test
+    public void testRedirectPointsASiteAtAnotherEntryAndRefusesWhatItCanNot() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        PoolEditor editor = fixture.editor();
+        int callee = indexOfClass(model, "pkg/Callee");
+        int runnable = indexOfClass(model, "java/lang/Runnable");
+        ReferenceSite superClass = the(sites(fixture.sites, model, "superClassIndex"));
+        ReferenceSite interface_ = the(sites(fixture.sites, model, "interfaceIndexList"));
+        Assert.assertEquals(superClass.index(), callee);
+        Assert.assertEquals(interface_.index(), runnable);
+        Assert.assertEquals(interface_.element(), 0);
+
+        // a scalar field and an element of a list of indexes
+        editor.redirect(superClass, runnable);
+        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable);
+        editor.redirect(interface_, callee);
+        Assert.assertEquals(model.getInterfaceIndexList(), List.of((short) callee));
+        // the site of the linker is what its walk saw: it is not changed by the editor
+        Assert.assertEquals(superClass.index(), callee);
+        Assert.assertTrue(editor.isChanged());
+
+        // the index the site holds is not a change
+        PoolEditor fresh = fixture.editor();
+        fresh.redirect(superClass, callee);
+        fresh.redirect(interface_, runnable);
+        Assert.assertFalse(fresh.isChanged());
+        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable, "the first editor's change stands");
+
+        // the entry at the index must be what the kind of the site says
+        IllegalStateException wrongKind = Assert.expectThrows(IllegalStateException.class,
+                () -> fresh.redirect(superClass, oldNameOf(model, callee)));
+        Assert.assertTrue(wrongKind.getMessage().contains("CONSTANT_Class_info"), wrongKind.getMessage());
+        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, 0));
+        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, pool.size() + 1));
+        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(interface_, indexOfPlaceholder(model)));
+        // the site must hold what it held when the linker walked the file
+        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, callee));
+        // a site of another class file
+        Fixture other = fixture(REFERENCES, "pkg/Callee", "--release", "8");
+        ReferenceSite foreign = the(sites(other.sites, other.model, "superClassIndex"));
+        Assert.expectThrows(IllegalArgumentException.class, () -> fresh.redirect(foreign, runnable));
+        Assert.expectThrows(NullPointerException.class, () -> fresh.redirect(null, runnable));
+        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable);
+        Assert.assertFalse(fresh.isChanged());
+    }
+
+    @Test
+    public void testTheRolesOfAnEntryFollowTheRedirects() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        PoolEditor editor = fixture.editor();
+        int callee = indexOfClass(model, "pkg/Callee");
+        ClassInfo classInfo = (ClassInfo) pool(model).get(callee - 1);
+        int oldName = classInfo.getNameIndex() & 0xFFFF;
+        ReferenceSite className = the(sites(fixture.sites, classInfo, "nameIndex"));
+        Assert.assertEquals(className.kind(), SiteKind.CLASS_NAME);
+
+        // a text nothing reads can not be changed in place: there is no type site to rewrite
+        int fresh = editor.utf8("pkg/Renamed");
+        Assert.expectThrows(IllegalStateException.class, () -> editor.setText(fresh, "pkg/Other"));
+
+        // the name of the class comes to it: now it is a class name and may be changed in place
+        editor.redirect(className, fresh);
+        Assert.assertEquals(classInfo.getNameIndex() & 0xFFFF, fresh);
+        editor.setText(fresh, "pkg/Other");
+        Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Other");
+        // and the entry the name came from is read by nothing now
+        Assert.expectThrows(IllegalStateException.class, () -> editor.setText(oldName, "pkg/Changed"));
+
+        // a string constant comes to share the entry: it is not a type alone any more
+        StringInfo greeting = (StringInfo) pool(model).get(indexOfString(model, "hello") - 1);
+        ReferenceSite string = the(sites(fixture.sites, greeting, "stringIndex"));
+        editor.redirect(string, fresh);
+        Assert.assertEquals(text(model, greeting.getStringIndex() & 0xFFFF), "pkg/Other");
+        IllegalStateException shared = Assert.expectThrows(IllegalStateException.class,
+                () -> editor.setText(fresh, "pkg/Third"));
+        Assert.assertTrue(shared.getMessage().contains("STRING"), shared.getMessage());
+        Assert.assertEquals(text(model, classInfo.getNameIndex() & 0xFFFF), "pkg/Other");
+    }
+
+    @Test
+    public void testANameAndTypeChangedInPlaceIsFoundUnderItsNewNameAndUnderItsNewDescriptor() throws Exception {
+        Fixture fixture = fixture(REFERENCES, "pkg/Caller", "--release", "8");
+        ClassFile model = fixture.model;
+        List<ConstantPoolItem> pool = pool(model);
+        PoolEditor editor = fixture.editor();
+        int original = indexOfNameAndType(model, "value", "()Ljava/lang/String;");
+        NameAndTypeInfo nameAndType = (NameAndTypeInfo) pool.get(original - 1);
+        int size = pool.size();
+
+        // the name of the pair is redirected to a new text, as the renaming of an exclusive NameAndType does
+        ReferenceSite name = the(sites(fixture.sites, nameAndType, "nameIndex"));
+        int renamed = editor.utf8("other");
+        editor.redirect(name, renamed);
+        Assert.assertEquals(text(model, nameAndType.getNameIndex() & 0xFFFF), "other");
+        Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/String;"), original, "found under its new name");
+        int added = editor.nameAndType("value", "()Ljava/lang/String;");
+        Assert.assertEquals(added, size + 2, "the old pair is gone from the pool: one is added for it");
+
+        // and its descriptor
+        ReferenceSite descriptor = the(sites(fixture.sites, nameAndType, "descriptorIndex"));
+        int described = editor.utf8("()Ljava/lang/CharSequence;");
+        editor.redirect(descriptor, described);
+        Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/CharSequence;"), original,
+                "found under its new descriptor");
+        Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/String;"), pool.size() + 1,
+                "the pair of the name with the old descriptor is gone too: it is added");
+    }
+
     // ---- fixtures ----
 
-    /** The classes compiled from the sources, loaded into one space; the class is found by its binary name. */
+    /** A class that calls a method of another class of the package and implements an interface of the JDK. */
+    private static final Map<String, String> REFERENCES = Map.of(
+            "pkg/Callee.java", """
+                    package pkg;
+
+                    public class Callee {
+                        public String value() {
+                            return null;
+                        }
+                    }
+                    """,
+            "pkg/Caller.java", """
+                    package pkg;
+
+                    public class Caller extends Callee implements Runnable {
+                        public static final String GREETING = "hello";
+                        public static long limit = 1234567890123L;
+
+                        public String call(Callee callee) {
+                            return callee.value();
+                        }
+
+                        public void run() {
+                        }
+                    }
+                    """);
+
+    /** The class files compiled from the sources, loaded into one space; the class is found by its binary name. */
     static Fixture fixture(Map<String, String> sources, String className, String... options) throws Exception {
         Path classes = ClassFileFixtures.compileDirectory(sources, options);
         return of(ClassSpace.load(classes), className);
+    }
+
+    /** The sites of a file whose owner is the structure and whose field is the field of the model. */
+    static List<ReferenceSite> sites(FileSites file, Object owner, String field) {
+        List<ReferenceSite> found = new ArrayList<ReferenceSite>();
+        for (ReferenceSite site : file.sites()) {
+            if (site.owner() == owner && site.field().equals(field)) {
+                found.add(site);
+            }
+        }
+        return found;
+    }
+
+    /** The one site of a list; the list must hold exactly one. */
+    static <T> T the(List<T> sites) {
+        return the(sites, site -> true);
+    }
+
+    /** The one site of a list that the predicate accepts. */
+    static <T> T the(List<T> sites, java.util.function.Predicate<T> which) {
+        List<T> found = new ArrayList<T>();
+        for (T site : sites) {
+            if (which.test(site)) {
+                found.add(site);
+            }
+        }
+        Assert.assertEquals(found.size(), 1, "exactly one: " + found);
+        return found.get(0);
+    }
+
+    /** The model written back with the dumper of the project. */
+    static byte[] dump(ClassFile model) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        new EntrySizeDumpBuilder(out).dump(model);
+        return out.toByteArray();
+    }
+
+    /** The code[] of the one Code attribute of the method. */
+    static byte[] codeOf(ClassFile model, String name) {
+        for (Method method : model.getMethodList()) {
+            if (name.equals(text(model, method.getNameIndex() & 0xFFFF))) {
+                for (Attribute attribute : method.getAttributeList()) {
+                    if (attribute instanceof CodeAttribute code) {
+                        return code.getCode();
+                    }
+                }
+            }
+        }
+        throw new AssertionError("no code of " + name);
+    }
+
+    /** The index of the first NameAndType entry whose name and descriptor are the canonical encodings of the texts. */
+    static int indexOfNameAndType(ClassFile model, String name, String descriptor) {
+        byte[] nameBytes = ModifiedUtf8.encode(name);
+        byte[] descriptorBytes = ModifiedUtf8.encode(descriptor);
+        for (int i = 0; i < pool(model).size(); i++) {
+            if (pool(model).get(i) instanceof NameAndTypeInfo entry) {
+                Utf8Info n = (Utf8Info) entry(model, entry.getNameIndex() & 0xFFFF);
+                Utf8Info d = (Utf8Info) entry(model, entry.getDescriptorIndex() & 0xFFFF);
+                if (Arrays.equals(n.getBytes(), nameBytes) && Arrays.equals(d.getBytes(), descriptorBytes)) {
+                    return i + 1;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static int oldNameOf(ClassFile model, int classIndex) {
+        return ((ClassInfo) entry(model, classIndex)).getNameIndex() & 0xFFFF;
+    }
+
+    /** The index of the second position of the long constant of the fixture: the placeholder of a two-position entry. */
+    private static int indexOfPlaceholder(ClassFile model) {
+        for (int i = 0; i < pool(model).size(); i++) {
+            if (pool(model).get(i) instanceof EightByteNumberInfo) {
+                Assert.assertNull(pool(model).get(i + 1), "the position after a long or a double constant is a placeholder");
+                return i + 2;
+            }
+        }
+        throw new AssertionError("the fixture has a long constant");
     }
 
     /** One class file by its bytes, added to a space by hand; the class is found by its binary name. */
