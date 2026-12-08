@@ -786,7 +786,7 @@ public class PoolEditorTest {
         throw new AssertionError("no string " + value);
     }
 
-    private static int indexOfClass(ClassFile model, String name) {
+    static int indexOfClass(ClassFile model, String name) {
         for (int i = 0; i < pool(model).size(); i++) {
             if (pool(model).get(i) instanceof ClassInfo classInfo
                     && name.equals(text(model, classInfo.getNameIndex() & 0xFFFF))) {
