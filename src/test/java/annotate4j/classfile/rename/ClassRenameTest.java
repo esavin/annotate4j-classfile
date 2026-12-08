@@ -137,22 +137,22 @@ public class ClassRenameTest {
         Assert.assertEquals(innerName(space, "pkg/Outer", "pkg/Outer$1Local"), "Local");
         Assert.assertEquals(innerName(space, "pkg/Outer", "pkg/Outer$1"), null, "an anonymous class has no inner name");
         Assert.assertEquals(innerName(space, "pkg/Outer", "pkg/Outer$2"), null);
-
+        // inside the package: a class with default access can not leave the package of the class that uses it
         new Renamer(space, RenameOptions.defaults())
-                .renameClass("pkg/Outer$1Local", "moved/Outer$7Local")
-                .renameClass("pkg/Outer$1", "moved/First")
+                .renameClass("pkg/Outer$1Local", "pkg/Outer$7Local")
+                .renameClass("pkg/Outer$1", "pkg/First")
                 .renameClass("pkg/Outer$2", "pkg/Other$2")
                 .apply();
         ClassSpace again = RenameFixtures.space(NESTED, "--release", "8");
         new Renamer(again, RenameOptions.defaults()).renameClass("pkg/Outer$1Local", "pkg/Other$2Thing").apply();
 
-        Assert.assertEquals(innerName(space, "pkg/Outer", "moved/Outer$7Local"), "Local", "the number of the local class is dropped");
+        Assert.assertEquals(innerName(space, "pkg/Outer", "pkg/Outer$7Local"), "Local", "the number of the local class is dropped");
         Assert.assertEquals(innerName(again, "pkg/Outer", "pkg/Other$2Thing"), "Thing",
                 "a local class renamed to another own name gets that name, without the number");
-        Assert.assertNull(innerName(space, "pkg/Outer", "moved/First"), "an anonymous class keeps 0");
+        Assert.assertNull(innerName(space, "pkg/Outer", "pkg/First"), "an anonymous class keeps 0");
         Assert.assertNull(innerName(space, "pkg/Outer", "pkg/Other$2"), "an anonymous class keeps 0");
         // the row of the anonymous class still names it
-        Assert.assertNotNull(row(space, "pkg/Outer", "moved/First"));
+        Assert.assertNotNull(row(space, "pkg/Outer", "pkg/First"));
         Assert.assertNull(rowOrNull(space, "pkg/Outer", "pkg/Outer$1"));
     }
 
