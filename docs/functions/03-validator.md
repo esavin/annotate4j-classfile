@@ -73,6 +73,19 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
   `PermittedSubclasses`. The two lists were missing from the table until the audit of the
   renaming mechanism ([Reference Linker](../design/04-reference-linker.md)) found that the
   heuristic skipped them; an index that leads nowhere in them is reported like any other.
+- **S-06 does not look through the pool by the reference of a structure.** Every
+  structure that reads an index — the class file, an entry, a field, a method, an
+  attribute, an instruction — refers to the constant pool of its file. The recursion of
+  the rule does not look through a list whose declared elements the walk delivers
+  itself: `List<ConstantPoolItem>` is the pool, whose every entry the walk hands to
+  `checkConstantPoolEntry`, and the lists of fields, methods and attributes are
+  delivered the same way. Looking through the pool for every structure that refers to
+  it read the pool once per entry, per field, per method, per attribute and per
+  instruction — the square of the size of the pool: 160 seconds on a file whose pool
+  is full (65 534 entries), which the sweep of the class renaming
+  ([Rename Sweep](./05-rename-sweep.md)) met; the rule takes a tenth of a second on
+  that file now, and its time grows with the size of the file
+  (`src/test/java/annotate4j/classfile/validation/rule/PoolIndexRuleTest.java`).
 
 ## The rules
 

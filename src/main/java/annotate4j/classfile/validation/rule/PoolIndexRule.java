@@ -144,6 +144,11 @@ public class PoolIndexRule implements ValidationRule {
     /** The instance fields of a class, computed once. */
     private static final Map<Class<?>, List<java.lang.reflect.Field>> FIELDS = new ConcurrentHashMap<Class<?>, List<java.lang.reflect.Field>>();
 
+    /**
+     * The list fields whose elements the walk delivers itself, computed once per field.
+     */
+    private static final Map<java.lang.reflect.Field, Boolean> DELIVERED_ELEMENTS = new ConcurrentHashMap<java.lang.reflect.Field, Boolean>();
+
     @Override
     public String id() {
         return "S-06";
@@ -244,7 +249,7 @@ public class PoolIndexRule implements ValidationRule {
                 String name = type.getName() + "." + field.getName();
                 if (isPoolIndex(type, field, name)) {
                     checkValue(specName(field.getName()), value, ZERO_ALLOWED.contains(name), location, context);
-                } else if (value instanceof List<?> list && !isPoolIndexList(field)) {
+                } else if (value instanceof List<?> list && !isPoolIndexList(field) && !deliversElements(field)) {
                     for (Object element : list) {
                         if (isWalked(element)) {
                             check(element, location, context);
@@ -255,6 +260,34 @@ public class PoolIndexRule implements ValidationRule {
                 }
             }
         }
+    }
+
+    /**
+     * Whether the walk delivers the elements of a list field itself, by the declared
+     * type of the elements: {@code List<ConstantPoolItem>} is the constant pool of
+     * the file, which every structure that reads an index refers to, and the lists of
+     * the fields, the methods and the attributes are delivered the same way. The
+     * recursion does not look through such a list: no element of it is walked, and
+     * looking would read the whole pool once per structure that refers to it — the
+     * square of the size of the pool, found by the sweep of the class renaming on a
+     * file whose pool is full (plan task 5.7). A list declared without the type of
+     * its elements is looked through as before.
+     */
+    private static boolean deliversElements(java.lang.reflect.Field field) {
+        return DELIVERED_ELEMENTS.computeIfAbsent(field, PoolIndexRule::hasDeliveredElementType);
+    }
+
+    private static boolean hasDeliveredElementType(java.lang.reflect.Field field) {
+        if (!(field.getGenericType() instanceof java.lang.reflect.ParameterizedType type) || type.getActualTypeArguments().length != 1
+                || !(type.getActualTypeArguments()[0] instanceof Class<?> element)) {
+            return false;
+        }
+        for (Class<?> delivered : DELIVERED_BY_THE_WALK) {
+            if (delivered.isAssignableFrom(element)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether the recursion descends into a value: a structure of the model the walk does not deliver itself. */
