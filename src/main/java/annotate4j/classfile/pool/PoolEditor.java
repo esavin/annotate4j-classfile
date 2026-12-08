@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * The editor of the constant pool of one class file (plan task 4.1, section 4.5 of the
@@ -54,6 +55,15 @@ import java.util.concurrent.ConcurrentHashMap;
  * new entry knows the pool it belongs to. A text is found by its bytes: a {@code Utf8}
  * entry whose bytes are not the canonical encoding of the text it decodes to is not taken
  * for that text.
+ * <p>
+ * <b>Every change can be taken back.</b> An operation records the way back before it
+ * changes anything, and {@link #undo()} takes every change of the editor back in the
+ * inverse order of their making: the model is what it was when the editor was created — the
+ * same list of the pool, the same entry objects, the same bytes, lengths, indexes and
+ * counter — and the class file is written as it was. An operation that fails rolls back
+ * everything the editor did before it, so that a sequence of edits is all or nothing (decision
+ * D18 of the plan). The models are not copied and not swapped: the objects of the model keep
+ * their identity through an edit, an undo and an edit again.
  * <p>
  * <b>The lookups do not walk the pool.</b> The editor keeps an index of the {@code Utf8}
  * entries by their decoded text and an index of the {@code NameAndType} entries by their
@@ -117,6 +127,8 @@ public final class PoolEditor {
     private final Map<Integer, Map<Integer, Integer>> holders = new HashMap<Integer, Map<Integer, Integer>>();
     /** The position in the pool of every entry: what re-keys a {@code NameAndType} entry that was pointed elsewhere. */
     private final Map<ConstantPoolItem, Integer> positions = new IdentityHashMap<ConstantPoolItem, Integer>();
+    /** The way back of every change, in the order of their making: the undo log of decision D18. */
+    private final List<Runnable> log = new ArrayList<Runnable>();
     private boolean changed;
 
     /**
@@ -137,13 +149,7 @@ public final class PoolEditor {
         this.file = file;
         this.sites = sites;
         this.pool = file.getConstantPoolList();
-        for (ReferenceSite site : sites.sites()) {
-            // the linker gives a role to a site only when a Utf8 entry is at its index
-            if (site.kind().isUtf8Role() && entry(site.index()) instanceof Utf8Info) {
-                roles.computeIfAbsent(site.index(), key -> new EnumMap<SiteKind, Integer>(SiteKind.class))
-                        .merge(site.kind(), 1, Integer::sum);
-            }
-        }
+        countRoles();
         index();
     }
 
@@ -161,6 +167,10 @@ public final class PoolEditor {
      * @throws IllegalStateException    when the pool is full
      */
     public int utf8(String text) {
+        return edit(() -> addText(text));
+    }
+
+    private int addText(String text) {
         Objects.requireNonNull(text, "text");
         byte[] bytes = ModifiedUtf8.encode(text);
         int found = findText(text, bytes);
@@ -190,6 +200,10 @@ public final class PoolEditor {
      * @throws IllegalStateException    when the pool can not hold the texts and the pair
      */
     public int nameAndType(String name, String descriptor) {
+        return edit(() -> addPair(name, descriptor));
+    }
+
+    private int addPair(String name, String descriptor) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(descriptor, "descriptor");
         byte[] nameBytes = ModifiedUtf8.encode(name);
@@ -228,6 +242,10 @@ public final class PoolEditor {
      * @throws IllegalArgumentException when a text needs more than 65 535 bytes
      */
     public int copyNameAndType(int index, String name, String descriptor) {
+        return edit(() -> copyPair(index, name, descriptor));
+    }
+
+    private int copyPair(int index, String name, String descriptor) {
         if (!(entry(index) instanceof NameAndTypeInfo)) {
             throw new IllegalStateException(notAnEntry(index, "a CONSTANT_NameAndType_info entry to copy"));
         }
@@ -263,6 +281,10 @@ public final class PoolEditor {
      * @throws IllegalArgumentException when the text needs more than 65 535 bytes
      */
     public int copyString(int stringInfoIndex, String text) {
+        return edit(() -> copyStringEntry(stringInfoIndex, text));
+    }
+
+    private int copyStringEntry(int stringInfoIndex, String text) {
         if (!(entry(stringInfoIndex) instanceof StringInfo)) {
             throw new IllegalStateException(notAnEntry(stringInfoIndex, "a CONSTANT_String_info entry to copy"));
         }
@@ -293,6 +315,13 @@ public final class PoolEditor {
      * @throws IllegalStateException if the index is no {@code Class} entry
      */
     public void setClassName(int classIndex, String name) {
+        edit(() -> {
+            className(classIndex, name);
+            return null;
+        });
+    }
+
+    private void className(int classIndex, String name) {
         if (!(entry(classIndex) instanceof ClassInfo classInfo)) {
             throw new IllegalStateException(notAnEntry(classIndex, "a CONSTANT_Class_info entry"));
         }
@@ -324,12 +353,19 @@ public final class PoolEditor {
      * @throws IllegalArgumentException when the text needs more than 65 535 bytes
      */
     public void setText(int utf8Index, String text) {
+        edit(() -> {
+            changeText(utf8Index, text);
+            return null;
+        });
+    }
+
+    private void changeText(int utf8Index, String text) {
         Objects.requireNonNull(text, "text");
         if (!(entry(utf8Index) instanceof Utf8Info utf8)) {
             throw new IllegalStateException(notAnEntry(utf8Index, "a CONSTANT_Utf8_info entry whose text is to be"
                     + " changed"));
         }
-        if (!typeAlone(utf8Index)) {
+        if (!canChangeInPlace(utf8Index)) {
             throw new IllegalStateException(refused(utf8Index));
         }
         String before = utf8.getBytesStr();
@@ -337,7 +373,14 @@ public final class PoolEditor {
             return;     // the entry already says so: a real no-op, nothing is re-encoded
         }
         byte[] bytes = ModifiedUtf8.encode(text);
+        byte[] bytesBefore = utf8.getBytes();
+        short lengthBefore = utf8.getLength();
         Map<Integer, Pair> named = pairsHolding(utf8Index);
+        // the way back is recorded before the entry is changed (decision D18)
+        log.add(() -> {
+            utf8.setBytes(bytesBefore);
+            utf8.setLength(lengthBefore);
+        });
         utf8.setBytes(bytes);
         utf8.setLength((short) bytes.length);
         // the entry is found under the text it decodes to now, and the pairs that hold its index name another pair
@@ -379,6 +422,13 @@ public final class PoolEditor {
      *                               or if the site was redirected since the linker walked
      */
     public void redirect(ReferenceSite site, int newIndex) {
+        edit(() -> {
+            redirectTo(site, newIndex);
+            return null;
+        });
+    }
+
+    private void redirectTo(ReferenceSite site, int newIndex) {
         Objects.requireNonNull(site, "site");
         if (site.entry() != sites.entry()) {
             throw new IllegalArgumentException("the site " + site.location() + " is not in " + location(sites)
@@ -476,20 +526,73 @@ public final class PoolEditor {
     }
 
     /**
-     * The pool editor comes with plan task 4.1.
+     * Takes every change of this editor back, in the inverse order of their making: an index
+     * a site held, a text an entry had — the very array of bytes and the length it had —,
+     * an entry that was added. The model is what it was when the editor was created, object
+     * by object, and the class file is written as it was; the indexes and the roles of the
+     * editor are built over that model again, and the editor is as a fresh one: it may be
+     * used again. An editor that changed nothing, or whose changes were taken back already,
+     * has nothing to take back.
      *
-     * @param utf8Index the index of the entry, from 1
-     * @return whether the entry may be changed in place
+     * @throws IllegalStateException if a change could not be taken back; the model is then
+     *                               restored as far as the other changes go
      */
-    public boolean canChangeInPlace(int utf8Index) {
-        throw new UnsupportedOperationException("PoolEditor.canChangeInPlace comes with plan task 4.1");
+    public void undo() {
+        RuntimeException failure = rollback();
+        if (failure != null) {
+            throw failure;
+        }
     }
 
     /**
-     * The pool editor comes with plan task 4.1.
+     * Runs an operation of the editor: when it fails for any reason, everything the editor
+     * did before is taken back and the failure is thrown on — a sequence of edits is all or
+     * nothing (decision D18 of the plan).
      */
-    public void undo() {
-        throw new UnsupportedOperationException("PoolEditor.undo comes with plan task 4.1");
+    private <T> T edit(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (RuntimeException e) {
+            RuntimeException failure = rollback();
+            if (failure != null) {
+                e.addSuppressed(failure);
+            }
+            throw e;
+        }
+    }
+
+    /** The undo log played from its end; what could not be taken back, or {@code null}. */
+    private RuntimeException rollback() {
+        RuntimeException failure = null;
+        for (int i = log.size() - 1; i >= 0; i--) {
+            try {
+                log.get(i).run();
+            } catch (RuntimeException e) {
+                // the other changes are taken back all the same, and this failure is reported
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        log.clear();
+        index();
+        countRoles();
+        changed = false;
+        return failure;
+    }
+
+    /** Counts the roles of every {@code Utf8} entry from the walk of the linker: the roles as the file was walked. */
+    private void countRoles() {
+        roles.clear();
+        for (ReferenceSite site : sites.sites()) {
+            // the linker gives a role to a site only when a Utf8 entry is at its index
+            if (site.kind().isUtf8Role() && entry(site.index()) instanceof Utf8Info) {
+                roles.computeIfAbsent(site.index(), key -> new EnumMap<SiteKind, Integer>(SiteKind.class))
+                        .merge(site.kind(), 1, Integer::sum);
+            }
+        }
     }
 
     // ---- the changes ----
@@ -502,7 +605,14 @@ public final class PoolEditor {
         Integer at = positions.get(owner);
         boolean named = owner instanceof NameAndTypeInfo && at != null;
         Pair before = named ? pair(at) : null;
-        write(field, owner, element, to);
+        // the way back is recorded before the index is written (decision D18)
+        log.add(() -> write(field, owner, element, from));
+        try {
+            write(field, owner, element, to);
+        } catch (RuntimeException e) {
+            log.remove(log.size() - 1);        // nothing was written: there is nothing to take back here
+            throw e;
+        }
         if (kind.isUtf8Role()) {
             move(kind, from, to);
         }
@@ -531,6 +641,14 @@ public final class PoolEditor {
     /** Puts an entry at the end of the pool, when it fits: the list stays the one every holder of the pool knows. */
     private int append(ConstantPoolItem entry) {
         requireRoom(1);
+        int position = pool.size() + 1;
+        // the way back is recorded before the entry is added (decision D18)
+        log.add(() -> {
+            if (pool.size() == position) {
+                pool.remove(position - 1);
+                file.setConstantPoolCount((short) (pool.size() + 1));
+            }
+        });
         try {
             pool.add(entry);
         } catch (UnsupportedOperationException e) {
@@ -538,7 +656,6 @@ public final class PoolEditor {
                     + pool.getClass().getName(), e);
         }
         file.setConstantPoolCount((short) (pool.size() + 1));
-        int position = pool.size();
         positions.put(entry, position);
         if (entry instanceof Utf8Info utf8) {
             put(texts, utf8.getBytesStr(), position);
@@ -762,8 +879,22 @@ public final class PoolEditor {
 
     // ---- the roles ----
 
-    /** Whether a {@code Utf8} entry may be changed in place: read as a type and as nothing else, in a file without an opaque attribute. */
-    private boolean typeAlone(int utf8Index) {
+    /**
+     * Whether {@link #setText} would change the {@code Utf8} entry at the index in place:
+     * the entry is read as a type and as nothing else — a binary name, a descriptor or a
+     * signature, by at least one site — and the file has no attribute the specification does
+     * not define. The roles are the ones the entry is read in now: a site the editor pointed
+     * at the entry gave the entry its role, and a site it pointed away took its role from it.
+     * This is the question {@code setText} refuses, asked without a refusal: an operation
+     * that fails takes back what the editor did before it.
+     *
+     * @param utf8Index the index of the entry, from 1
+     * @return {@code true} when the entry may be changed in place
+     */
+    public boolean canChangeInPlace(int utf8Index) {
+        if (!(entry(utf8Index) instanceof Utf8Info)) {
+            return false;
+        }
         Map<SiteKind, Integer> roles = this.roles.get(utf8Index);
         if (roles == null || roles.isEmpty()) {
             return false;
