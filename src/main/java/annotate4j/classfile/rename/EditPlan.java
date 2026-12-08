@@ -383,6 +383,24 @@ final class EditPlan {
     }
 
     /**
+     * Rehearses the plan on copies of the files it changes and links the final state.
+     *
+     * @return the differences between the final state and the expected one
+     */
+    List<RenameProblem> rehearse() {
+        throw new UnsupportedOperationException("EditPlan comes with plan task 5.4");
+    }
+
+    /**
+     * The state of every reference the renaming expects.
+     *
+     * @return the expected state
+     */
+    annotate4j.classfile.link.LinkSnapshot expectedState() {
+        throw new UnsupportedOperationException("EditPlan comes with plan task 5.4");
+    }
+
+    /**
      * The report of the plan: its problems and what it renames.
      *
      * @return the report

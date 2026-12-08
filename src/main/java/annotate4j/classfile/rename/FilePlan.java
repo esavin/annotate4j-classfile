@@ -102,6 +102,11 @@ final class FilePlan {
         inPlace.put(utf8Index, text);
     }
 
+    /** The texts changed in place, by the index of the entry; the tests take a change out to see the rehearsal find it. */
+    java.util.SortedMap<Integer, String> textsInPlace() {
+        throw new UnsupportedOperationException("FilePlan comes with plan task 5.4");
+    }
+
     /** Points a site at the entry of the text; the entry is one the pool holds or one it gains. */
     void redirect(int position, String text) {
         redirections.add(new Redirection(position, How.REDIRECT, 0, text));

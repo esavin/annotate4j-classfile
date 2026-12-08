@@ -151,8 +151,13 @@ final class RenameFixtures {
 
     /** The codes of the problems of a report, in their order. */
     static List<String> codes(RenameReport report) {
+        return codes(report.problems());
+    }
+
+    /** The codes of the problems, in their order. */
+    static List<String> codes(List<RenameProblem> problems) {
         List<String> codes = new ArrayList<String>();
-        for (RenameProblem problem : report.problems()) {
+        for (RenameProblem problem : problems) {
             codes.add(problem.code());
         }
         return codes;

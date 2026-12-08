@@ -44,6 +44,12 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String OVERRIDE_CHANGED = "E-OVERRIDE-CHANGED";
     /** What a class outside the space declares can not be told: the provider does not know it. */
     public static final String EXTERNAL_UNKNOWN = "W-EXTERNAL-UNKNOWN";
+    /** A reference resolves to another declaration after the renaming than the renaming expects (section 4.4.6 of the plan). */
+    public static final String RESOLUTION_CHANGED = "E-RESOLUTION-CHANGED";
+    /** A set of candidates a virtual machine may choose from changes its members, or stops being a set (section 4.4.6 of the plan). */
+    public static final String AMBIGUOUS_RESOLUTION = "E-AMBIGUOUS-RESOLUTION";
+    /** A virtual invocation selects another method on a run-time class of the space after the renaming (section 4.4.6 of the plan). */
+    public static final String SELECTION_CHANGED = "E-SELECTION-CHANGED";
 
     /** The level of a problem. */
     public enum Severity {

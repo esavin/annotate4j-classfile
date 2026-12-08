@@ -150,6 +150,22 @@ public final class ClassSpace {
     }
 
     /**
+     * Adds a class file of a multi-release version to the space by hand: the model becomes
+     * the base file of the node of the class for the version 0, or its file of the version
+     * {@code N} — 9 or above — the way a jar gives one file per version.
+     *
+     * @param binaryName the binary name of the class
+     * @param version    the multi-release version: 0 for the base file
+     * @param file       the model of the class file
+     * @return this space
+     * @throws IllegalArgumentException when the version is neither 0 nor a number of 9 or above
+     * @throws ClassSpaceException      when the space already holds a file of that version of the class
+     */
+    public ClassSpace addClass(String binaryName, int version, ClassFile file) throws ClassSpaceException {
+        throw new UnsupportedOperationException("ClassSpace comes with plan task 5.4");
+    }
+
+    /**
      * The node of a class or a module.
      *
      * @param name the binary name of the class, or the name of the module
