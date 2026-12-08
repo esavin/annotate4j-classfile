@@ -160,62 +160,68 @@ public class PoolEditorCorpusTest {
         }
         String before = text(pool, (short) described);
         String after = before + " ";
-        editor.setText(described, after);
-        Utf8Info changed = (Utf8Info) pool.get(described - 1);
-        byte[] bytes = ModifiedUtf8.encode(after);
-        if (!after.equals(changed.getBytesStr()) || changed.getLength() != bytes.length
-                || !Arrays.equals(changed.getBytes(), bytes)) {
-            throw new AssertionError("the descriptor #" + described + " is «" + changed.getBytesStr() + "» with "
-                    + changed.getBytes().length + " bytes and length " + changed.getLength() + " after the change to «" + after + "»");
-        }
-        // the indexes of the editor are those of the pool as it is now: checked entry by entry and pair by pair against
-        // a walk of the pool that knows nothing of the indexes
-        for (int index = 1; index <= pool.size(); index++) {
-            ConstantPoolItem item = pool.get(index - 1);
-            if (item instanceof Utf8Info utf8) {
-                byte[] canonical = ModifiedUtf8.encode(utf8.getBytesStr());
-                if (Arrays.equals(utf8.getBytes(), canonical)) {
-                    int expected = firstText(pool, canonical);
-                    int found = editor.utf8(utf8.getBytesStr());
-                    if (found != expected) {
-                        throw new AssertionError("the text «" + utf8.getBytesStr() + "» is found at #" + found + " and the pool"
-                                + " holds it at #" + expected + " first, after the change of #" + described);
+        try {
+            editor.setText(described, after);
+            Utf8Info changed = (Utf8Info) pool.get(described - 1);
+            byte[] bytes = ModifiedUtf8.encode(after);
+            if (!after.equals(changed.getBytesStr()) || changed.getLength() != bytes.length
+                    || !Arrays.equals(changed.getBytes(), bytes)) {
+                throw new AssertionError("the descriptor #" + described + " is «" + changed.getBytesStr() + "» with "
+                        + changed.getBytes().length + " bytes and length " + changed.getLength() + " after the change to «"
+                        + after + "»");
+            }
+            // the indexes of the editor are those of the pool as it is now: checked entry by entry and pair by pair
+            // against a walk of the pool that knows nothing of the indexes
+            for (int index = 1; index <= pool.size(); index++) {
+                ConstantPoolItem item = pool.get(index - 1);
+                if (item instanceof Utf8Info utf8) {
+                    byte[] canonical = ModifiedUtf8.encode(utf8.getBytesStr());
+                    if (Arrays.equals(utf8.getBytes(), canonical)) {
+                        int expected = firstText(pool, canonical);
+                        int found = editor.utf8(utf8.getBytesStr());
+                        if (found != expected) {
+                            throw new AssertionError("the text «" + utf8.getBytesStr() + "» is found at #" + found
+                                    + " and the pool holds it at #" + expected + " first, after the change of #" + described);
+                        }
                     }
-                }
-            } else if (item instanceof NameAndTypeInfo pair) {
-                String name = text(pool, pair.getNameIndex());
-                String descriptor = text(pool, pair.getDescriptorIndex());
-                if (canonical(pool, pair.getNameIndex(), name) && canonical(pool, pair.getDescriptorIndex(), descriptor)) {
-                    int expected = firstPair(pool, name, descriptor);
-                    int found = editor.nameAndType(name, descriptor);
-                    if (found != expected) {
-                        throw new AssertionError("the pair " + name + ":" + descriptor + " is found at #" + found + " and the pool"
-                                + " holds it at #" + expected + " first, after the change of #" + described);
+                } else if (item instanceof NameAndTypeInfo pair) {
+                    String name = text(pool, pair.getNameIndex());
+                    String descriptor = text(pool, pair.getDescriptorIndex());
+                    if (canonical(pool, pair.getNameIndex(), name) && canonical(pool, pair.getDescriptorIndex(), descriptor)) {
+                        int expected = firstPair(pool, name, descriptor);
+                        int found = editor.nameAndType(name, descriptor);
+                        if (found != expected) {
+                            throw new AssertionError("the pair " + name + ":" + descriptor + " is found at #" + found
+                                    + " and the pool holds it at #" + expected + " first, after the change of #"
+                                    + described);
+                        }
                     }
                 }
             }
+            if (editor.utf8(before) == described) {
+                throw new AssertionError("the descriptor #" + described + " is still found under the text «" + before
+                        + "» it had");
+            }
+            if (!editor.canChangeInPlace(described)) {
+                throw new AssertionError("the descriptor #" + described + " may not be changed in place after it was changed");
+            }
+            if (Arrays.equals(dump(model), source)) {
+                throw new AssertionError("the change of the descriptor #" + described + " did not change the file");
+            }
+            counts.realEdits.incrementAndGet();
+            counts.rekeyedPairs.addAndGet(pairsHoldingIt);
+        } finally {
+            // the space is shared with the other tests of the linker: the model is given back whatever happened above
+            editor.undo();
         }
-        if (editor.utf8(before) == described) {
-            throw new AssertionError("the descriptor #" + described + " is still found under the text «" + before + "» it had");
-        }
-        if (!editor.canChangeInPlace(described)) {
-            throw new AssertionError("the descriptor #" + described + " may not be changed in place after it was changed");
-        }
-        if (Arrays.equals(dump(model), source)) {
-            throw new AssertionError("the change of the descriptor #" + described + " did not change the file");
-        }
-        counts.realEdits.incrementAndGet();
-        counts.rekeyedPairs.addAndGet(pairsHoldingIt);
 
-        // the way back
-        editor.undo();
+        // the way back: the file is the source again, and the roles are those of the linker again
         if (editor.isChanged()) {
             throw new AssertionError("the editor says it changed the file after undo");
         }
         if (!Arrays.equals(dump(model), source)) {
             throw new AssertionError("written differently from the source after undo");
         }
-        // and the roles are those of the linker again
         for (int index = 1; index <= pool.size(); index++) {
             if (pool.get(index - 1) instanceof Utf8Info && editor.canChangeInPlace(index) != sites.editableInPlace(index)) {
                 throw new AssertionError("the entry #" + index + " may " + (editor.canChangeInPlace(index) ? "" : "not ")
