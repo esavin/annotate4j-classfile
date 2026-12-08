@@ -8,6 +8,8 @@ import annotate4j.classfile.rename.EditPlanTest.FullPoolClass;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+import annotate4j.classfile.structure.constantpool.MethodRefInfo;
+import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.structure.attribute.Attribute;
@@ -22,6 +24,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -328,7 +331,7 @@ public class RenameSweepTest {
 
         Assert.assertEquals(run.exitCode(), 1, run.summary());
         Assert.assertTrue(run.summary().contains("RESULT: FAILURES="), run.summary());
-        for (String kind : List.of("stale types", "references", "virtual machine")) {
+        for (String kind : List.of("stale types", "references outside the jar", "virtual machine")) {
             Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*" + kind + ": [1-9][0-9]*.*"), kind + " is a failure:\n" + run.summary());
         }
     }
@@ -351,6 +354,52 @@ public class RenameSweepTest {
         Assert.assertEquals(run.exitCode(), 1, run.summary());
         Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*new validator violations: [1-9][0-9]*.*"), run.summary());
         Assert.assertTrue(run.summary().contains("V-09"), run.summary());
+    }
+
+    @Test
+    public void testAReferenceThatResolvesToAnotherDeclarationIsAFailure() throws Exception {
+        Path classes = ClassFileFixtures.compileDirectory(Map.of(
+                "pkg/Alpha.java", "package pkg;\n\npublic class Alpha {\n    public int value() {\n        return 1;\n    }\n\n"
+                        + "    public int other() {\n        return 2;\n    }\n}\n",
+                "pkg/Beta.java", "package pkg;\n\npublic class Beta {\n    public int sum() {\n        return new Alpha().value()"
+                        + " + new Alpha().other();\n    }\n}\n"), "--release", "8");
+        Path jar = JarFixtures.jar().addAll(JarFixtures.classFiles(classes))
+                .write(Files.createTempDirectory("renamesweep-classes").resolve("calls.jar"));
+        RenameSweep tool = new RenameSweep().hook(new RenameSweep.Hook() {
+            @Override
+            public void afterRenaming(ClassSpace space, Map<String, String> classes) {
+                // the two references of pkg/Beta to the methods of pkg/Alpha are pointed at the name and type of each
+                // other: every index is valid, no text names a class by its old name, the written file is written again
+                // as it was read, and nothing runs the calls — and each reference resolves to the other declaration
+                ClassFileEntry beta = space.node("renamed/pkg/Beta").files().get(0);
+                List<ConstantPoolItem> pool = beta.classFile().getConstantPoolList();
+                List<MethodRefInfo> references = new ArrayList<MethodRefInfo>();
+                for (ConstantPoolItem item : pool) {
+                    if (item instanceof MethodRefInfo reference) {
+                        NameAndTypeInfo pair = (NameAndTypeInfo) pool.get((reference.getNameAndTypeIndex() & 0xFFFF) - 1);
+                        String name = ((Utf8Info) pool.get((pair.getNameIndex() & 0xFFFF) - 1)).getBytesStr();
+                        if (name.equals("value") || name.equals("other")) {
+                            references.add(reference);
+                        }
+                    }
+                }
+                Assert.assertEquals(references.size(), 2, "a reference to value and a reference to other");
+                short first = references.get(0).getNameAndTypeIndex();
+                references.get(0).setNameAndTypeIndex(references.get(1).getNameAndTypeIndex());
+                references.get(1).setNameAndTypeIndex(first);
+                space.markChanged(beta);
+            }
+        });
+
+        Run run = sweep(tool, "classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 1, run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*failures: [1-9][0-9]* \\(.*state of the references: [1-9][0-9]*.*"),
+                run.summary());
+        for (String kind : List.of("new validator violations", "class files not written again as read", "stale types",
+                "references outside the jar", "virtual machine")) {
+            Assert.assertTrue(run.summary().matches("(?s).*" + kind + ": 0[,)].*"), kind + " sees nothing:\n" + run.summary());
+        }
     }
 
     @Test
