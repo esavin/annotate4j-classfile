@@ -16,6 +16,7 @@ import annotate4j.classfile.structure.attribute.PermittedSubclassesAttribute;
 import annotate4j.classfile.structure.attribute.RuntimeVisibleAnnotationsAttribute;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.CommonDynamicInfo;
+import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.LongInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.structure.operation.LdcOperation;
@@ -28,6 +29,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -290,6 +293,79 @@ public class PoolIndexRuleTest {
         Assert.assertEquals(violations.get(0).location(), "class / attribute «PermittedSubclasses»", violations.get(0).location());
         Assert.assertTrue(violations.get(0).message().contains("400"), violations.get(0).message());
         Assert.assertTrue(violations.get(0).message().contains("constant_pool_count"), violations.get(0).message());
+    }
+
+    @Test
+    public void testTheRuleDoesNotLookThroughThePoolByTheReferenceOfAStructure() throws Exception {
+        // Every structure that reads an index — the class file, an entry, a field, a method, an
+        // attribute, an instruction — refers to the pool of its file to resolve it. A rule that
+        // looked through that list for every such structure would read the whole pool once per
+        // entry, per field, per method, per attribute and per instruction: the square of the
+        // size of the pool, 160 seconds on a file whose pool is full (65 534 entries) — found
+        // by the sweep of the class renaming (plan task 5.7). The walk delivers every entry of
+        // the pool to the rule itself.
+        ClassFile model = rich();
+        CountingPool pool = new CountingPool(model.getConstantPoolList());
+        int holders = 1;
+        model.setConstantPoolList(pool);
+        for (ConstantPoolItem entry : pool) {
+            if (entry != null) {     // the second position of a CONSTANT_Long_info holds no entry
+                entry.setConstantPoolList(pool);
+                holders++;
+            }
+        }
+        for (Field field : model.getFieldList()) {
+            field.setConstantPoolList(pool);
+            holders += 1 + watch(field.getAttributeList(), pool);
+        }
+        for (Method method : model.getMethodList()) {
+            method.setConstantPoolList(pool);
+            holders += 1 + watch(method.getAttributeList(), pool);
+        }
+        holders += watch(model.getAttributeList(), pool);
+        Assert.assertTrue(holders > pool.size(), holders + " structures refer to a pool of " + pool.size() + " entries");
+
+        List<Violation> violations = violationsFor(model);
+
+        Assert.assertEquals(violations, List.of(), String.valueOf(violations));
+        Assert.assertTrue(pool.iterations <= 2, "the pool was looked through " + pool.iterations + " times for " + holders
+                + " structures that refer to it: once per structure is the square of the size of the pool");
+    }
+
+    /**
+     * Gives every attribute of the table, the instructions of a {@code Code} attribute and its
+     * own attributes included, the pool; says how many structures were given it.
+     */
+    private static int watch(List<Attribute> attributes, CountingPool pool) {
+        int holders = 0;
+        for (Attribute attribute : attributes) {
+            attribute.setConstantPoolList(pool);
+            holders++;
+            if (attribute instanceof CodeAttribute code) {
+                for (Operation operation : code.getOperationList().getOperations()) {
+                    operation.setConstantPoolList(pool);
+                    holders++;
+                }
+                holders += watch(code.getAttributeList(), pool);
+            }
+        }
+        return holders;
+    }
+
+    /** The constant pool of a file that counts how many times a structure looks through it. */
+    private static final class CountingPool extends ArrayList<ConstantPoolItem> {
+
+        private int iterations;
+
+        CountingPool(List<ConstantPoolItem> entries) {
+            super(entries);
+        }
+
+        @Override
+        public Iterator<ConstantPoolItem> iterator() {
+            iterations++;
+            return super.iterator();
+        }
     }
 
     private static <A extends Attribute> A attribute(ClassFile model, Class<A> type) {
