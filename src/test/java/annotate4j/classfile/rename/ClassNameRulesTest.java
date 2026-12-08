@@ -167,7 +167,7 @@ public class ClassNameRulesTest {
         long stamp = space.versionStamp();
 
         Renamer renamer = new Renamer(space, RenameOptions.defaults());
-        renamer.renameClass("com.example.greeting", "com.example.other");
+        renamer.renameClass("com.example.greeting", "other/Module");
         RenameReport report = renamer.apply();
 
         Assert.assertEquals(RenameFixtures.codes(report), List.of(RenameProblem.RESERVED_NAME), report.problems().toString());
