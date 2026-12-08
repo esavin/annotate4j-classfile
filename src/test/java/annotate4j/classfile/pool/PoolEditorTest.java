@@ -465,29 +465,45 @@ public class PoolEditorTest {
         Assert.assertEquals(superClass.index(), callee);
         Assert.assertTrue(editor.isChanged());
 
-        // the index the site holds is not a change
+        // the linker's site is a snapshot: to point the same place at another entry again, the site must say what the
+        // place holds now
         PoolEditor fresh = fixture.editor();
-        fresh.redirect(superClass, callee);
-        fresh.redirect(interface_, runnable);
-        Assert.assertFalse(fresh.isChanged());
-        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable, "the first editor's change stands");
+        ReferenceSite interfaceNow = new ReferenceSite(fixture.entry, SiteKind.CLASS_INDEX, model, "interfaceIndexList", 0,
+                callee, ReferenceSite.NO_INSTRUCTION, interface_.address());
+        fresh.redirect(interfaceNow, runnable);
+        Assert.assertEquals(model.getInterfaceIndexList(), List.of((short) runnable));
+        Assert.assertTrue(fresh.isChanged());
+        // the index the site holds is not a change
+        PoolEditor idle = fixture.editor();
+        ReferenceSite interfaceIdle = new ReferenceSite(fixture.entry, SiteKind.CLASS_INDEX, model, "interfaceIndexList",
+                0, runnable, ReferenceSite.NO_INSTRUCTION, interface_.address());
+        idle.redirect(interfaceIdle, runnable);
+        Assert.assertFalse(idle.isChanged(), "the index the site holds is not a change");
+
+        // a site another editor redirected does not hold what the linker saw any more: it is refused, not trusted
+        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable);
+        Assert.assertEquals(superClass.index(), callee);
+        IllegalStateException stale = Assert.expectThrows(IllegalStateException.class,
+                () -> idle.redirect(superClass, callee));
+        Assert.assertTrue(stale.getMessage().contains("#" + runnable) && stale.getMessage().contains("#" + callee),
+                "the message names the index the site holds and the one the linker saw: " + stale.getMessage());
+        Assert.expectThrows(IllegalStateException.class, () -> idle.redirect(superClass, runnable));
 
         // the entry at the index must be what the kind of the site says
         IllegalStateException wrongKind = Assert.expectThrows(IllegalStateException.class,
-                () -> fresh.redirect(superClass, oldNameOf(model, callee)));
+                () -> idle.redirect(interfaceIdle, oldNameOf(model, callee)));
         Assert.assertTrue(wrongKind.getMessage().contains("CONSTANT_Class_info"), wrongKind.getMessage());
-        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, 0));
-        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, pool.size() + 1));
-        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(interface_, indexOfPlaceholder(model)));
-        // the site must hold what it held when the linker walked the file
-        Assert.expectThrows(IllegalStateException.class, () -> fresh.redirect(superClass, callee));
+        Assert.expectThrows(IllegalStateException.class, () -> idle.redirect(interfaceIdle, 0));
+        Assert.expectThrows(IllegalStateException.class, () -> idle.redirect(interfaceIdle, pool.size() + 1));
+        Assert.expectThrows(IllegalStateException.class, () -> idle.redirect(interfaceIdle, indexOfPlaceholder(model)));
         // a site of another class file
         Fixture other = fixture(REFERENCES, "pkg/Callee", "--release", "8");
         ReferenceSite foreign = the(sites(other.sites, other.model, "superClassIndex"));
-        Assert.expectThrows(IllegalArgumentException.class, () -> fresh.redirect(foreign, runnable));
-        Assert.expectThrows(NullPointerException.class, () -> fresh.redirect(null, runnable));
-        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable);
-        Assert.assertFalse(fresh.isChanged());
+        Assert.expectThrows(IllegalArgumentException.class, () -> idle.redirect(foreign, runnable));
+        Assert.expectThrows(NullPointerException.class, () -> idle.redirect(null, runnable));
+        Assert.assertEquals(model.getSuperClassIndex() & 0xFFFF, runnable, "the first editor's change stands");
+        Assert.assertEquals(model.getInterfaceIndexList(), List.of((short) runnable));
+        Assert.assertFalse(idle.isChanged());
     }
 
     @Test
@@ -549,7 +565,8 @@ public class PoolEditorTest {
         editor.redirect(descriptor, described);
         Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/CharSequence;"), original,
                 "found under its new descriptor");
-        Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/String;"), pool.size() + 1,
+        int before = pool.size();
+        Assert.assertEquals(editor.nameAndType("other", "()Ljava/lang/String;"), before + 1,
                 "the pair of the name with the old descriptor is gone too: it is added");
     }
 
