@@ -9,16 +9,19 @@ have the class as their type, inside the generic signatures, in the name of a me
 field. The mechanism is built in three layers over the model of
 [One Model for Every Version](./01-one-model-for-every-version.md): the class space holds the
 files and their classes ([Class Space and Jar Writer](./03-class-space-and-jar-writer.md)),
-the reference linker finds every place a name is written, and the pool editor applies the
-change to the constant pool.
+the reference linker finds every place a name is written
+([Reference Linker](./04-reference-linker.md)), and the pool editor applies the change to
+the constant pool ([Pool Editor](./05-pool-editor.md)).
 
 This document starts with the texts the layers share (plan tasks 2.1–2.3): the encoding of
 the strings of a class file, and the two grammars that say where a class name stands inside
 a descriptor and inside a signature. Both grammars are checked over the whole test corpus:
 every descriptor and every signature of every corpus file is read and comes back unchanged
 from the identity (`src/test/java/annotate4j/classfile/tests/corpus/TextsCorpusTest.java`).
-The reference linker, the pool editor and the edit plan are added here with the plan tasks
-that build them.
+The reference linker has a document of its own
+([Reference Linker](./04-reference-linker.md)), and so has the pool editor
+([Pool Editor](./05-pool-editor.md)); the edit plan and the `Renamer` are added here with
+the plan tasks that build them.
 
 ## Architecture / Components
 
@@ -169,5 +172,5 @@ public static Optional<String> rewrite(String signature, UnaryOperator<String> c
 
 ---
 
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*
 *Areas: annotate4j.classfile.utils*

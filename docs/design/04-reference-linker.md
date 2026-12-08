@@ -7,8 +7,9 @@ repository) renames a class, a method or a field in every file of a set at once 
 member is declared and in every class that refers to it. The reference linker is the layer
 that knows where every name is written and what every reference means: it is built over the
 class space of [Class Space and Jar Writer](./03-class-space-and-jar-writer.md), it changes
-no model, and the renaming mechanism — the pool editor, the edit plan and the `Renamer` of
-the plan's stages 4 to 6 — asks it what to change and what a change must preserve.
+no model, and the renaming mechanism — the pool editor
+([Pool Editor](./05-pool-editor.md)), the edit plan and the `Renamer` of the plan's stages
+4 to 6 — asks it what to change and what a change must preserve.
 
 The linker is built in the package `annotate4j.classfile.link` in the order of the plan's
 stage 3:
@@ -850,5 +851,5 @@ public List<RenameProblem> problems(ClassFileEntry entry)
 
 ---
 
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*
 *Areas: annotate4j.classfile.link, annotate4j.classfile.rename, annotate4j.classfile.space, annotate4j.classfile.validation*

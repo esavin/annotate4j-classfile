@@ -110,6 +110,11 @@ Java packages (all under the `annotate4j.classfile` root package):
   `ResolutionState`, `SelectionState` and `UsageState` (the state of every reference, to
   compare before and after a renaming).
   Files: `src/main/java/annotate4j/classfile/link/`.
+- `annotate4j.classfile.pool` — the editor of the constant pool of one class file:
+  `PoolEditor`, the one place where an entry of a pool is changed or added and where an
+  index of the model is pointed at another entry, with the invariants of section 4.5 of the
+  renaming plan, its indexes of the texts and of the pairs, and its undo log.
+  Files: `src/main/java/annotate4j/classfile/pool/`.
 - `annotate4j.classfile.rename` — the renaming mechanism itself: `RenameProblem` (a
   problem of the renaming: code, severity, message, location). The `Renamer` of the plan
   joins it with stage 5.
@@ -137,6 +142,8 @@ Java packages (all under the `annotate4j.classfile` root package):
   as one space of nodes and entries, where the classes see each other.
 - `annotate4j.classfile.handler.RenameSweep roundtrip` — the command line acceptance run
   of the renaming plan: load, write, compare, over any set of jars.
+- `annotate4j.classfile.pool.PoolEditor(ClassFile, FileSites)` — the editor of the constant
+  pool of one class file, created with what the linker found in the file.
 
 ## Function Documentation
 
@@ -153,6 +160,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
 - [Renaming](./design/06-renaming.md) - the texts of the renaming mechanism: the modified UTF-8 of the constant pool, and where a class name stands in a descriptor and in a signature
 - [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file, the roles of the entries of its pool, the external declarations of the platform, the resolution of a member reference and the selection of an invocation in the runtime views of a multi-release jar, the index of the uses and the snapshot the renaming compares
+- [Pool Editor](./design/05-pool-editor.md) - the layer of the renaming mechanism that changes a constant pool: the operations of `PoolEditor`, the invariants it keeps after every one, the roles and the indexes it follows, the limit of 65 534 positions, and the undo log that makes a sequence of edits all or nothing
 
 ---
 
@@ -186,8 +194,9 @@ examples of `README.md` and `docs/functions/`.
 > day, the texts of its second stage — the encoding of `ModifiedUtf8`, `Descriptors`
 > and `Signatures` (`classfile-rename-plan/stage-2-texts.md`) — with that stage, and the
 > reference linker of its third stage — the package `link`
-> (`classfile-rename-plan/stage-3-linker.md`) — with that stage. Since then the map is
-> maintained manually together with the code.
+> (`classfile-rename-plan/stage-3-linker.md`) — and the pool editor of its fourth stage —
+> the package `pool` (`classfile-rename-plan/stage-4-pool-editor.md`) — with those stages.
+> Since then the map is maintained manually together with the code.
 
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*
 *Areas: annotate4j-classfile*

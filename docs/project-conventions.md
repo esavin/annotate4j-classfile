@@ -33,6 +33,7 @@
   - `annotate4j.classfile.utils` — modified UTF-8, opcodes, the independent walker;
   - `annotate4j.classfile.space` — the class space of a set of sources and the jar writer;
   - `annotate4j.classfile.link` — the reference linker of the renaming mechanism;
+  - `annotate4j.classfile.pool` — the editor of the constant pool of one class file;
   - `annotate4j.classfile.rename` — the renaming mechanism;
   - `annotate4j.classfile.handler` — the command line tools;
   - `annotate4j.classfile.worker` — the workers the handlers apply.
@@ -72,8 +73,9 @@ Documents are tagged `*Areas: ...*` by **package / subsystem**. The tags of this
 - `annotate4j.classfile.version`, `annotate4j.classfile.utils`, `annotate4j.classfile.handler`,
   `annotate4j.classfile.worker` — the package names as they are;
 - `annotate4j.classfile.space` — the class space and the jar writer; `annotate4j.classfile.link`
-  — the reference linker of the renaming mechanism; `annotate4j.classfile.rename` — the
-  renaming itself: the package names as they are.
+  — the reference linker of the renaming mechanism; `annotate4j.classfile.pool` — the editor
+  of the constant pool; `annotate4j.classfile.rename` — the renaming itself: the package
+  names as they are.
 
 Examples: `*Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*`,
 `*Areas: annotate4j.classfile.validation*`.
@@ -88,5 +90,5 @@ Examples: `*Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*`,
   `docs/functions/03-validator.md`; both follow the code (see `update-documents.md`).
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-08*
 *Areas: annotate4j-classfile*
