@@ -50,6 +50,22 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String AMBIGUOUS_RESOLUTION = "E-AMBIGUOUS-RESOLUTION";
     /** A virtual invocation selects another method on a run-time class of the space after the renaming (section 4.4.6 of the plan). */
     public static final String SELECTION_CHANGED = "E-SELECTION-CHANGED";
+    /** A string constant, or the string value of an annotation, spells the old name of a renamed class and is left as it is. */
+    public static final String STRING_OLD_NAME = "W-STRING-OLD-NAME";
+    /** A service file of {@code META-INF/services} names a renamed class in its name or in its content; it is not rewritten. */
+    public static final String SERVICE_FILE = "W-SERVICE-FILE";
+    /** The {@code Main-Class} of the manifest names a renamed class; the manifest is not rewritten. */
+    public static final String MANIFEST_MAIN_CLASS = "W-MANIFEST-MAIN-CLASS";
+    /** An attribute of the manifest names a renamed class; the manifest is not rewritten. */
+    public static final String MANIFEST_REFERENCE = "W-MANIFEST-REFERENCE";
+    /** A resource names a renamed class; the resource is not rewritten. */
+    public static final String RESOURCE_OLD_NAME = "W-RESOURCE-OLD-NAME";
+    /** A package directive of a module descriptor — {@code exports}, {@code opens}, {@code ModulePackages} — names a package the renaming moves a class out of or into; it is not rewritten. */
+    public static final String MODULE_DESCRIPTOR = "W-MODULE-DESCRIPTOR";
+    /** The renaming changes a versioned class file of an output whose manifest does not say {@code Multi-Release: true}. */
+    public static final String MR_MANIFEST = "W-MR-MANIFEST";
+    /** A text the renaming only inspects — a manifest it can not read — is not read by the parser it was given to. */
+    public static final String UNPARSABLE_RESOURCE = "W-UNPARSABLE-TEXT";
 
     /** The level of a problem. */
     public enum Severity {
