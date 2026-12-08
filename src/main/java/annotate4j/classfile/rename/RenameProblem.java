@@ -34,6 +34,10 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String UTF8_TOO_LONG = "E-UTF8-TOO-LONG";
     /** A text a site of a changed file holds as a descriptor or a signature, which the grammar of its kind does not read. */
     public static final String UNPARSABLE_TEXT = "E-UNPARSABLE-TEXT";
+    /** A name the mechanism does not give: a module descriptor is never renamed. */
+    public static final String RESERVED_NAME = "E-RESERVED-NAME";
+    /** Something outside the class files finds the class by its name: a serialized stream names a {@code Serializable} class by its name. */
+    public static final String LOOKED_UP_BY_NAME = "W-LOOKED-UP-BY-NAME";
 
     /** The level of a problem. */
     public enum Severity {
