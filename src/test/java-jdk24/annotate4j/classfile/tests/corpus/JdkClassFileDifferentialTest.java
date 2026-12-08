@@ -38,6 +38,9 @@ import java.util.Map;
  * <pre>
  * mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
  * </pre>
+ * The test runs twice: over the files of the corpus, and over the files the renaming of
+ * every class of the corpus writes ({@link RenamedCorpus}, plan task 5.7) — the JDK parser
+ * reads the files the renaming wrote, a pool entry the renaming added among them.
  *
  * @author Eugene Savin
  */
@@ -48,9 +51,18 @@ public class JdkClassFileDifferentialTest {
 
     @Test
     public void theModelAgreesWithTheJdkParserOnEveryCorpusFile() throws Exception {
+        compareAll("corpus", Corpus.files());
+    }
+
+    @Test
+    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedCorpus() throws Exception {
+        compareAll("renamed", RenamedCorpus.files());
+    }
+
+    private static void compareAll(String what, List<Corpus.CorpusFile> corpus) {
         List<String> differences = new ArrayList<>();
         int files = 0;
-        for (Corpus.CorpusFile file : Corpus.files()) {
+        for (Corpus.CorpusFile file : corpus) {
             files++;
             try {
                 compare(file, differences);
@@ -59,12 +71,12 @@ public class JdkClassFileDifferentialTest {
                 differences.add(file.describe() + ": the comparison threw " + e);
             }
         }
-        System.out.println("[differential] " + files + " corpus files compared with the java.lang.classfile reading: "
+        System.out.println("[differential] " + files + " " + what + " files compared with the java.lang.classfile reading: "
                 + differences.size() + " differences");
-        Assert.assertTrue(files > 1000, "the corpus must not be empty, it held " + files + " files");
+        Assert.assertTrue(files > 1000, "the " + what + " corpus must not be empty, it held " + files + " files");
         String reported = String.join("\n", differences.subList(0, Math.min(differences.size(), MAX_REPORTED)));
-        Assert.assertTrue(differences.isEmpty(), differences.size() + " of " + files
-                + " corpus files differ from the java.lang.classfile reading:\n" + reported);
+        Assert.assertTrue(differences.isEmpty(), differences.size() + " of " + files + " " + what
+                + " files differ from the java.lang.classfile reading:\n" + reported);
     }
 
     private static void compare(Corpus.CorpusFile file, List<String> differences) throws Exception {
