@@ -1,5 +1,9 @@
 package annotate4j.classfile.rename;
 
+import annotate4j.classfile.ClassFileFixtures;
+import annotate4j.classfile.JarFixtures;
+import annotate4j.classfile.link.ExternalDeclarationProvider;
+import annotate4j.classfile.link.FixedExternals;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.structure.ClassFile;
@@ -9,6 +13,8 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -323,12 +329,400 @@ public class MemberRenameTest {
                 "the field of a constant of an enumeration: " + constant.check().problems());
     }
 
+    // ---- (b) the physical declarations of a multi-release class ----
+
+    @Test
+    public void testAPrivateMethodOfAMultiReleaseClassIsRenamedByItsFile() throws Exception {
+        Path base = ClassFileFixtures.compileDirectory(Map.of(
+                "p/A.java", """
+                        package p;
+
+                        public class A {
+                            private int helper(int x) {
+                                return x + 1;
+                            }
+
+                            public int run(int x) {
+                                return helper(x);
+                            }
+                        }
+                        """), "--release", "8");
+        Path nine = ClassFileFixtures.compileDirectory(Map.of(
+                "p/A.java", """
+                        package p;
+
+                        public class A {
+                            private int helper(int x) {
+                                return x + 2;
+                            }
+
+                            public int run(int x) {
+                                return helper(x);
+                            }
+                        }
+                        """), "--release", "9", "-cp", base.toString());
+        Path jar = Files.write(Files.createTempDirectory("rename-mr").resolve("mr.jar"),
+                JarFixtures.jar()
+                        .add(JarFixtures.file("META-INF/MANIFEST.MF", JarFixtures.manifest("Multi-Release: true")))
+                        .addAll(JarFixtures.classFiles(base))
+                        .addAll(JarFixtures.versionedClassFiles(nine, 9))
+                        .bytes());
+        ClassSpace space = RenameFixtures.load(jar);
+        Assert.assertEquals(space.node("p/A").files().size(), 2, "the base file and the file of version 9");
+        ClassFileEntry baseFile = space.node("p/A").files().get(0);
+        ClassFileEntry versioned = space.node("p/A").files().get(1);
+        Assert.assertEquals(baseFile.version(), 0, "the base file");
+        Assert.assertEquals(versioned.version(), 9, "the file of version 9");
+        // the request for one file renames the declaration of that file alone
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod(baseFile, "helper", "(I)I", "adjustedBase");
+        renamer.renameMethod(versioned, "helper", "(I)I", "adjustedNine");
+        RenameReport report = renamer.check();
+        Assert.assertFalse(report.hasErrors(), "the report has errors: " + report.problems());
+        Assert.assertEquals(renamesOf(report),
+                List.of("p/A@base#adjustedBase:(I)I", "p/A@9#adjustedNine:(I)I"),
+                "the two declarations, each named by its file");
+        renamer.apply();
+        Assert.assertTrue(hasMethodNamed(baseFile, "adjustedBase"), "the base file declares the first name");
+        Assert.assertTrue(hasMethodNamed(versioned, "adjustedNine"), "the file of version 9 declares the second name");
+        Assert.assertFalse(hasMethodNamed(baseFile, "helper") || hasMethodNamed(versioned, "helper"),
+                "no file declares the old name");
+        // the field is one member: the request for it renames it in every file
+        ClassSpace fieldSpace = RenameFixtures.space(Map.of(
+                "p/F.java", """
+                        package p;
+
+                        public class F {
+                            private int count;
+                        }
+                        """), "--release", "8");
+        Renamer fields = new Renamer(fieldSpace, RenameOptions.defaults());
+        fields.renameField("p/F", "count", "I", "tally");
+        Assert.assertFalse(fields.check().hasErrors(), "the field: " + fields.check().problems());
+        fields.apply();
+        Assert.assertTrue(hasFieldNamed(fieldSpace, "p/F", "tally"), "the field is renamed");
+    }
+
+    @Test
+    public void testARequestThatNamesADivergingMemberWithoutItsFileIsRefused() throws Exception {
+        Path base = ClassFileFixtures.compileDirectory(Map.of(
+                "p/A.java", """
+                        package p;
+
+                        public class A {
+                            private int helper(int x) {
+                                return x + 1;
+                            }
+                        }
+                        """), "--release", "8");
+        Path nine = ClassFileFixtures.compileDirectory(Map.of(
+                "p/A.java", """
+                        package p;
+
+                        public class A {
+                            public int helper(int x) {
+                                return x + 1;
+                            }
+                        }
+                        """), "--release", "9", "-cp", base.toString());
+        Path jar = Files.write(Files.createTempDirectory("rename-mr").resolve("mr.jar"),
+                JarFixtures.jar()
+                        .add(JarFixtures.file("META-INF/MANIFEST.MF", JarFixtures.manifest("Multi-Release: true")))
+                        .addAll(JarFixtures.classFiles(base))
+                        .addAll(JarFixtures.versionedClassFiles(nine, 9))
+                        .bytes());
+        ClassSpace space = RenameFixtures.load(jar);
+        // the files of the class declare the member differently: the unrefined request is refused (decision D15)
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod("p/A", "helper", "(I)I", "adjusted");
+        List<String> codes = RenameFixtures.codes(renamer.check());
+        Assert.assertTrue(codes.contains("E-MR-DIVERGES"), "the member the files declare differently: " + codes);
+        // the request for one file goes through
+        Renamer refined = new Renamer(space, RenameOptions.defaults());
+        refined.renameMethod(space.node("p/A").files().get(0), "helper", "(I)I", "adjustedBase");
+        Assert.assertFalse(refined.check().hasErrors(), "the declaration of one file: " + refined.check().problems());
+    }
+
+    // ---- (d) the method of a class outside the space that the family overrides ----
+
+    @Test
+    public void testAFamilyThatOverridesAMethodOfThePlatformIsRefused() throws IOException {
+        ClassSpace space = RenameFixtures.space(Map.of(
+                "p/P.java", """
+                        package p;
+
+                        public class P implements Comparable<P> {
+                            public int compareTo(P other) {
+                                return 0;
+                            }
+                        }
+                        """,
+                "p/Q.java", """
+                        package p;
+
+                        public class Q extends P {
+                            public int compareTo(P other) {
+                                return -1;
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod("p/P", "compareTo", "(Lp/P;)I", "order");
+        List<String> codes = RenameFixtures.codes(renamer.check());
+        Assert.assertTrue(codes.contains("E-EXTERNAL-OVERRIDE"),
+                "the family overrides compareTo of java/lang/Comparable: " + codes);
+        // a private method that shares the name and the descriptor of a method of the platform is alone
+        ClassSpace alone = RenameFixtures.space(Map.of(
+                "p/R.java", """
+                        package p;
+
+                        public class R {
+                            private int compareTo(R other) {
+                                return 0;
+                            }
+
+                            public int use(R other) {
+                                return compareTo(other);
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer private_ = new Renamer(alone, RenameOptions.defaults());
+        private_.renameMethod("p/R", "compareTo", "(Lp/R;)I", "order");
+        Assert.assertFalse(private_.check().hasErrors(),
+                "a private method overrides nothing: " + private_.check().problems());
+    }
+
+    // ---- (h) what the provider does not know ----
+
+    @Test
+    public void testAnAncestorTheProviderDoesNotKnowIsReported() throws Exception {
+        // the superclass of the class is a class the provider does not know: whether it declares the method
+        // the family would override can not be told
+        Path base = ClassFileFixtures.compileDirectory(Map.of(
+                "outside/Base.java", """
+                        package outside;
+
+                        public class Base {
+                            public int run(int x) {
+                                return x;
+                            }
+                        }
+                        """), "--release", "8");
+        Path classes = ClassFileFixtures.compileDirectory(Map.of(
+                "p/S.java", """
+                        package p;
+
+                        public class S extends outside.Base {
+                            public int run(int x) {
+                                return x + 1;
+                            }
+
+                            public int call(int x) {
+                                return run(x);
+                            }
+                        }
+                        """), "--release", "8", "-cp", base.toString());
+        // the space holds the class of the space alone: its superclass is outside and unknown
+        Path jar = Files.write(Files.createTempDirectory("rename-unknown").resolve("u.jar"),
+                JarFixtures.jar().addAll(JarFixtures.classFiles(classes)).bytes());
+        ClassSpace space = RenameFixtures.load(jar);
+        ExternalDeclarationProvider externals = FixedExternals.of();        // knows nothing
+        Renamer renamer = new Renamer(space, RenameOptions.defaults(), externals);
+        renamer.renameMethod("p/S", "run", "(I)I", "execute");
+        List<String> codes = RenameFixtures.codes(renamer.check());
+        Assert.assertTrue(codes.contains("W-EXTERNAL-UNKNOWN"),
+                "the ancestor outside.Base is unknown to the provider: " + codes);
+        Assert.assertFalse(renamer.check().hasErrors(), "a warning does not block: " + codes);
+        // with strictExternal(true) the warning is an error
+        Renamer strict = new Renamer(space, RenameOptions.defaults().strictExternal(true), externals);
+        strict.renameMethod("p/S", "run", "(I)I", "execute");
+        Assert.assertTrue(RenameFixtures.codes(strict.check()).contains("E-UNKNOWN-TARGET") == false
+                && RenameFixtures.codes(strict.check()).stream().anyMatch(code -> code.equals("W-EXTERNAL-UNKNOWN"))
+                && strict.check().hasErrors(), "strictExternal makes the unknown an error: " + strict.check().problems());
+    }
+
+    // ---- (i) the field that shadows, and the reference it retargets ----
+
+    @Test
+    public void testTheFieldTheRenamingRetargetsIsRefusedAndTheSafeShadowingIsAWarning() throws IOException {
+        // Base.x and Sub.y: the reference Sub.x resolves to Base.x; renamed to y it resolves to Sub.y
+        ClassSpace retargeted = RenameFixtures.space(Map.of(
+                "p/Base.java", """
+                        package p;
+
+                        public class Base {
+                            public int x;
+                        }
+                        """,
+                "p/Sub.java", """
+                        package p;
+
+                        public class Sub extends p.Base {
+                            public int y;
+                        }
+                        """,
+                "p/Use.java", """
+                        package p;
+
+                        public class Use {
+                            public int read(p.Sub sub) {
+                                return sub.x;
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer renamer = new Renamer(retargeted, RenameOptions.defaults());
+        renamer.renameField("p/Base", "x", "I", "y");
+        List<String> codes = RenameFixtures.codes(renamer.check());
+        Assert.assertTrue(codes.contains("E-RESOLUTION-CHANGED"),
+                "the reference Sub.x would resolve to Sub.y: " + codes);
+        // a shadowing that retargets nothing is a warning
+        ClassSpace shadowed = RenameFixtures.space(Map.of(
+                "p/Base.java", """
+                        package p;
+
+                        public class Base {
+                            public int x;
+                        }
+                        """,
+                "p/Sub.java", """
+                        package p;
+
+                        public class Sub extends p.Base {
+                            public int y;
+
+                            public int read() {
+                                return y;
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer safe = new Renamer(shadowed, RenameOptions.defaults());
+        safe.renameField("p/Sub", "y", "I", "x");
+        RenameReport report = safe.check();
+        Assert.assertFalse(report.hasErrors(), "the safe shadowing: " + report.problems());
+        Assert.assertTrue(RenameFixtures.codes(report).contains("W-SHADOWED-FIELD"),
+                "the field shadows the field of its ancestor: " + report.problems());
+        safe.apply();
+        // the reference of read() follows the field
+        Assert.assertTrue(methodBodyNames(RenameFixtures.entry(shadowed, "p/Sub").classFile(), "read", "x"),
+                "the reference names the new name");
+        // the name and the descriptor of a field of the same class is taken
+        ClassSpace sameClass = RenameFixtures.space(Map.of(
+                "p/T.java", """
+                        package p;
+
+                        public class T {
+                            public int one;
+                            public int two;
+                        }
+                        """), "--release", "8");
+        Renamer collision = new Renamer(sameClass, RenameOptions.defaults());
+        collision.renameField("p/T", "one", "I", "two");
+        Assert.assertTrue(RenameFixtures.codes(collision.check()).contains("E-NAME-TAKEN"),
+                "the name and descriptor of a field of the same class: " + collision.check().problems());
+    }
+
+    // ---- (k) the selection and the candidates the renaming keeps, or refuses ----
+
+    @Test
+    public void testTheSelectionOfASuperclassMethodFollowsTheInterfaceMethod() throws IOException {
+        // the invocation of I.m on a C selects Base.m: renaming Base.m brings I.m with it, and the selection is kept
+        ClassSpace space = RenameFixtures.space(Map.of(
+                "p/Base.java", """
+                        package p;
+
+                        public class Base {
+                            public void m() {
+                            }
+                        }
+                        """,
+                "p/I.java", """
+                        package p;
+
+                        public interface I {
+                            void m();
+                        }
+                        """,
+                "p/C.java", """
+                        package p;
+
+                        public class C extends p.Base implements p.I {
+                        }
+                        """,
+                "p/Use.java", """
+                        package p;
+
+                        public class Use {
+                            public void go(p.I i) {
+                                i.m();
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod("p/Base", "m", "()V", "n");
+        RenameReport report = renamer.check();
+        Assert.assertFalse(report.hasErrors(), "the selection is kept: " + report.problems());
+        Assert.assertEquals(new java.util.HashSet<String>(renamesOf(report)),
+                new java.util.HashSet<String>(List.of("p/Base#n:()V", "p/I#n:()V")),
+                "the superclass method and the interface method it is selected for");
+        renamer.apply();
+        // the reference of go() names the new name, and the invocation runs
+        Assert.assertTrue(methodBodyNames(RenameFixtures.entry(space, "p/Use").classFile(), "go", "n"),
+                "the reference names the new name");
+        Assert.assertTrue(hasMethodNamed(space, "p/Base", "n") && hasMethodNamed(space, "p/I", "n"),
+                "the declarations have the new name");
+    }
+
+    @Test
+    public void testACandidateSetThatARefusalCanNotKeepIsRefused() throws IOException {
+        // J.compareTo and the compareTo of java/lang/Comparable are the candidates of one reference:
+        // renaming J.compareTo would leave the outside candidate under its name, and the set is not kept whole
+        ClassSpace space = RenameFixtures.space(Map.of(
+                "p/J.java", """
+                        package p;
+
+                        public interface J {
+                            int compareTo(Object other);
+                        }
+                        """,
+                "p/I.java", """
+                        package p;
+
+                        public interface I extends p.J, Comparable<Object> {
+                        }
+                        """,
+                "p/Use.java", """
+                        package p;
+
+                        public class Use {
+                            public int go(p.I i, Object other) {
+                                return i.compareTo(other);
+                            }
+                        }
+                        """), "--release", "8");
+        // the reference of go() has both as its candidates: the linker says so
+        ClassFileEntry use = RenameFixtures.entry(space, "p/Use");
+        boolean candidates = space.linker().resolutions(use).stream()
+                .anyMatch(resolution -> resolution.status() == annotate4j.classfile.link.Resolution.Status.CANDIDATES
+                        && resolution.targets().size() == 2);
+        Assert.assertTrue(candidates, "the reference has two candidates: one of the space and one outside it");
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod("p/J", "compareTo", "(Ljava/lang/Object;)I", "order");
+        List<String> codes = RenameFixtures.codes(renamer.check());
+        Assert.assertTrue(codes.contains("E-AMBIGUOUS-RESOLUTION"),
+                "the candidate outside the space can not be renamed: " + codes);
+    }
+
     // ---- helpers ----
 
     /** Whether the class declares a method under the name, whatever descriptor. */
     static boolean hasMethodNamed(ClassSpace space, String binaryName, String name) {
-        for (Method method : members(space, binaryName).getMethodList()) {
-            if (name.equals(methodName(space, binaryName, method))) {
+        return hasMethodNamed(RenameFixtures.entry(space, binaryName), name);
+    }
+
+    /** Whether the class file declares a method under the name, whatever descriptor. */
+    static boolean hasMethodNamed(ClassFileEntry entry, String name) {
+        for (Method method : entry.classFile().getMethodList()) {
+            if (name.equals(EditPlan.text(entry.classFile().getConstantPoolList(), method.getNameIndex() & 0xFFFF))) {
                 return true;
             }
         }

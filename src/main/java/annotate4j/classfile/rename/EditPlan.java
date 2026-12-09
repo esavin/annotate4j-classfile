@@ -206,7 +206,7 @@ final class EditPlan {
         // the names of the members: the declarations, the elements of the annotations, and the references —
         // what each wants, and the copies of the NameAndType entries the consumers of one entry disagree on
         List<NameAndTypeCopy> natCopies = new ArrayList<NameAndTypeCopy>();
-        memberWishes(entry, sites, all, positions, pool, names, members, wishes, natCopies);
+        memberWishes(linker, entry, sites, all, positions, pool, names, members, wishes, natCopies);
         // the entries that can be changed in place are decided first, so that a copy is interned into the final
         // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
         // about to say something else is not the entry of the text it still says
@@ -291,10 +291,10 @@ final class EditPlan {
      * {@code CONSTANT_NameAndType_info} entries — the name entry of one all its consumers
      * want alike is wished for, one the consumers disagree on is copied.
      */
-    private static void memberWishes(ClassFileEntry entry, FileSites sites, List<ReferenceSite> all,
-                                     Map<ReferenceSite, Integer> positions, List<ConstantPoolItem> pool,
-                                     ClassRenames names, MemberRenames members, Map<Integer, List<Texts.Wish>> wishes,
-                                     List<NameAndTypeCopy> natCopies) {
+    private static void memberWishes(annotate4j.classfile.link.Linker linker, ClassFileEntry entry, FileSites sites,
+                                     List<ReferenceSite> all, Map<ReferenceSite, Integer> positions,
+                                     List<ConstantPoolItem> pool, ClassRenames names, MemberRenames members,
+                                     Map<Integer, List<Texts.Wish>> wishes, List<NameAndTypeCopy> natCopies) {
         // the declarations, and the elements of the annotations
         for (int position = 0; position < all.size(); position++) {
             ReferenceSite site = all.get(position);
@@ -312,6 +312,11 @@ final class EditPlan {
             }
         }
         // the NameAndType entries: the name each consumer wants
+        Map<Integer, List<List<MemberKey>>> targetsByPoolIndex = new HashMap<Integer, List<List<MemberKey>>>();
+        for (annotate4j.classfile.link.Resolution resolution : linker.resolutions(entry)) {
+            targetsByPoolIndex.computeIfAbsent(resolution.poolIndex(), key -> new ArrayList<List<MemberKey>>())
+                    .add(resolution.targets());
+        }
         for (int i = 0; i < pool.size(); i++) {
             if (!(pool.get(i) instanceof annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair)) {
                 continue;
@@ -323,7 +328,7 @@ final class EditPlan {
             }
             Map<String, ReferenceSite> wanted = new LinkedHashMap<String, ReferenceSite>();
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex);
                 if (name == null) {
                     name = current;         // the consumer keeps the member under its name
                 }
@@ -350,7 +355,7 @@ final class EditPlan {
             }
             String finalDescriptor = Descriptors.rewrite(descriptor, names.function()).orElse(descriptor);
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex);
                 if (name != null && !name.equals(current)) {
                     natCopies.add(new NameAndTypeCopy(positions.get(consumer), natIndex, name, finalDescriptor));
                 }
@@ -377,15 +382,19 @@ final class EditPlan {
      */
     private static String consumerName(ClassFileEntry entry, List<ConstantPoolItem> pool, ReferenceSite consumer,
                                        annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair,
-                                       MemberRenames members) {
+                                       MemberRenames members, Map<Integer, List<List<MemberKey>>> targetsByPoolIndex) {
         String name = text(pool, pair.getNameIndex() & 0xFFFF);
         String descriptor = text(pool, pair.getDescriptorIndex() & 0xFFFF);
         if (name == null || descriptor == null) {
             return null;
         }
         if (consumer.owner() instanceof annotate4j.classfile.structure.constantpool.CommonRefInfo reference) {
-            String owner = className(pool, reference.getClassIndex());
-            return owner == null ? null : members.afterReference(owner, name, descriptor);
+            int position = positionOf(pool, reference);
+            if (position == 0) {
+                return null;
+            }
+            List<List<MemberKey>> targets = targetsByPoolIndex.get(position);
+            return targets == null ? null : members.afterReference(targets);
         }
         if (consumer.owner() instanceof annotate4j.classfile.structure.attribute.EnclosingMethodAttribute enclosing) {
             String owner = className(pool, enclosing.getClassIndex());
@@ -476,6 +485,16 @@ final class EditPlan {
             return null;
         }
         return text(pool, classInfo.getNameIndex() & 0xFFFF);
+    }
+
+    /** The position of the entry in the pool, from 1, or 0 when the pool holds none there. */
+    private static int positionOf(List<ConstantPoolItem> pool, ConstantPoolItem item) {
+        for (int i = 0; i < pool.size(); i++) {
+            if (pool.get(i) == item) {
+                return i + 1;
+            }
+        }
+        return 0;
     }
 
     /**

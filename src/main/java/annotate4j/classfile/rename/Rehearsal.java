@@ -128,7 +128,7 @@ final class Rehearsal {
      * classes written into its descriptor —, its descriptor with the renamed classes
      * written into it, and its name under the name the renaming gives it.
      */
-    static UnaryOperator<MemberKey> members(ClassRenames names, MemberRenames renames) {
+    static LinkSnapshot.MemberMapping members(ClassRenames names, MemberRenames renames) {
         if (renames == null || renames.keys().isEmpty()) {
             return classesOnly(names);
         }
@@ -136,11 +136,14 @@ final class Rehearsal {
     }
 
     /** What every member becomes when only the classes are renamed: the name is what it was. */
-    private static UnaryOperator<MemberKey> classesOnly(ClassRenames names) {
-        return key -> {
-            MemberKey renamed = MemberKey.of(owner(key.owner(), names), key.name(),
-                    Descriptors.rewrite(key.descriptor(), names.function()).orElse(key.descriptor()));
-            return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
+    private static LinkSnapshot.MemberMapping classesOnly(ClassRenames names) {
+        return new LinkSnapshot.MemberMapping() {
+            @Override
+            public MemberKey map(MemberKey key, annotate4j.classfile.link.SiteRef site, int runtime) {
+                MemberKey renamed = MemberKey.of(owner(key.owner(), names), key.name(),
+                        Descriptors.rewrite(key.descriptor(), names.function()).orElse(key.descriptor()));
+                return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
+            }
         };
     }
 

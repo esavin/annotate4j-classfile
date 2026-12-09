@@ -3,8 +3,8 @@ package annotate4j.classfile.rename;
 import annotate4j.classfile.link.LinkSnapshot;
 import annotate4j.classfile.link.Linker;
 import annotate4j.classfile.link.MemberKey;
-import annotate4j.classfile.link.Resolution;
 import annotate4j.classfile.link.ResolutionState;
+import annotate4j.classfile.link.SiteRef;
 import annotate4j.classfile.utils.Descriptors;
 
 import java.util.ArrayList;
@@ -34,15 +34,15 @@ final class MemberRenames {
     /** The new name of the members one file of a multi-release class renames, by their physical key. */
     private final Map<MemberKey, String> physical;
     /**
-     * The final name of every member reference of the space that follows a renamed member,
-     * by the symbolic key of the reference: {@code owner#name:descriptor}. A reference
-     * follows the rename when every resolution it has in every view resolves to members
-     * of one family; a reference the views resolve differently, or to members the
-     * renaming does not rename, keeps its name.
+     * The name every resolution of one reference takes, by the place of the reference and
+     * the runtime of the view that resolved it: the reference at one place may resolve to
+     * the member of another file of its class in another view, and the views of
+     * a physically renamed member take different names.
      */
-    private final Map<MemberKey, String> references;
+    private final Map<Place, String> references;
 
-    private MemberRenames(Map<MemberKey, String> logical, Map<MemberKey, String> physical, Map<MemberKey, String> references) {
+    private MemberRenames(Map<MemberKey, String> logical, Map<MemberKey, String> physical,
+                          Map<Place, String> references) {
         this.logical = Map.copyOf(logical);
         this.physical = Map.copyOf(physical);
         this.references = Map.copyOf(references);
@@ -55,10 +55,9 @@ final class MemberRenames {
 
     /**
      * The map of the renames the requests make: the names of the families, the names of
-     * the physical declarations, and the names the references follow. A reference follows
-     * the rename when every view that resolves it resolves it to members of one family —
-     * a reference the views resolve differently, or that a view does not resolve at all,
-     * keeps its name.
+     * the physical declarations, and the name every resolution of every reference of the
+     * space takes — the name of the member the view resolves the reference to, when that
+     * member is renamed.
      *
      * @param logical  the new name of every renamed member, by its logical key
      * @param physical the new name of every member one file renames, by its physical key
@@ -66,18 +65,12 @@ final class MemberRenames {
      * @return the map
      */
     static MemberRenames of(Map<MemberKey, String> logical, Map<MemberKey, String> physical, Linker linker) {
-        Map<MemberKey, String> references = new LinkedHashMap<MemberKey, String>();
+        Map<Place, String> references = new LinkedHashMap<Place, String>();
         if (!logical.isEmpty() || !physical.isEmpty()) {
-            Map<MemberKey, List<String>> perReference = new LinkedHashMap<MemberKey, List<String>>();
             for (ResolutionState state : linker.snapshot().resolutions()) {
-                MemberKey symbolic = MemberKey.of(state.owner(), state.name(), state.descriptor());
                 String name = finalName(state.targets(), logical, physical);
-                perReference.computeIfAbsent(symbolic, key -> new ArrayList<String>()).add(name);
-            }
-            for (Map.Entry<MemberKey, List<String>> reference : perReference.entrySet()) {
-                java.util.Set<String> names = new java.util.LinkedHashSet<String>(reference.getValue());
-                if (names.size() == 1 && names.iterator().next() != null) {
-                    references.put(reference.getKey(), names.iterator().next());
+                if (name != null) {
+                    references.put(new Place(state.site(), state.runtime()), name);
                 }
             }
         }
@@ -135,19 +128,6 @@ final class MemberRenames {
     }
 
     /**
-     * The name a member reference follows: the new name of the member every view resolves
-     * it to, or {@code null} when the reference keeps its name.
-     *
-     * @param owner      the binary name of the class the reference names
-     * @param name       the name the reference spells
-     * @param descriptor the descriptor the reference spells
-     * @return the new name, or {@code null}
-     */
-    String afterReference(String owner, String name, String descriptor) {
-        return references.get(MemberKey.of(owner, name, descriptor));
-    }
-
-    /**
      * The members of the map, by their logical key, in the order the requests and the
      * families gave.
      *
@@ -161,56 +141,94 @@ final class MemberRenames {
     }
 
     /**
+     * The name the member reference takes: the one name the targets of its resolutions
+     * take in every view that selects its file, or {@code null} when the reference keeps
+     * its name — a view that resolves it to nothing, or to members that disagree.
+     *
+     * @param targetsPerView the targets of the resolution of the reference, one list per view
+     * @return the new name, or {@code null}
+     */
+    String afterReference(List<List<MemberKey>> targetsPerView) {
+        String name = null;
+        for (List<MemberKey> targets : targetsPerView) {
+            String one = finalName(targets, logical, physical);
+            if (one == null) {
+                return null;
+            }
+            if (name == null) {
+                name = one;
+            } else if (!name.equals(one)) {
+                return null;
+            }
+        }
+        return targetsPerView.isEmpty() ? null : name;
+    }
+
+    /**
      * The state of every reference the renaming expects: the snapshot before the renaming
-     * with the classes, the descriptors and the names of the members mapped.
+     * with the classes, the descriptors and the names of the members mapped. The mapping
+     * is asked of every key of the snapshot: a declaration by its key, a reference by the
+     * place it stands at and the view that resolved it.
      *
      * @param classes the final names of the classes
      * @return the mapping of every member
      */
-    UnaryOperator<MemberKey> mapper(ClassRenames classes) {
-        return key -> {
-            String owner = ownerAfter(key.owner(), classes);
-            String descriptor = Descriptors.rewrite(key.descriptor(), classes.function()).orElse(key.descriptor());
-            String name = nameAfter(key);
-            MemberKey renamed = MemberKey.of(owner, name, descriptor);
-            return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
-        };
-    }
-
-    /** The name a member key takes in the expected state: a declaration by its family, a reference by the resolutions it had. */
-    private String nameAfter(MemberKey key) {
-        if (key.isPhysical()) {
-            String name = physical.get(key);
-            if (name != null) {
-                return name;
-            }
-        }
-        String name = logical.get(key.logical());
-        if (name != null) {
-            return name;
-        }
-        // a reference: the name every resolution of the space before the renaming took the reference to
-        String reference = references.get(key.logical());
-        return reference == null ? key.name() : reference;
-    }
-
-    private static String ownerAfter(String owner, ClassRenames classes) {
-        if (owner.startsWith("[")) {
-            return Descriptors.rewrite(owner, classes.function()).orElse(owner);
-        }
-        return classes.after(owner);
+    LinkSnapshot.MemberMapping mapper(ClassRenames classes) {
+        return new Mapping(classes);
     }
 
     /**
-     * The old keys of the renames, in the order of the requests and of the families: the
-     * key of every member the set renames, logical or physical as the request addressed it.
-     *
-     * @return the keys
+     * The mapping of the members: a declaration by its key, a reference by its place and
+     * its view, every name under the classes it becomes and the descriptors they become.
      */
-    List<MemberKey> olds() {
-        List<MemberKey> olds = new ArrayList<MemberKey>();
-        olds.addAll(logical.keySet());
-        olds.addAll(physical.keySet());
-        return olds;
+    private final class Mapping implements LinkSnapshot.MemberMapping {
+
+        private final ClassRenames classes;
+
+        Mapping(ClassRenames classes) {
+            this.classes = classes;
+        }
+
+        @Override
+        public MemberKey map(MemberKey key, SiteRef site, int runtime) {
+            String name = MemberRenames.this.after(key);
+            if (name == null) {
+                name = key.name();
+            }
+            return shaped(key, name);
+        }
+
+        @Override
+        public MemberKey mapReference(MemberKey symbolic, SiteRef site, int runtime) {
+            String name = references.get(new Place(site, runtime));
+            if (name == null) {
+                // a reference the views resolve alike follows the rename of the member it names —
+                // a declaration whose logical member is renamed, whatever file of its class
+                name = logical.get(symbolic);
+            }
+            if (name == null) {
+                name = symbolic.name();
+            }
+            return shaped(symbolic, name);
+        }
+
+        /** The key under the owner and the descriptor the classes become, with the file the key keeps. */
+        private MemberKey shaped(MemberKey key, String name) {
+            String owner = ownerAfter(key.owner());
+            String descriptor = Descriptors.rewrite(key.descriptor(), classes.function()).orElse(key.descriptor());
+            MemberKey renamed = MemberKey.of(owner, name, descriptor);
+            return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
+        }
+
+        private String ownerAfter(String owner) {
+            if (owner.startsWith("[")) {
+                return Descriptors.rewrite(owner, classes.function()).orElse(owner);
+            }
+            return classes.after(owner);
+        }
+    }
+
+    /** The place of a resolution: the site of the reference, and the runtime of the view that resolved it. */
+    private record Place(SiteRef site, int runtime) {
     }
 }

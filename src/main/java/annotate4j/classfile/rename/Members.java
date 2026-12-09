@@ -153,21 +153,17 @@ final class Members {
                     node == null ? request.target() : ReferenceSite.where(node.files().get(0))));
             return;
         }
-        LogicalMember member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request,
-                problems);
-        if (member == null) {
-            return;
-        }
-        Declaration declaration = member.declarations().get(0);
+        LogicalMember member = null;
         if (request.version() != MemberKey.LOGICAL) {
-            Declaration addressed = addressed(member.declarations(), request.version(), request.owner(),
-                    "the method " + request.name() + ":" + request.descriptor(), request, problems);
+            // the request for one file: the declaration of that file, whether or not the views of the class agree
+            Declaration addressed = addressedDeclaration(linker, request.owner(), request.name(), request.descriptor(),
+                    request.version(), "the method " + request.name() + ":" + request.descriptor(), request, problems);
             if (addressed == null) {
                 return;
             }
             if (!addressed.has(AccessFlags.PRIVATE) && !addressed.has(AccessFlags.STATIC)) {
                 problems.add(new RenameProblem(RenameProblem.UNKNOWN_TARGET, RenameProblem.Severity.ERROR,
-                        "the method " + described(member) + " is not static and not private in the file the request"
+                        "the method " + addressed.key() + " is not static and not private in the file the request"
                                 + " addresses: a method a virtual machine looks up in a hierarchy is renamed by the"
                                 + " request for the member, not by the request for one file; asked by "
                                 + request.described(), at(addressed)));
@@ -179,12 +175,19 @@ final class Members {
                     request.newName(), request, addressed));
             return;
         }
+        member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request, problems);
+        if (member == null) {
+            return;
+        }
+        Declaration declaration = member.declarations().get(0);
         reservedMethod(linker, request, declaration, problems);
         Set<MemberKey> family;
+        Map<MemberKey, String> reasons = new LinkedHashMap<MemberKey, String>();
         if (declaration.has(AccessFlags.PRIVATE) || declaration.has(AccessFlags.STATIC)) {
             family = Set.of(member.key());
         } else {
-            family = Families.family(linker, member.key(), Families.links(linker));
+            family = Families.family(linker, member.key(), Families.links(linker), reasons);
+            outsideFamily(linker, request, family, reasons, problems);
         }
         takenInFamily(linker, request.newName(), family, true, request, problems);
         outside(linker, options, request, family, problems);
@@ -192,17 +195,66 @@ final class Members {
         planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration));
     }
 
-    /** The declaration the request for one file addresses, when the file declares the member. */
-    private static Declaration addressed(List<Declaration> declarations, int version, String owner, String what,
-                                         Request request, List<RenameProblem> problems) {
-        for (Declaration declaration : declarations) {
-            if (declaration.entry().version() == version) {
-                return declaration;
+    /**
+     * A member of the family that is not of the space: the method of a class outside it
+     * that the closure brought in — a method a virtual invocation of the space selects for
+     * a member of the family, or a candidate of one of its sets. The renaming of the
+     * family would break the relation, and the mechanism refuses the request: what
+     * a selection brings is the override of the outside ({@code E-EXTERNAL-OVERRIDE}),
+     * what a candidate set brings is the set it can not keep whole
+     * ({@code E-AMBIGUOUS-RESOLUTION}).
+     */
+    private static void outsideFamily(Linker linker, Request request, Set<MemberKey> family,
+                                      Map<MemberKey, String> reasons, List<RenameProblem> problems) {
+        for (MemberKey key : family) {
+            String reason = reasons.get(key);
+            if (reason == null || reason.equals("request") || reason.equals("override")) {
+                continue;           // the members the closure found in the space, and the member the request named
+            }
+            if (linker.space().node(key.owner()) != null) {
+                continue;           // a class of the space: its members are renamed
+            }
+            if (reason.equals("candidate")) {
+                problems.add(new RenameProblem(RenameProblem.AMBIGUOUS_RESOLUTION, RenameProblem.Severity.ERROR,
+                        "the family of " + key + " holds the method that " + key.owner() + " declares, which is not of"
+                        + " the space: the reference that has it as one of its candidates names the set the virtual"
+                        + " machine chooses from arbitrarily, and renaming the family leaves the outside candidate"
+                        + " under its name — the set is not kept whole (the JVM specification, sections 5.4.3.3 and"
+                        + " 5.4.3.4); asked by " + request.described(), request.target()));
+            } else {
+                problems.add(new RenameProblem(RenameProblem.EXTERNAL_OVERRIDE, RenameProblem.Severity.ERROR,
+                        "the family of " + key + " holds the method that " + key.owner() + " declares, which is not of"
+                        + " the space: a virtual invocation of the space selects it for a member of the family, and"
+                        + " the renaming of the family would break the selection (the JVM specification, section"
+                        + " 5.4.6); asked by " + request.described(), request.target()));
+            }
+        }
+    }
+
+    /** The declaration the request for one file addresses: the file of that version of the class, whether or not the views agree. */
+    private static Declaration addressedDeclaration(Linker linker, String owner, String name, String descriptor,
+                                                    int version, String what, Request request,
+                                                    List<RenameProblem> problems) {
+        annotate4j.classfile.space.ClassNode node = linker.space().node(owner);
+        if (node == null) {
+            problems.add(new RenameProblem(RenameProblem.UNKNOWN_TARGET, RenameProblem.Severity.ERROR,
+                    "the space holds no class named " + owner + ", asked by " + request.described(), request.target()));
+            return null;
+        }
+        for (ClassFileEntry file : node.files()) {
+            if (file.version() == version) {
+                Declaration declared = linker.declaration(file, name, descriptor).orElse(null);
+                if (declared == null) {
+                    problems.add(new RenameProblem(RenameProblem.UNKNOWN_TARGET, RenameProblem.Severity.ERROR,
+                            "the file of the version " + version + " of " + owner + " declares no " + what + ", asked by "
+                                    + request.described(), request.target()));
+                }
+                return declared;
             }
         }
         problems.add(new RenameProblem(RenameProblem.UNKNOWN_TARGET, RenameProblem.Severity.ERROR,
-                "no file of the version " + version + " of " + owner + " declares " + what + ", asked by "
-                        + request.described(), request.target()));
+                "no file of the version " + version + " of " + owner + ", asked by " + request.described(),
+                request.target()));
         return null;
     }
 
@@ -249,15 +301,11 @@ final class Members {
 
     private static void planField(Linker linker, RenameOptions options, FieldRequest request, List<Planned> planned,
                                   List<RenameProblem> problems) {
-        LogicalMember member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request,
-                problems);
-        if (member == null) {
-            return;
-        }
-        Declaration declaration = member.declarations().get(0);
+        LogicalMember member = null;
         if (request.version() != MemberKey.LOGICAL) {
-            Declaration addressed = addressed(member.declarations(), request.version(), request.owner(),
-                    "the field " + request.name() + ":" + request.descriptor(), request, problems);
+            // the request for one file: the declaration of that file, whether or not the views of the class agree
+            Declaration addressed = addressedDeclaration(linker, request.owner(), request.name(), request.descriptor(),
+                    request.version(), "the field " + request.name() + ":" + request.descriptor(), request, problems);
             if (addressed == null) {
                 return;
             }
@@ -267,6 +315,11 @@ final class Members {
                     request.newName(), request, addressed));
             return;
         }
+        member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request, problems);
+        if (member == null) {
+            return;
+        }
+        Declaration declaration = member.declarations().get(0);
         reservedField(request, declaration, problems);
         Set<MemberKey> family = Set.of(member.key());
         takenInFamily(linker, request.newName(), family, false, request, problems);
@@ -430,8 +483,12 @@ final class Members {
     /**
      * The methods of the family that override, or that a virtual invocation of the space
      * selects as, a method of a class outside the space: the renaming of the family would
-     * break the relation, and the mechanism refuses it. A class of the chain nobody knows
-     * can declare anything: what the family would override there can not be told, and the
+     * break the relation, and the mechanism refuses it. The first version refuses
+     * conservatively: a class outside the space that declares a method of the name of the
+     * family — the method the family overrides, or the method of the bridge that delegates
+     * to it — is what the family is bound to, and the renaming of the name would leave the
+     * contract of the outside spelling the old name. A class of the chain nobody knows can
+     * declare anything: what the family would override there can not be told, and the
      * request is reported with {@code W-EXTERNAL-UNKNOWN} — an error with
      * {@code strictExternal(true)}.
      */
@@ -448,30 +505,34 @@ final class Members {
         List<RenameProblem> external = new ArrayList<RenameProblem>();
         List<RenameProblem> unknown = new ArrayList<RenameProblem>();
         for (RuntimeView view : linker.views()) {
-            for (String ancestor : Families.ancestors(linker, view, seed.owner())) {
+            java.util.Set<String> unknownClasses = new LinkedHashSet<String>();
+            for (String ancestor : Families.ancestors(linker, view, seed.owner(), unknownClasses)) {
                 if (view.effective(ancestor) != null) {
                     continue;       // a class of the space: its relations are inside the closure
                 }
                 ExternalClass outside = linker.externals().externalClass(ancestor).orElse(null);
                 if (outside == null) {
-                    unknown.add(new RenameProblem(RenameProblem.EXTERNAL_UNKNOWN, RenameProblem.Severity.WARNING,
-                            "the ancestor " + ancestor + " of " + seed.owner() + " is not in the space and the provider"
-                            + " of external declarations does not know it: whether it declares the method "
-                            + seed.name() + ":" + seed.descriptor() + ", which the family overrides, can not be told"
-                            + "; asked by " + request.described(), at(declaration)));
-                    continue;
+                    continue;       // named in the unknown classes below
                 }
-                annotate4j.classfile.link.ExternalMember declared =
-                        outside.member(seed.name(), seed.descriptor()).orElse(null);
-                if (declared != null && declared.isMethod() && !declared.has(AccessFlags.PRIVATE)
-                        && !declared.has(AccessFlags.STATIC)) {
-                    external.add(new RenameProblem(RenameProblem.EXTERNAL_OVERRIDE, RenameProblem.Severity.ERROR,
-                            "the method " + seed.owner() + "#" + seed.name() + ":" + seed.descriptor() + " overrides"
-                            + " the method that " + ancestor + " declares: the renaming of the family would break the"
-                            + " override, and a virtual machine that resolves the reference through " + ancestor
-                            + " would resolve it to the method of " + ancestor + " (the JVM specification, sections"
-                            + " 5.4.3.3 and 5.4.5); asked by " + request.described(), at(declaration)));
+                for (annotate4j.classfile.link.ExternalMember declared : outside.members()) {
+                    if (declared.isMethod() && declared.name().equals(seed.name())
+                            && !declared.has(AccessFlags.PRIVATE) && !declared.has(AccessFlags.STATIC)) {
+                        external.add(new RenameProblem(RenameProblem.EXTERNAL_OVERRIDE, RenameProblem.Severity.ERROR,
+                                "the method " + seed.owner() + "#" + seed.name() + ":" + seed.descriptor() + " is of the"
+                                + " name that " + ancestor + " declares: the family overrides its method, or is what the"
+                                + " bridge of it delegates to, and the renaming of the family would leave the contract"
+                                + " of " + ancestor + " spelling the old name (the JVM specification, sections 5.4.3.3"
+                                + " and 5.4.5); asked by " + request.described(), at(declaration)));
+                        break;
+                    }
                 }
+            }
+            for (String nobodyKnows : unknownClasses) {
+                unknown.add(new RenameProblem(RenameProblem.EXTERNAL_UNKNOWN, RenameProblem.Severity.WARNING,
+                        "the ancestor " + nobodyKnows + " of " + seed.owner() + " is not in the space and the provider"
+                        + " of external declarations does not know it: whether it declares the method "
+                        + seed.name() + ":" + seed.descriptor() + ", which the family overrides, can not be told"
+                        + "; asked by " + request.described(), at(declaration)));
             }
         }
         problems.addAll(external);

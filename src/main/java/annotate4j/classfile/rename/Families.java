@@ -45,16 +45,23 @@ final class Families {
      * candidate that shares a set with one of them. The order is the order the closure
      * grows in — the member first, then the members one relation at a time brings, each
      * group in the order of the keys — so that two families of the same space are equal.
+     * How each member joined is named in the reasons, when the caller collects them: what
+     * a member outside the space joined as decides the code the request is refused with.
      *
-     * @param linker the linker of the space
-     * @param seed   the logical key of the member the request names
-     * @param links  the selection and candidate links of the space, from {@link #links(Linker)}
+     * @param linker  the linker of the space
+     * @param seed    the logical key of the member the request names
+     * @param links   the selection and candidate links of the space, from {@link #links(Linker)}
+     * @param reasons how each member joined, or {@code null}
      * @return the family, a set that keeps the order of its growth
      */
-    static Set<MemberKey> family(Linker linker, MemberKey seed, Links links) {
+    static Set<MemberKey> family(Linker linker, MemberKey seed, Links links, Map<MemberKey, String> reasons) {
         Set<MemberKey> family = new LinkedHashSet<MemberKey>();
         Set<MemberKey> expanded = new HashSet<MemberKey>();
         Deque<MemberKey> work = new ArrayDeque<MemberKey>();
+        Map<MemberKey, String> pendingReasons = new LinkedHashMap<MemberKey, String>();
+        if (reasons != null) {
+            pendingReasons.put(seed.logical(), "request");
+        }
         work.add(seed.logical());
         while (!work.isEmpty()) {
             MemberKey key = work.poll();
@@ -62,17 +69,28 @@ final class Families {
                 continue;           // a member the closure grew to, and expanded already
             }
             family.add(key);
+            if (reasons != null) {
+                reasons.putIfAbsent(key, pendingReasons.getOrDefault(key, "override"));
+            }
             if (key.isField()) {
                 continue;               // fields are not overridden: their family is themselves
             }
-            overrides(linker, key, family, work);
-            for (MemberKey linked : links.of(key)) {
-                if (!family.contains(linked)) {
-                    work.add(linked);
+            overrides(linker, key, family, work, pendingReasons);
+            for (Map.Entry<MemberKey, String> linked : links.of(key).entrySet()) {
+                if (!family.contains(linked.getKey())) {
+                    if (pendingReasons.putIfAbsent(linked.getKey(), linked.getValue()) == null
+                            || pendingReasons.get(linked.getKey()).equals(linked.getValue())) {
+                        work.add(linked.getKey());
+                    }
                 }
             }
         }
         return family;
+    }
+
+    /** The family of the member, with the reasons collected nowhere. */
+    static Set<MemberKey> family(Linker linker, MemberKey seed, Links links) {
+        return family(linker, seed, links, null);
     }
 
     /**
@@ -81,7 +99,8 @@ final class Families {
      * class, which the rule of section 5.4.5 ties to it. A static or a private method has
      * none, and needs none: nothing overrides it and it overrides nothing.
      */
-    private static void overrides(Linker linker, MemberKey key, Set<MemberKey> family, Deque<MemberKey> work) {
+    private static void overrides(Linker linker, MemberKey key, Set<MemberKey> family, Deque<MemberKey> work,
+                                  Map<MemberKey, String> pendingReasons) {
         LogicalMember member = linker.member(key.owner(), key.name(), key.descriptor());
         if (member.status() != LogicalMember.Status.FOUND || member.declarations().isEmpty()) {
             return;
@@ -93,19 +112,20 @@ final class Families {
         for (RuntimeView view : linker.views()) {
             // the ancestors: the class chain above the owner, and the superinterfaces of it and of them
             for (String ancestor : ancestors(linker, view, key.owner())) {
-                add(linker, key, ancestor, family, work);
+                add(linker, key, ancestor, family, work, pendingReasons);
             }
             // the descendants: every class of the space that is a subtype of the owner
             for (annotate4j.classfile.space.ClassFileEntry selected : view.selected()) {
                 if (isSubtype(linker, view, selected.binaryName(), key.owner())) {
-                    add(linker, key, selected.binaryName(), family, work);
+                    add(linker, key, selected.binaryName(), family, work, pendingReasons);
                 }
             }
         }
     }
 
     /** The declaration of the member in the class named, when the rule of section 5.4.5 ties it to the member. */
-    private static void add(Linker linker, MemberKey key, String otherClass, Set<MemberKey> family, Deque<MemberKey> work) {
+    private static void add(Linker linker, MemberKey key, String otherClass, Set<MemberKey> family, Deque<MemberKey> work,
+                            Map<MemberKey, String> pendingReasons) {
         LogicalMember other = linker.member(otherClass, key.name(), key.descriptor());
         if (other.status() != LogicalMember.Status.FOUND || other.declarations().isEmpty()) {
             return;
@@ -115,6 +135,7 @@ final class Families {
         // either direction: the one overrides the other, or the other the one
         boolean overrides = OverrideRulesWrapper.overrides(linker, theirs, mine) || OverrideRulesWrapper.overrides(linker, mine, theirs);
         if (overrides && family.add(theirs.key().logical())) {
+            pendingReasons.putIfAbsent(theirs.key().logical(), "override");
             work.add(theirs.key().logical());
         }
     }
@@ -129,9 +150,10 @@ final class Families {
      * Every class the owner extends or implements, directly or indirectly, in one runtime
      * view: the class chain above it, and the superinterfaces of it and of them. The
      * classes the space holds are read from the file the view selects; the classes outside
-     * it from the provider of external declarations. A class nobody knows ends its branch.
+     * it from the provider of external declarations. A class nobody knows ends its branch,
+     * and is named in the collector when one is given.
      */
-    static List<String> ancestors(Linker linker, RuntimeView view, String owner) {
+    static List<String> ancestors(Linker linker, RuntimeView view, String owner, Set<String> unknown) {
         List<String> found = new ArrayList<String>();
         Deque<String> queue = new ArrayDeque<String>();
         Set<String> met = new HashSet<String>();
@@ -143,6 +165,9 @@ final class Families {
             }
             Supertypes supertypes = supertypes(linker, view, name);
             if (supertypes == null) {
+                if (unknown != null && !name.equals(owner)) {
+                    unknown.add(name);      // outside the space and unknown to the provider
+                }
                 continue;           // outside the space and unknown to the provider
             }
             if (supertypes.superclass() != null) {
@@ -156,6 +181,11 @@ final class Families {
             }
         }
         return found;
+    }
+
+    /** The ancestors of the class, with what the walk can not tell collected nowhere. */
+    static List<String> ancestors(Linker linker, RuntimeView view, String owner) {
+        return ancestors(linker, view, owner, null);
     }
 
     /** What the class declares above it, in the view: its file, or the class the provider knows. */
@@ -201,16 +231,18 @@ final class Families {
      * The selection and candidate links of the space: the method a virtual invocation
      * resolves to and the methods it selects for the run-time classes of the space are one
      * family; the candidates of one resolution are one family. Built once per plan, from
-     * the snapshot of the linker.
+     * the snapshot of the linker, with the reason each link stands: a selection link is
+     * the relation of section 5.4.6, a candidate link the set a virtual machine chooses
+     * from arbitrarily.
      */
     static Links links(Linker linker) {
-        Map<MemberKey, Set<MemberKey>> links = new LinkedHashMap<MemberKey, Set<MemberKey>>();
+        Map<MemberKey, Map<MemberKey, String>> links = new LinkedHashMap<MemberKey, Map<MemberKey, String>>();
         for (ResolutionState state : linker.snapshot().resolutions()) {
             if (state.status() == Resolution.Status.CANDIDATES && state.targets().size() > 1) {
                 for (MemberKey one : state.targets()) {
                     for (MemberKey other : state.targets()) {
                         if (!one.logical().equals(other.logical())) {
-                            link(links, one.logical(), other.logical());
+                            link(links, one.logical(), other.logical(), "candidate");
                         }
                     }
                 }
@@ -222,25 +254,25 @@ final class Families {
             }
             for (List<MemberKey> selected : state.selected().values()) {
                 for (MemberKey method : selected) {
-                    link(links, state.resolved().logical(), method.logical());
-                    link(links, method.logical(), state.resolved().logical());
+                    link(links, state.resolved().logical(), method.logical(), "selection");
+                    link(links, method.logical(), state.resolved().logical(), "selection");
                 }
             }
         }
         return new Links(links);
     }
 
-    private static void link(Map<MemberKey, Set<MemberKey>> links, MemberKey from, MemberKey to) {
-        links.computeIfAbsent(from, key -> new LinkedHashSet<MemberKey>()).add(to);
+    private static void link(Map<MemberKey, Map<MemberKey, String>> links, MemberKey from, MemberKey to, String reason) {
+        links.computeIfAbsent(from, key -> new LinkedHashMap<MemberKey, String>()).putIfAbsent(to, reason);
     }
 
-    /** The selection and candidate links of the space, by the member they tie. */
-    record Links(Map<MemberKey, Set<MemberKey>> links) {
+    /** The selection and candidate links of the space, by the member they tie, with the reason each stands for. */
+    record Links(Map<MemberKey, Map<MemberKey, String>> links) {
 
-        /** The members one relation ties the member to. */
-        Set<MemberKey> of(MemberKey key) {
-            Set<MemberKey> linked = links.get(key);
-            return linked == null ? Set.<MemberKey>of() : linked;
+        /** The members one relation ties the member to, by the reason of the relation. */
+        Map<MemberKey, String> of(MemberKey key) {
+            Map<MemberKey, String> linked = links.get(key);
+            return linked == null ? Map.<MemberKey, String>of() : linked;
         }
     }
 
