@@ -634,6 +634,30 @@ and the plan keeps the two apart.
 public List<ReferenceSite> mentions(String className)
 ```
 
+### Families — the members one name renames
+
+The renaming of a member is the renaming of a family (plan task 6.1): the members the
+relations of the JVM specification tie to it, and that take one name together. The closure
+is computed over the linker of the space, from the snapshot of it:
+
+- **The override closure** (section 5.4.5): the declarations of the same name and
+  descriptor in the ancestors and in the descendants of the class of the member, which the
+  rule of `OverrideRules` ties to it — either direction. A static and a private method
+  have no relations and are alone in their family; a field is never overridden.
+- **The selection closure** (section 5.4.6): the method a virtual invocation resolves to
+  and the methods it selects for the run-time classes of the space are one family —
+  renaming the one without the other would change what the invocation runs.
+- **The candidate sets** (sections 5.4.3.3 and 5.4.3.4): the members of one set of
+  candidates — the declarations a virtual machine chooses from arbitrarily — are one
+  family: the renaming keeps the set whole or refuses it with `E-AMBIGUOUS-RESOLUTION`.
+
+The closure is computed for the request of a member by `Families.family`, and for the
+whole space by `Renamer.families()` — every non-private instance method that a file
+declares and that no listed family holds already, in the order of the classes of the
+space. A member of a family that is not of the space joins it through a selection or
+a candidate set, and the request is refused with `E-EXTERNAL-OVERRIDE` or
+`E-AMBIGUOUS-RESOLUTION`: the mechanism never renames a phantom.
+
 ### LinkSnapshot — the state of every reference, to compare
 **File:** src/main/java/annotate4j/classfile/link/LinkSnapshot.java,
 src/main/java/annotate4j/classfile/link/SiteRef.java,
@@ -865,5 +889,5 @@ public List<RenameProblem> problems(ClassFileEntry entry)
 
 ---
 
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 *Areas: annotate4j.classfile.link, annotate4j.classfile.rename, annotate4j.classfile.space, annotate4j.classfile.validation*

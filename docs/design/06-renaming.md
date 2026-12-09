@@ -349,6 +349,38 @@ before and does not hold after is an error at the place that loses it.
   after the renaming exactly when they were before, and the relations among the classes
   of the space are what they were: only the references to the outside are checked.
 
+### Members — the requests of the members and their checks
+
+`Members` resolves the member requests into the final names (plan task 6.1): the logical
+member the request names, the family the closure brings, and what the plan refuses —
+a reserved name, the name and descriptor of a member of the same class
+(`E-NAME-TAKEN`), of an ancestor or a descendant (`E-NAME-TAKEN-IN-HIERARCHY`), the
+override of a method of the space's outside (`E-EXTERNAL-OVERRIDE`), the unknown outside
+(`W-EXTERNAL-UNKNOWN`), and the conflict of two requests. `MemberRenames` holds the final
+names: the name of every member of every family, by its logical key; the name of every
+member one file of a multi-release class renames, by its physical key; and the name every
+resolution of every reference of the space takes — by the place of the reference and the
+runtime of the view that resolved it, for the views of a physically renamed member take
+different names.
+
+### Texts of the members — what the sites of the names want
+
+The plan wishes the name of every declaration the set renames, of every element of an
+annotation whose method is renamed, of every row of the `Record` attribute and of every
+parameter of the canonical constructor of a renamed record component, and of every
+`CONSTANT_NameAndType_info` entry whose consumers agree on one final name. An entry whose
+consumers disagree is copied: every consumer that follows the rename is pointed at
+a copy of the entry with the final name and the final descriptor, and the others keep the
+original. An entry is changed in place only when every reader of it wants one text — the
+same rule the texts of the types follow, with the names of the members among the roles
+that may be edited in place. The call site of the `LambdaMetafactory` is matched by the
+pair of the name it spells and the method type of the first argument of its bootstrap
+(`Lambdas`), and follows the rename of the interface method that is its SAM; a bootstrap
+of the metafactory that the mechanism can not read, at a call site that names a renamed
+member, is `E-BOOTSTRAP-UNSUPPORTED`. The list of the names of the components of a record
+that the `ObjectMethods` bootstrap reads is pointed at a copy with the new names, and
+a string an `ldc` loads stays.
+
 ### Rehearsal — the final state, before the first change
 **File:** src/main/java/annotate4j/classfile/rename/Rehearsal.java
 **Purpose:** the post-link invariant of section 4.4.6 of the plan. Before the first model
@@ -613,6 +645,10 @@ described with the corpus ([Test Corpus](./02-test-corpus.md)).
 - src/main/java/annotate4j/classfile/rename/Hierarchy.java - the classes of one runtime view under one naming of them
 - src/main/java/annotate4j/classfile/rename/PackageChange.java - the checks of a change of package
 - src/main/java/annotate4j/classfile/rename/Rehearsal.java - the final state rehearsed on copies of the changed files and linked
+- src/main/java/annotate4j/classfile/rename/Members.java - the resolution of the member requests and the checks
+- src/main/java/annotate4j/classfile/rename/MemberRenames.java - the final names of the members and of the references
+- src/main/java/annotate4j/classfile/rename/Families.java - the closure of the override and of the selection
+- src/main/java/annotate4j/classfile/rename/Lambdas.java - the bootstrap methods of the lambdas and of the records
 - src/main/java/annotate4j/classfile/rename/StringConstants.java - the string constants that spell an old name
 - src/main/java/annotate4j/classfile/rename/ResourceWarnings.java - what is left outside the class files and reported
 - src/main/java/annotate4j/classfile/space/MultiReleaseManifest.java - whether the manifest makes the jar multi-release
@@ -653,5 +689,5 @@ described with the corpus ([Test Corpus](./02-test-corpus.md)).
 
 ---
 
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 *Areas: annotate4j.classfile.utils, annotate4j.classfile.rename, annotate4j.classfile.link, annotate4j.classfile.space*

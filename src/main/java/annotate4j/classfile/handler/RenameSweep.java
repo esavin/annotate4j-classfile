@@ -960,6 +960,14 @@ public class RenameSweep {
                 add(WRITE_ERRORS, "the renaming is refused", jar + ": " + errors(report));
                 return;
             }
+            if (requests == 0) {
+                // nothing of the jar was applied: everything it offers is refused, and there is no state to expect
+                for (String key : refused) {
+                    rejected++;
+                    diagnoses.add(jar.getFileName() + ": the member " + key + " is left as it is");
+                }
+                return;
+            }
             for (String key : refused) {
                 rejected++;
                 diagnoses.add(jar.getFileName() + ": the member " + key + " is left as it is");

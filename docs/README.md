@@ -128,9 +128,13 @@ Java packages (all under the `annotate4j.classfile` root package):
   that depend on packages, before and after), `Rehearsal` (the final state linked on
   copies before the first change), `StringConstants` (the constants that spell an old
   name) and `ResourceWarnings` (what is left outside the class files), and
-  `RenameOracles` (the oracles of a class renaming over the jar written: the validator,
-  the stale types, the references inside the jar, the bytes, the virtual machine, the
-  state of the references). The member requests of the plan join it with stage 6.
+  `RenameOracles` (the oracles of a renaming over the jar written: the validator, the
+  stale types, the references inside the jar, the bytes, the virtual machine, the state of
+  the references), and — for the members — `Members`/`MemberRenames` (the resolution of
+  the member requests into the final names and the checks of the plan),
+  `Families` (the closure of the override and of the selection of the specification),
+  `Lambdas` (the bootstrap methods of the lambdas and of the records) and the member
+  requests `renameMethod`/`renameField`/`renameRecordComponent` on the `Renamer`.
   Files: `src/main/java/annotate4j/classfile/rename/`.
 - `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
   sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
@@ -156,12 +160,16 @@ Java packages (all under the `annotate4j.classfile` root package):
 - `annotate4j.classfile.handler.RenameSweep roundtrip` — the command line acceptance run
   of the renaming plan: load, write, compare, over any set of jars;
   `RenameSweep classes [--adapt-strings]` renames every ordinary class of every jar,
-  writes the jar and asks the oracles of the renaming of it.
+  writes the jar and asks the oracles of the renaming of it; `RenameSweep members
+  [--adapt-strings]` and `RenameSweep families [--adapt-strings]` rename the members and
+  the families of every jar the same way.
 - `annotate4j.classfile.pool.PoolEditor(ClassFile, FileSites)` — the editor of the constant
   pool of one class file, created with what the linker found in the file.
 - `annotate4j.classfile.rename.Renamer` — `new Renamer(space, options)`, the requests
-  `renameClass`/`renamePackage`, then `check()` (nothing changes) and `apply()` (all or
-  nothing): the renaming mechanism over a class space.
+  `renameClass`/`renamePackage`/`renameMethod`/`renameField`/`renameRecordComponent`,
+  then `check()` (nothing changes) and `apply()` (all or nothing): the renaming mechanism
+  over a class space; `families()` says what the space holds as the families of the
+  specification, and `expectedState()` the state of every reference a renaming expects.
 - `annotate4j.classfile.rename.RenameOracles` — what is asked of the jar a renaming wrote:
   `baseline` and `state` with `newViolations`, `staleTypes`, `referencesOutside`,
   `redumpDifferences`, `initializationFailures`, `expectedState` with
@@ -174,7 +182,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 - [Validator](./functions/03-validator.md) - the 22 rules of the JVM specification over a loaded class file, with the address of every violation
 - [Class Space and Jar Writing](./functions/04-class-space-and-jar-writing.md) - a set of class files as one space of nodes and entries, and the space written back as a jar
 - [Rename Sweep](./functions/05-rename-sweep.md) - the command line acceptance run of the renaming plan: modes, summary, exit codes
-- [Renaming](./functions/06-renaming.md) - rename a class or a package consistently over every class file of a space: the requests, the check, the application that is all or nothing
+- [Renaming](./functions/06-renaming.md) - rename a class, a package, a method, a field, an element of an annotation or a component of a record consistently over every class file of a space: the requests, the families, the check, the application that is all or nothing
 
 ## Technical Design Documents
 

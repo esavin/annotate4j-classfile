@@ -215,6 +215,31 @@ reader of the JDK.
   of the components of a record adapted, a package request covering its own classes
   only.
 
+### The oracles of a member renaming
+
+The corpus tests of the members and of the families
+(`MemberRenameCorpusTest`, `FamilyRenameCorpusTest`) ask the same oracles of a member
+renaming that the class renaming does, with two differences:
+
+- **The state of the references is what the `Renamer` expects** (`Renamer.expectedState()`):
+  the snapshot before the application with the classes, the descriptors and the names of
+  the members mapped through the final names — a declaration by its family, a reference by
+  the place it stands at and the view that resolved it, for the views of a physically
+  renamed member take different names. A use of a member that the final state has not, or
+  has where the renaming does not expect it, is `E-RESOLUTION-CHANGED` at the place.
+- **The set that is applied is the set the class files alone keep.** The members that
+  a stream or the launcher finds by their names — `main`, a native method, the methods of
+  serialization, the implementation method of a lambda, a field of a `Serializable` class —
+  are left as they are, so that the oracle of the virtual machine compares the classes it
+  could not initialize before and after the renaming without the lookups the mechanism
+  does not rewrite. What the mechanism refuses outright — a constructor, a constant of an
+  enumeration, a member the files of its class declare differently — is refused in the
+  report of the refused ones, each with the code the plan refuses it with.
+
+The members are renamed with one name per logical member, and the families with one name
+per family: the reference of another file resolves the member in the view of its own, and
+the views of a multi-release jar must agree on the name.
+
 ### The fixtures
 **File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
 **Purpose:** class files and jars for the tests, in the shape a test needs. The model
@@ -352,7 +377,9 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the sweep over the image of the JDK
 - src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a class renaming: the validator, the stale types, the references inside the jar, the bytes, the virtual machine, the state of the references
 - src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: every oracle finds nothing after a sound renaming, and sees a reference left behind
-- src/test/java/annotate4j/classfile/tests/corpus/ClassRenameCorpusTest.java - TestNG test over the corpus: every class of three artifacts is renamed and every oracle is green
+- src/test/java/annotate4j/classfile/tests/corpus/ClassRenameCorpusTest.java
+- src/test/java/annotate4j/classfile/tests/corpus/MemberRenameCorpusTest.java
+- src/test/java/annotate4j/classfile/tests/corpus/FamilyRenameCorpusTest.java - TestNG test over the corpus: every class of three artifacts is renamed and every oracle is green
 - src/test/java/annotate4j/classfile/tests/rename/RenameProgramTest.java - TestNG test: the program of the renaming says the same after every class is renamed, for the releases 8, 11, 17 and 21
 - src/test/resources/rename - the sources of the program of the renaming and of its records
 - src/test/java/annotate4j/classfile/rename/MultiReleaseRenameTest.java - TestNG test: every runtime of a multi-release jar reads the same version of every class before and after the renaming

@@ -354,7 +354,9 @@ final class Members {
      * and the limits of the plan task 6.2): the {@code main} of an application, a native
      * method, whose function the loader binds by the binary name of its class and its
      * name, the methods of serialization that the stream reads and writes by their names,
-     * and the implementation method of a lambda — a serialized one spells it by its name.
+     * the implementation method of a lambda — a serialized one spells it by its name — and
+     * the name of the member spelled in a string constant of the space, which a lookup by
+     * reflection may read.
      */
     private static void lookedUpByName(Linker linker, Request request, Set<MemberKey> family,
                                        List<RenameProblem> problems) {
@@ -363,13 +365,14 @@ final class Members {
         if (newName == null) {
             return;
         }
+        Set<String> strings = stringConstants(linker);
         for (MemberKey key : family) {
             LogicalMember member = linker.member(key.owner(), key.name(), key.descriptor());
             if (member.status() != LogicalMember.Status.FOUND || member.declarations().isEmpty()) {
                 continue;
             }
             Declaration declaration = member.declarations().get(0);
-            String why = whyLookedUpByName(linker, key, declaration);
+            String why = whyLookedUpByName(linker, key, declaration, strings);
             if (why != null) {
                 problems.add(new RenameProblem(RenameProblem.LOOKED_UP_BY_NAME, RenameProblem.Severity.WARNING,
                         "the " + (key.isField() ? "field " : "method ") + key + " is renamed to " + shown(newName)
@@ -378,8 +381,20 @@ final class Members {
         }
     }
 
-    /** What finds the member by its name outside the class files, or {@code null}. */
-    private static String whyLookedUpByName(Linker linker, MemberKey key, Declaration declaration) {
+    /**
+     * What finds the member by its name outside the class files, or {@code null}: what the
+     * launcher, the loader and the stream spell, and — whatever the member is — its name
+     * spelled in a string constant of the space, which a lookup by reflection may read:
+     * {@code Class.getMethod}, {@code getDeclaredField} and the loaders of the libraries
+     * that copy their classes take the name from a string the mechanism can not tell from
+     * any other.
+     */
+    private static String whyLookedUpByName(Linker linker, MemberKey key, Declaration declaration,
+                                            Set<String> strings) {
+        if (strings.contains(key.name())) {
+            return "the name of the member is spelled in a string constant of the space: whether it is looked up"
+                    + " by reflection — Class.getMethod or getDeclaredField for one — can not be told";
+        }
         if (key.isField()) {
             // the stream of a serialized class stores the names of its fields: a field of a Serializable class
             // is named in every stream written before the renaming
@@ -409,6 +424,29 @@ final class Members {
             }
         }
         return null;
+    }
+
+    /**
+     * The texts of the string constants of the space: what a lookup by reflection may
+     * spell. Built once for the check of the set.
+     */
+    private static Set<String> stringConstants(Linker linker) {
+        Set<String> strings = new LinkedHashSet<String>();
+        for (ClassFileEntry file : linker.files()) {
+            List<annotate4j.classfile.structure.constantpool.ConstantPoolItem> pool = file.classFile().getConstantPoolList();
+            if (pool == null) {
+                continue;
+            }
+            for (annotate4j.classfile.structure.constantpool.ConstantPoolItem item : pool) {
+                if (item instanceof annotate4j.classfile.structure.constantpool.StringInfo string) {
+                    String text = text(file, string.getStringIndex());
+                    if (text != null) {
+                        strings.add(text);
+                    }
+                }
+            }
+        }
+        return strings;
     }
 
     /** Whether the class outside the space implements Serializable or Externalizable, by the provider. */

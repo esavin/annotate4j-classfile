@@ -95,6 +95,31 @@ over the seven artifacts of the corpus.
   nothing else. What a class of a jar prints when the virtual machine initializes it in
   the oracle — a logger of the jar, a warning of the virtual machine about a deprecated
   method — is the class's own output, and goes to the standard error of the run.
+- **The mode `members`.** For every jar of the source: every field and every private or
+  static method of every class — a constructor, a constant of an enumeration and a member
+  the files of its class declare differently refused — is renamed, one name of its own per
+  member, and the oracles of a renaming are asked of the jar written. A member the
+  mechanism refuses is diagnosed and left as it is, and what a stream or the launcher
+  finds by its name — `main`, a native method, the methods of serialization, the
+  implementation method of a lambda, a field of a `Serializable` class — stays as it is
+  with `W-LOOKED-UP-BY-NAME`, so that the oracles see only what the class files alone
+  keep. The counters add up: *candidates = renamed + diagnosed rejected*.
+- **The mode `families`.** What the mode `members` renames, and every internal override
+  and selection family of the non-private instance methods with it — one name per family,
+  for the relations of the specification are relations of one name. A family the mechanism
+  refuses — one that overrides, or is what a virtual invocation of the space selects as,
+  a method of a class outside the space, for one — is diagnosed with the code and left as
+  it is, and the families that are left are renamed with the members.
+- **`--adapt-strings`** (`classes`, `members` and `families`). A string constant that
+  spells the old name of a renamed class follows the renaming
+  (`RenameOptions.adaptClassStrings(true)`); without the option every such constant stays
+  and is counted among the warnings.
+- **The summary of the modes `members` and `families`.** It counts the members — and the
+  families — as *candidates, renamed, diagnosed rejected*, the class files written and
+  read again, the runtime views of the spaces, the warnings by their code, the classes the
+  virtual machine could not initialize before the renaming and after it, the failures by
+  kind and the diagnosed rejected members and families, and it ends with `RESULT: OK` or
+  `RESULT: FAILURES=<n>`.
 
 ## Related Documentation
 

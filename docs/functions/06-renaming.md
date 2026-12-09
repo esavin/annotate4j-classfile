@@ -211,14 +211,20 @@ warning does not.
 
 | code | level | what it says |
 |---|---|---|
-| `E-UNKNOWN-TARGET` | error | a class or a package the space does not hold is asked for |
-| `E-REQUEST-CONFLICT` | error | two requests disagree on the new name of one class |
-| `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request; or the canonical path of the new name is the path of an entry that keeps it |
+| `E-UNKNOWN-TARGET` | error | a class, a member or a package the space does not hold is asked for; a method a request for one file addresses is not static and not private in that file |
+| `E-REQUEST-CONFLICT` | error | two requests disagree on the new name of one class or member |
+| `E-NAME-TAKEN` | error | a new name is the name of a class of the space, or the new name of another request; the new name with the descriptor of a member the same class declares; two members that would end under one name and descriptor; or the canonical path of the new name is the path of an entry that keeps it |
 | `E-NAME-INVALID` | error | the new name is not a name a class file can spell, is under `java/` or `META-INF/versions/`, or would give the file a path under `META-INF/versions/` |
-| `E-RESERVED-NAME` | error | a module descriptor is asked for as a target |
+| `E-RESERVED-NAME` | error | a module descriptor is asked for as a target; a constructor, a class initializer, the `values()` and the `valueOf(String)` of an enumeration, a field with `ACC_ENUM`, or the backing field or the accessor of a record component, which `renameRecordComponent` renames |
+| `E-NAME-TAKEN-IN-HIERARCHY` | error | a method is renamed to the name and descriptor that an ancestor or a descendant of its class declares: the renaming would make an override there was not |
+| `E-EXTERNAL-OVERRIDE` | error | the family overrides, or a virtual invocation of the space selects as, a method of a class outside the space — the first version refuses every method of the name that an ancestor outside the space declares |
+| `E-RECORD-COMPONENT-FAMILY` | error | the accessor of a record component is tied by the override or the selection to other members of the space: the coordinated renaming is not of the first version |
+| `E-BOOTSTRAP-UNSUPPORTED` | error | a bootstrap method of the class library whose structure the mechanism does not read, at a call site the renaming touches |
 | `E-ACCESS-BROKEN` | error | an access that held before the renaming does not hold after it: a class, a member, a method handle, a nest or a sealed class of another run-time package |
 | `E-OVERRIDE-CHANGED` | error | a move makes or ends an override relation of methods with default access |
-| `W-EXTERNAL-UNKNOWN` | warning | a class that changes its package depends on a class outside the space that the provider does not know |
+| `W-EXTERNAL-UNKNOWN` | warning | the renaming depends on a class outside the space that the provider does not know: a class that changes its package, or a family whose ancestor chain the provider can not read |
+| `W-SAME-NAME-LEFT` | warning | methods of the name that the family is renamed from, of another descriptor, stay as they are |
+| `W-SHADOWED-FIELD` | warning | a field is renamed to the name that an ancestor or a descendant of its class declares, and the rehearsal proved that no reference changes its target |
 | `E-RESOLUTION-CHANGED` | error | a reference resolves to another declaration after the renaming than the renaming expects |
 | `E-AMBIGUOUS-RESOLUTION` | error | a set of candidates a virtual machine chooses from is not kept whole |
 | `E-SELECTION-CHANGED` | error | a virtual invocation selects another method on a run-time class of the space |
@@ -230,15 +236,87 @@ warning does not.
 | `W-MODULE-DESCRIPTOR` | warning | a package directive of a module descriptor names a package a renamed class leaves or enters |
 | `W-MR-MANIFEST` | warning | a changed versioned class file behind a manifest without `Multi-Release: true` |
 | `W-UNPARSABLE-TEXT` | warning | the manifest can not be read |
-| `E-POOL-OVERFLOW` | error | the constant pool of a file can not hold the entries the set would add |
-| `E-UTF8-TOO-LONG` | error | a derived descriptor, signature or name needs more than 65 535 bytes |
-| `E-UNPARSABLE-TEXT` | error | a descriptor or a signature of a site of a file the set changes is a text the grammar does not read |
-| `W-LOOKED-UP-BY-NAME` | warning | a renamed class implements `Serializable` or `Externalizable` |
+| `W-LOOKED-UP-BY-NAME` | warning | what is found by its name outside the class files: a renamed class that implements `Serializable` or `Externalizable` or declares a native method; the `main` of an application, a native method, the methods of serialization and the implementation method of a lambda; a field of a class that implements `Serializable`, whose name a serialized stream stores |
 | `W-OPAQUE-ATTRIBUTE` | warning | an attribute the specification does not define of a file the set changes may name classes the mechanism can not rewrite |
 | `E-MR-DIVERGES` | error | the versions of a multi-release class declare a member differently |
 | `E-UNPARSABLE-CODE` | error | a method whose `code[]` can not be decoded, in a file the renaming would change |
 
 The codes the later tasks of the plan add are documented here as they come.
+
+## Renaming members
+
+`renameMethod(owner, name, descriptor, newName)` and
+`renameField(owner, name, descriptor, newName)` rename a member of the space. A field,
+a static and a private method are renamed as one declaration — a member of a
+multi-release class with the same flags and the same supertypes in every file of it is
+one logical member, and the request renames it in every file; a member the files declare
+differently is `E-MR-DIVERGES`, and the requests with a
+[`ClassFileEntry`](../design/03-class-space-and-jar-writer.md) instead of the owner name
+each name one file of it. A non-private instance method is renamed with its **family**:
+the methods that override it or that it overrides (section 5.4.5), the methods the virtual
+invocations of the space select for it (section 5.4.6), and the members of the candidate
+sets it belongs to — all with one name, for the relations of the specification are
+relations of one name.
+
+```java
+Renamer renamer = new Renamer(space, RenameOptions.defaults());
+renamer.renameMethod("com/x/Foo", "calculate", "(I)J", "measure");
+renamer.renameMethod(classFileEntry, "secret", "(I)J", "measure2");   // one file of a multi-release class
+renamer.renameField("com/x/Foo", "name", "Ljava/lang/String;", "title");
+renamer.renameRecordComponent("com/x/Point", "x", "I", "a");
+```
+
+- **The names a member may take.** A simple name: without `.`, `;`, `[`, `/`, not
+  `<init>` and not `<clinit>`, at most 65 535 bytes. The name with the descriptor of
+  a member the same class declares is `E-NAME-TAKEN`; for a method, the name with the
+  descriptor that an ancestor or a descendant of its class declares is
+  `E-NAME-TAKEN-IN-HIERARCHY` — the renaming makes no override there was not. For
+  a field the name that an ancestor or a descendant declares is shadowing: the plan models
+  the resolution of every reference through the final names and refuses the one the
+  renaming retargets with `E-RESOLUTION-CHANGED`; a shadowing it proves safe is
+  `W-SHADOWED-FIELD`.
+- **What the family brings.** A family that overrides, or that a virtual invocation of
+  the space selects as, a method of a class outside the space is
+  `E-EXTERNAL-OVERRIDE` — the first version refuses every family of the name that
+  a known ancestor outside the space declares, the method of the bridge that delegates to
+  it among them. An ancestor nobody knows is `W-EXTERNAL-UNKNOWN`, an error with
+  `strictExternal(true)`. The methods of the name of another descriptor in the classes of
+  the family stay as they are: `W-SAME-NAME-LEFT`. A candidate set the renaming can not
+  keep whole is `E-AMBIGUOUS-RESOLUTION`.
+- **Where the name is written.** The declaration of the member, the
+  `CONSTANT_NameAndType_info` entry of every reference that resolves to it — changed in
+  place when it is the only consumer, copied when another reference or a call site reads
+  it —, the `EnclosingMethod` attribute that names it, the element of an annotation of
+  that type, and the call site of the `LambdaMetafactory` whose SAM it is. The SAM is
+  matched by the pair of the name the call site spells and the method type of the first
+  argument of the bootstrap; the other names of the bootstraps stay as they are, and
+  a bootstrap of the metafactory that the mechanism can not read, at a call site that
+  names a renamed member, is `E-BOOTSTRAP-UNSUPPORTED`.
+- **What is found by its name.** `main`, a native method, the methods of serialization
+  (`writeObject`, `readObject`, `writeReplace`, `readResolve`), the implementation method
+  of a lambda and a field of a `Serializable` class are renamed with
+  `W-LOOKED-UP-BY-NAME`: the launcher, the loader, the stream and the serialized lambda
+  spell their names, and the mechanism rewrites the class files alone.
+
+## Renaming record components
+
+`renameRecordComponent(owner, name, descriptor, newName)` renames a component of a record
+as a whole: the backing field, the accessor, the row of the `Record` attribute, the
+parameter of the canonical constructor, the method handles of the `ObjectMethods`
+bootstrap and the list of the names it reads — pointed at a copy with the new names,
+while a string an `ldc` loads stays. The name of another component, whatever descriptor,
+is `E-NAME-TAKEN`; the backing field and the accessor are refused as their own requests
+with `E-RESERVED-NAME`; the accessor that is tied to other members of the space is
+`E-RECORD-COMPONENT-FAMILY`, and the accessor that implements a method outside the space
+is `E-EXTERNAL-OVERRIDE`.
+
+## The constants of an enumeration
+
+A field with `ACC_ENUM` is not renamed: the name of a constant is what `Enum.name()`
+returns and what the initializer of the enumeration spells as a string, and the renaming
+of the field alone would make the two disagree. The class of an enumeration is renamed
+like any other class: the type of the constants follows it, `Enum.name()` and
+`Enum.valueOf()` keep working, and the string of the creation is never adapted.
 
 ## Limitations
 
@@ -261,13 +339,16 @@ the class file format, where nothing says that it is there:
   library whose name is derived from the binary name of the class and the name of the
   method (`Java_p_Foo_bar` for `p/Foo.bar`). A renamed class that declares a native
   method does not find its function any more unless the library is renamed with it. No
-  attribute of the class file says which function it binds, and the renaming of a class
-  reports nothing: the classes with native methods are the user's to look at.
-- **Serialization and reflection by name.** A serialized stream names its classes by their
-  names: a class that implements `Serializable` or `Externalizable` is renamed with
-  `W-LOOKED-UP-BY-NAME`, and a stream written before the renaming does not load after it.
-  A lookup of a class by its name — `Class.forName`, `ClassLoader.loadClass`, a file of
-  `META-INF/services` — finds a renamed class only under its new name.
+  attribute of the class file says which function it binds: the renaming of the class
+  warns with `W-LOOKED-UP-BY-NAME`, and so does the renaming of the method itself.
+- **Serialization and reflection by name.** A serialized stream names its classes, and the
+  fields of its serializable classes, by their names: a class that implements
+  `Serializable` or `Externalizable` is renamed with `W-LOOKED-UP-BY-NAME`, and so is
+  every field of it, and a stream written before the renaming does not load after it. A
+  lookup of a class, of a method or of a field by its name — `Class.forName`,
+  `ClassLoader.loadClass`, `Class.getDeclaredField`, a file of `META-INF/services` — finds
+  a renamed member only under its new name; a name spelled in a string constant that the
+  mechanism can not tell from any other string is left as it is.
 - **What the space can not see.** A class outside the space that the provider of external
   declarations does not know is `W-EXTERNAL-UNKNOWN` wherever the renaming makes a
   decision that depends on it; `strictExternal(true)` makes these errors. An attribute
@@ -297,7 +378,11 @@ the class file format, where nothing says that it is there:
 - [Class Space and Jar Writer](../design/03-class-space-and-jar-writer.md) - the nodes and entries the renaming changes and the paths of the output
 
 ### Source Files
-- src/main/java/annotate4j/classfile/rename/Renamer.java - the mechanism: the requests, `check()`, `apply()`
+- src/main/java/annotate4j/classfile/rename/Renamer.java - the mechanism: the requests, `check()`, `apply()`, `families()`, `expectedState()`
+- src/main/java/annotate4j/classfile/rename/Members.java - the resolution of the member requests and the checks of the plan
+- src/main/java/annotate4j/classfile/rename/MemberRenames.java - the final names of the members and of the references
+- src/main/java/annotate4j/classfile/rename/Families.java - the closure of the override and of the selection
+- src/main/java/annotate4j/classfile/rename/Lambdas.java - the bootstrap methods of the lambdas and of the records
 - src/main/java/annotate4j/classfile/rename/RenameOptions.java - the options
 - src/main/java/annotate4j/classfile/rename/RenameReport.java - the report of a set of requests
 - src/main/java/annotate4j/classfile/rename/RenameChange.java - one renaming the set makes
