@@ -227,8 +227,13 @@ examples of `README.md` and `docs/functions/`.
 > reference linker of its third stage — the package `link`
 > (`classfile-rename-plan/stage-3-linker.md`) — and the pool editor of its fourth stage —
 > the package `pool` (`classfile-rename-plan/stage-4-pool-editor.md`) — with those stages,
-> and the `Renamer` with the plan of a set of requests of its fifth stage
-> (`classfile-rename-plan/stage-5-class-rename.md`) with that stage. Since then the map is
+> the `Renamer` with the plan of a set of requests of its fifth stage
+> (`classfile-rename-plan/stage-5-class-rename.md`) with that stage, the renaming of the
+> members, the families, the elements of the annotations, the components of the records
+> and the modes `members` and `families` of the tool with its sixth stage
+> (`classfile-rename-plan/stage-6-member-rename.md`), and the final form of the map, the
+> report of the tool and the CI job of the acceptance run with its seventh stage
+> (`classfile-rename-plan/stage-7-completion.md`). Since then the map is
 > maintained manually together with the code.
 
 *Last updated: 2026-12-09*
