@@ -349,6 +349,40 @@ public final class Renamer {
         plan = null;
     }
 
+    /**
+     * The families of the space: for every non-private instance method that a file of the
+     * space declares and that no listed family holds already, the closure of the override
+     * of section 5.4.5 and of the selection of section 5.4.6 — the members one request
+     * renames with one name. A field, a static and a private method are a family of their
+     * own, and are what the requests for members name.
+     *
+     * @return the families, an immutable list of immutable lists
+     * @throws IllegalStateException when the space changed since the requests were made
+     */
+    public List<List<annotate4j.classfile.link.MemberKey>> families() {
+        return Members.families(linker());
+    }
+
+    /**
+     * The state of every reference the renaming expects: the snapshot of the space before
+     * the renaming with the classes, the descriptors and the names of the members mapped
+     * through the final names. The state is taken from the plan of the requests, which
+     * {@link #check()} builds; an oracle compares it with the state a new linker finds
+     * after {@link #apply()}.
+     *
+     * @return the expected state
+     * @throws IllegalStateException when the space changed since the requests were made
+     */
+    public annotate4j.classfile.link.LinkSnapshot expectedState() {
+        EditPlan current = plan();
+        if (current == null || current.hasErrors()) {
+            throw new IllegalStateException("the requests have errors, and there is no final state to expect: "
+                    + (current == null ? "no requests" : current.problems().stream()
+                    .filter(RenameProblem::isError).limit(3).toList()));
+        }
+        return current.expectedState();
+    }
+
     /** The plan of the requests: the one built for the stamp, or a new one. */
     EditPlan plan() {
         long current = space.versionStamp();

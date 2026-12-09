@@ -204,7 +204,9 @@ final class Members {
                                 + request.described(), at(addressed)));
                 return;
             }
-            reservedMethod(linker, request, addressed, problems, kind);
+            if (reservedMethod(linker, request, addressed, problems, kind)) {
+                return;
+            }
             takenInFamily(linker, request.newName(), Set.of(addressed.key().logical()), true, request, problems);
             planned.add(new Planned(addressed.key(), addressed.key(), Set.of(addressed.key().logical()),
                     request.newName(), request, addressed, kind));
@@ -215,7 +217,9 @@ final class Members {
             return;
         }
         Declaration declaration = member.declarations().get(0);
-        reservedMethod(linker, request, declaration, problems, kind);
+        if (reservedMethod(linker, request, declaration, problems, kind)) {
+            return;
+        }
         Set<MemberKey> family;
         Map<MemberKey, String> reasons = new LinkedHashMap<MemberKey, String>();
         if (declaration.has(AccessFlags.PRIVATE) || declaration.has(AccessFlags.STATIC)) {
@@ -299,10 +303,10 @@ final class Members {
      * {@code values()} and the {@code valueOf(String)} of a class that extends
      * {@code java/lang/Enum}, which the class library finds by their names.
      */
-    private static void reservedMethod(Linker linker, MethodRequest request, Declaration declaration,
-                                       List<RenameProblem> problems, String kind) {
+    private static boolean reservedMethod(Linker linker, MethodRequest request, Declaration declaration,
+                                          List<RenameProblem> problems, String kind) {
         if (RenameChange.RECORD_COMPONENT.equals(kind)) {
-            return;             // the accessor is renamed as the whole component: the reserved checks are the component's
+            return false;       // the accessor is renamed as the whole component: the reserved checks are the component's
         }
         if (request.name().equals("<init>") || request.name().equals("<clinit>")) {
             problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
@@ -310,14 +314,14 @@ final class Members {
                             + (request.name().equals("<init>") ? "constructor" : "class initializer")
                             + ": its name is what the instructions of the file spell, and the mechanism does not give it"
                             + "; asked by " + request.described(), at(declaration)));
-            return;
+            return true;
         }
         if (recordComponent(declaration.entry(), request.name(), request.descriptor(), true) != null) {
             problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
                     "the method " + request.name() + " of " + request.owner() + " is the accessor of the component "
                     + request.name() + " of a record: the component is renamed as a whole, by renameRecordComponent"
                     + "; asked by " + request.described(), at(declaration)));
-            return;
+            return true;
         }
         if ((request.name().equals("values") || request.name().equals("valueOf")) && extendsEnum(linker, request.owner())) {
             problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
@@ -325,7 +329,9 @@ final class Members {
                     + " gives every enumeration and the class library finds by its name: Enum.valueOf(Class, String)"
                     + " looks a constant up through valueOf, and values() is what an enumeration is read through"
                     + "; asked by " + request.described(), at(declaration)));
+            return true;
         }
+        return false;
     }
 
     /** Whether the class is an enumeration: it extends {@code java/lang/Enum}, in the space or outside it. */
@@ -375,6 +381,14 @@ final class Members {
     /** What finds the member by its name outside the class files, or {@code null}. */
     private static String whyLookedUpByName(Linker linker, MemberKey key, Declaration declaration) {
         if (key.isField()) {
+            // the stream of a serialized class stores the names of its fields: a field of a Serializable class
+            // is named in every stream written before the renaming
+            ClassNode node = linker.space().node(key.owner());
+            if (node != null && !node.isModule()
+                    && (LookedUpByName.serializable(linker, key.owner()) || isExternalSerializable(linker, key.owner()))) {
+                return "the field belongs to a class that implements Serializable or Externalizable, and"
+                        + " a serialized stream stores the names of the fields of the class";
+            }
             return null;
         }
         if (key.name().equals("main") && key.descriptor().equals("([Ljava/lang/String;)V")) {
@@ -397,6 +411,25 @@ final class Members {
         return null;
     }
 
+    /** Whether the class outside the space implements Serializable or Externalizable, by the provider. */
+    private static boolean isExternalSerializable(Linker linker, String owner) {
+        for (RuntimeView view : linker.views()) {
+            for (String ancestor : Families.ancestors(linker, view, owner)) {
+                if (view.effective(ancestor) != null) {
+                    continue;
+                }
+                ExternalClass outside = linker.externals().externalClass(ancestor).orElse(null);
+                if (outside != null && (ancestor.equals(LookedUpByName.SERIALIZABLE)
+                        || ancestor.equals(LookedUpByName.EXTERNALIZABLE)
+                        || outside.interfaces().contains(LookedUpByName.SERIALIZABLE)
+                        || outside.interfaces().contains(LookedUpByName.EXTERNALIZABLE))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** The methods of serialization the stream finds by their names. */
     private static final java.util.Set<String> SERIALIZATION_METHODS = java.util.Set.of(
             "writeObject", "readObject", "writeReplace", "readResolve", "readObjectNoData");
@@ -405,6 +438,50 @@ final class Members {
     private static List<ClassFileEntry> filesOf(Linker linker, String owner) {
         annotate4j.classfile.space.ClassNode node = linker.space().node(owner);
         return node == null ? List.of() : node.files();
+    }
+
+    /**
+     * The families of the space: for every non-private instance method that a file of the
+     * space declares and that no listed family holds already, the closure of the override
+     * and of the selection — the family the request renames with one name. The families
+     * come in the order of the classes of the space and of the members of a file; the
+     * members of a family in the order the closure grew in.
+     *
+     * @param linker the linker of the space
+     * @return the families, an immutable list
+     */
+    static List<List<MemberKey>> families(Linker linker) {
+        Families.Links links = Families.links(linker);
+        List<List<MemberKey>> families = new ArrayList<List<MemberKey>>();
+        Set<MemberKey> seen = new java.util.HashSet<MemberKey>();
+        for (ClassFileEntry file : linker.files()) {
+            List<Method> methods = file.classFile().getMethodList();
+            if (methods == null) {
+                continue;
+            }
+            for (Method method : methods) {
+                if (method == null) {
+                    continue;
+                }
+                int flags = method.getAccessFlags() & 0xFFFF;
+                if ((flags & (AccessFlags.PRIVATE | AccessFlags.STATIC)) != 0) {
+                    continue;
+                }
+                String name = Members.text(file, method.getNameIndex());
+                String descriptor = Members.text(file, method.getDescriptorIndex());
+                if (name == null || descriptor == null || name.equals("<init>") || name.equals("<clinit>")) {
+                    continue;
+                }
+                MemberKey key = MemberKey.of(file.binaryName(), name, descriptor);
+                if (seen.contains(key)) {
+                    continue;           // a member of a family that is listed already
+                }
+                Set<MemberKey> family = Families.family(linker, key, links);
+                families.add(List.copyOf(family));
+                seen.addAll(family);
+            }
+        }
+        return List.copyOf(families);
     }
 
     // ---- fields ----
@@ -426,6 +503,7 @@ final class Members {
             }
             reservedField(request, addressed, problems, kind);
             takenInFamily(linker, request.newName(), Set.of(addressed.key().logical()), false, request, problems);
+            lookedUpByName(linker, request, Set.of(addressed.key()), problems);
             planned.add(new Planned(addressed.key(), addressed.key(), Set.of(addressed.key().logical()),
                     request.newName(), request, addressed, kind));
             return;
@@ -438,6 +516,7 @@ final class Members {
         reservedField(request, declaration, problems, kind);
         Set<MemberKey> family = Set.of(member.key());
         takenInFamily(linker, request.newName(), family, false, request, problems);
+        lookedUpByName(linker, request, family, problems);
         planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration, kind));
     }
 

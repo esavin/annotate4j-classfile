@@ -319,6 +319,16 @@ final class EditPlan {
                         .add(new Texts.Wish(site, position, wanted));
             }
         }
+        // the members the set renames, by the key they spell: what a place that names a member without a
+        // reference — the EnclosingMethod attribute for one — follows
+        Map<String, String> declarationNames = new HashMap<String, String>();
+        for (MemberKey key : members.keys()) {
+            String newName = members.after(key);
+            if (newName != null) {
+                declarationNames.merge(key.logical().toString(), newName,
+                        (first, second) -> first.equals(second) ? first : null);
+            }
+        }
         // the NameAndType entries: the name each consumer wants
         Map<Integer, List<List<MemberKey>>> targetsByPoolIndex = new HashMap<Integer, List<List<MemberKey>>>();
         for (annotate4j.classfile.link.Resolution resolution : linker.resolutions(entry)) {
@@ -336,7 +346,7 @@ final class EditPlan {
             }
             Map<String, ReferenceSite> wanted = new LinkedHashMap<String, ReferenceSite>();
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems, declarationNames);
                 if (name == null) {
                     name = current;         // the consumer keeps the member under its name
                 }
@@ -363,7 +373,7 @@ final class EditPlan {
             }
             String finalDescriptor = Descriptors.rewrite(descriptor, names.function()).orElse(descriptor);
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems, declarationNames);
                 if (name != null && !name.equals(current)) {
                     natCopies.add(new NameAndTypeCopy(positions.get(consumer), natIndex, name, finalDescriptor));
                 }
@@ -603,7 +613,7 @@ final class EditPlan {
     private static String consumerName(ClassFileEntry entry, List<ConstantPoolItem> pool, ReferenceSite consumer,
                                        annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair,
                                        MemberRenames members, Map<Integer, List<List<MemberKey>>> targetsByPoolIndex,
-                                       List<RenameProblem> problems) {
+                                       List<RenameProblem> problems, Map<String, String> declarationNames) {
         String name = text(pool, pair.getNameIndex() & 0xFFFF);
         String descriptor = text(pool, pair.getDescriptorIndex() & 0xFFFF);
         if (name == null || descriptor == null) {
@@ -619,7 +629,13 @@ final class EditPlan {
         }
         if (consumer.owner() instanceof annotate4j.classfile.structure.attribute.EnclosingMethodAttribute enclosing) {
             String owner = className(pool, enclosing.getClassIndex());
-            return owner == null ? null : members.after(MemberKey.of(owner, name, descriptor));
+            if (owner == null) {
+                return null;
+            }
+            // the method a class is declared in, named by the key of the member: the declaration of the member
+            // in whatever file of its class — the versions of a multi-release class may name it differently,
+            // and then the place keeps the old name, and the rehearsal decides
+            return declarationNames.get(owner + "#" + name + ":" + descriptor);
         }
         if (consumer.owner() instanceof annotate4j.classfile.structure.constantpool.CommonDynamicInfo dynamic) {
             // the name of a dynamic constant or of a call site is what the bootstrap makes of it: the SAM of

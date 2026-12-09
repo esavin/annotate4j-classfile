@@ -45,6 +45,33 @@ final class LookedUpByName {
     }
 
     /**
+     * Whether a class of the space implements {@code Serializable} or {@code Externalizable}: what the
+     * checks of a member of the class ask of it, when the stream of the class names the member.
+     *
+     * @param linker    the linker of the space, for the declarations of its files and the provider of the rest
+     * @param className the binary name of a class of the space
+     * @return {@code true} when the class implements one of the two
+     */
+    static boolean serializable(Linker linker, String className) {
+        Deque<String> queue = new ArrayDeque<String>();
+        Set<String> met = new HashSet<String>();
+        queue.add(className);
+        while (!queue.isEmpty()) {
+            String name = queue.poll();
+            if (!met.add(name)) {
+                continue;
+            }
+            for (String supertype : supertypesOf(linker, name)) {
+                if (supertype.equals(SERIALIZABLE) || supertype.equals(EXTERNALIZABLE)) {
+                    return true;
+                }
+                queue.add(supertype);
+            }
+        }
+        return false;
+    }
+
+    /**
      * Whether a class of the space implements {@code Serializable} or {@code Externalizable}, or declares
      * a native method — whose function the loader binds by the binary name of its class.
      *
