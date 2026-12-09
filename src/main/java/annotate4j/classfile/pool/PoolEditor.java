@@ -337,12 +337,13 @@ public final class PoolEditor {
 
     /**
      * Changes the text of a {@code CONSTANT_Utf8_info} entry in place: its bytes, its
-     * length and its decoded text. The entry must be read as a type and as nothing else —
-     * a binary name, a descriptor or a signature — and the file must have no attribute the
-     * specification does not define, whose bytes may read the entry too. A text the entry
-     * already decodes to changes nothing: the entry is not re-encoded, not even when its
-     * bytes are not the canonical encoding of the text, and {@link #isChanged()} keeps its
-     * answer.
+     * length and its decoded text. The entry must be read as a type, or as the name of
+     * a member — and as nothing else: a binary name, a descriptor, a signature, or the
+     * name that the declarations and the references of one member spell —, and the file
+     * must have no attribute the specification does not define, whose bytes may read the
+     * entry too. A text the entry already decodes to changes nothing: the entry is not
+     * re-encoded, not even when its bytes are not the canonical encoding of the text, and
+     * {@link #isChanged()} keeps its answer.
      *
      * @param utf8Index the index of the entry, from 1
      * @param text      the new text
@@ -899,7 +900,7 @@ public final class PoolEditor {
             return false;
         }
         for (SiteKind kind : roles.keySet()) {
-            if (!kind.isTypeRole()) {
+            if (!kind.isTypeRole() && kind != SiteKind.MEMBER_NAME) {
                 return false;
             }
         }
@@ -919,9 +920,9 @@ public final class PoolEditor {
             return "#" + utf8Index + " of " + location(sites) + " is read by nothing in the file: there is no type site"
                     + " to point at another text";
         }
-        return "#" + utf8Index + " of " + location(sites) + " is read as " + roles.keySet() + ", and not only as a type:"
-                + " a change in place would change what the other readers see. The entry is copied, and the type sites"
-                + " are pointed at the copy";
+        return "#" + utf8Index + " of " + location(sites) + " is read as " + roles.keySet() + ", and not only as a type"
+                + " or as the name of a member: a change in place would change what the other readers see. The entry"
+                + " is copied, and the type sites are pointed at the copy";
     }
 
     // ---- the kinds and the tags ----

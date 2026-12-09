@@ -20,6 +20,14 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String MR_DIVERGES = "E-MR-DIVERGES";
     /** A method whose {@code code[]} the model can not decode: how its instructions use the references of the file is not known. */
     public static final String UNPARSABLE_CODE = "E-UNPARSABLE-CODE";
+    /** The member of the hierarchy the renaming would make an override there was not: a method is renamed to the name and descriptor an ancestor or a descendant declares. */
+    public static final String NAME_TAKEN_IN_HIERARCHY = "E-NAME-TAKEN-IN-HIERARCHY";
+    /** The family overrides, or a virtual invocation of the space selects as, a method of a class outside the space. */
+    public static final String EXTERNAL_OVERRIDE = "E-EXTERNAL-OVERRIDE";
+    /** The methods of one name and another descriptor that the renaming of the exact family leaves behind. */
+    public static final String SAME_NAME_LEFT = "W-SAME-NAME-LEFT";
+    /** A field is renamed to the name an ancestor or a descendant declares: the shadowing was proved to change no target. */
+    public static final String SHADOWED_FIELD = "W-SHADOWED-FIELD";
     /** A request names a class, a member or a package the space does not hold. */
     public static final String UNKNOWN_TARGET = "E-UNKNOWN-TARGET";
     /** Two requests for one class disagree on the name it gets. */

@@ -94,6 +94,36 @@ final class VirtualPool {
         return positions;
     }
 
+    /**
+     * A copy of the {@code NameAndType} entry at the index is planned, with the final name
+     * and the final descriptor: the texts the pool does not hold are added first, each as
+     * {@link #need} adds it, and the copy takes the next position — in the order the pool
+     * editor adds them.
+     *
+     * @param name       the final name of the copy
+     * @param descriptor the final descriptor of the copy
+     * @return the index of the copy
+     */
+    int needCopy(String name, String descriptor) {
+        needBytes(name);
+        needBytes(descriptor);
+        positions++;
+        additions++;
+        return positions;
+    }
+
+    /** The text the pool holds by its bytes, or the next position it takes. */
+    private int needBytes(String text) {
+        List<Integer> entries = byText.get(text);
+        if (entries != null && !entries.isEmpty()) {
+            return entries.get(0);
+        }
+        positions++;
+        additions++;
+        add(text, positions);
+        return positions;
+    }
+
     private void add(String text, int index) {
         List<Integer> entries = byText.computeIfAbsent(text, key -> new ArrayList<Integer>());
         int at = entries.size();

@@ -28,7 +28,9 @@ public record LinkSnapshot(long versionStamp, List<ResolutionState> resolutions,
 
     /**
      * The snapshot as the renaming intends it to be: the classes and the members mapped,
-     * the files and the places the same.
+     * the files and the places the same. The member operator is given the key as the
+     * snapshot holds it — physical for a declaration in one file of a multi-release class,
+     * logical for the rest — and answers with the key that keeps the file.
      *
      * @param classNames what every binary name becomes
      * @param members    what the key of every member becomes — owner, name and descriptor
@@ -69,12 +71,11 @@ public record LinkSnapshot(long versionStamp, List<ResolutionState> resolutions,
         return new SiteRef(site.file(), classNames.apply(site.entry().substring(0, at)) + site.entry().substring(at), site.site());
     }
 
-    /** The declarations under the member they become; a declaration keeps the file that declares it. */
+    /** The declarations under the member they become; the file that declares them is what the operator keeps. */
     private static List<MemberKey> renamed(List<MemberKey> keys, UnaryOperator<String> classNames, UnaryOperator<MemberKey> members) {
         List<MemberKey> renamedKeys = new ArrayList<MemberKey>();
         for (MemberKey key : keys) {
-            MemberKey renamedKey = members.apply(key.logical());
-            renamedKeys.add(key.isPhysical() ? renamedKey.in(key.entryVersion()) : renamedKey);
+            renamedKeys.add(members.apply(key));
         }
         return List.copyOf(renamedKeys);
     }

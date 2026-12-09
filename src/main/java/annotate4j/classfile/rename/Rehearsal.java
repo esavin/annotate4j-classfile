@@ -58,13 +58,14 @@ final class Rehearsal {
     /**
      * Rehearses the plan.
      *
-     * @param linker the linker of the space the plan was built over
-     * @param names  the final names of the classes
-     * @param files  the files the plan changes, in the order of the space
+     * @param linker  the linker of the space the plan was built over
+     * @param names   the final names of the classes
+     * @param members the final names of the members
+     * @param files   the files the plan changes, in the order of the space
      * @return the differences between the final state and the expected one; empty when
      *         the renaming keeps every reference what it means
      */
-    static List<RenameProblem> of(Linker linker, ClassRenames names, List<FilePlan> files) {
+    static List<RenameProblem> of(Linker linker, ClassRenames names, MemberRenames members, List<FilePlan> files) {
         Map<ClassFileEntry, FilePlan> plans = new IdentityHashMap<ClassFileEntry, FilePlan>();
         for (FilePlan file : files) {
             plans.put(file.entry(), file);
@@ -104,30 +105,43 @@ final class Rehearsal {
             staging.renameNode(old, names.of(old));
         }
         Linker after = new Linker(staging, linker.externals());
-        return differences(linker, names, expectedState(linker, names), after.snapshot());
+        return differences(linker, names, expectedState(linker, names, members), after.snapshot());
     }
 
     /**
      * The state of every reference the renaming expects: the snapshot of the space as it
-     * is, with the classes and the members mapped through the final names.
+     * is, with the classes, the descriptors and the names of the members mapped through
+     * the final names.
      *
-     * @param linker the linker of the space
-     * @param names  the final names of the classes
+     * @param linker  the linker of the space
+     * @param names   the final names of the classes
+     * @param members the final names of the members
      * @return the expected state
      */
-    static LinkSnapshot expectedState(Linker linker, ClassRenames names) {
-        return linker.snapshot().renamed(names.function(), members(names));
+    static LinkSnapshot expectedState(Linker linker, ClassRenames names, MemberRenames members) {
+        return linker.snapshot().renamed(names.function(), members(names, members));
     }
 
     /**
      * What every member becomes: its owner under the new name — an owner that is an array
      * type, the reference {@code [].clone()} of an enumeration for one, with the renamed
-     * classes written into its descriptor —, and its descriptor with the renamed classes
-     * written into it.
+     * classes written into its descriptor —, its descriptor with the renamed classes
+     * written into it, and its name under the name the renaming gives it.
      */
-    static UnaryOperator<MemberKey> members(ClassRenames names) {
-        return key -> MemberKey.of(owner(key.owner(), names), key.name(),
-                Descriptors.rewrite(key.descriptor(), names.function()).orElse(key.descriptor()));
+    static UnaryOperator<MemberKey> members(ClassRenames names, MemberRenames renames) {
+        if (renames == null || renames.keys().isEmpty()) {
+            return classesOnly(names);
+        }
+        return renames.mapper(names);
+    }
+
+    /** What every member becomes when only the classes are renamed: the name is what it was. */
+    private static UnaryOperator<MemberKey> classesOnly(ClassRenames names) {
+        return key -> {
+            MemberKey renamed = MemberKey.of(owner(key.owner(), names), key.name(),
+                    Descriptors.rewrite(key.descriptor(), names.function()).orElse(key.descriptor()));
+            return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
+        };
     }
 
     private static String owner(String owner, ClassRenames names) {

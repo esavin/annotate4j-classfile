@@ -329,7 +329,9 @@ public final class RenameOracles {
         return before.renamed(classNames, key -> {
             String owner = key.owner().startsWith("[")
                     ? Descriptors.rewrite(key.owner(), classNames).orElse(key.owner()) : classNames.apply(key.owner());
-            return MemberKey.of(owner, key.name(), Descriptors.rewrite(key.descriptor(), classNames).orElse(key.descriptor()));
+            MemberKey renamed = MemberKey.of(owner, key.name(),
+                    Descriptors.rewrite(key.descriptor(), classNames).orElse(key.descriptor()));
+            return key.isPhysical() ? renamed.in(key.entryVersion()) : renamed;
         });
     }
 

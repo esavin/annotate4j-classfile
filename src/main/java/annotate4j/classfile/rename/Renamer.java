@@ -3,6 +3,7 @@ package annotate4j.classfile.rename;
 import annotate4j.classfile.link.ExternalDeclarationProvider;
 import annotate4j.classfile.link.Linker;
 import annotate4j.classfile.pool.PoolEditor;
+import annotate4j.classfile.link.MemberKey;
 import annotate4j.classfile.space.ClassFileEntry;
 import annotate4j.classfile.space.ClassSpace;
 
@@ -151,7 +152,15 @@ public final class Renamer {
      * @return this renamer
      */
     public Renamer renameMethod(String owner, String name, String descriptor, String newName) {
-        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        Objects.requireNonNull(newName, "newName");
+        if (name.equals(newName)) {
+            return this;            // a request that changes nothing is not a request
+        }
+        add(new MethodRequest(owner, name, descriptor, newName, MemberKey.LOGICAL));
+        return this;
     }
 
     /**
@@ -168,7 +177,15 @@ public final class Renamer {
      */
     public Renamer renameMethod(annotate4j.classfile.space.ClassFileEntry entry, String name, String descriptor,
                                 String newName) {
-        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+        Objects.requireNonNull(entry, "entry");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        Objects.requireNonNull(newName, "newName");
+        if (name.equals(newName)) {
+            return this;
+        }
+        add(new MethodRequest(entry.binaryName(), name, descriptor, newName, entry.version()));
+        return this;
     }
 
     /**
@@ -183,7 +200,15 @@ public final class Renamer {
      * @return this renamer
      */
     public Renamer renameField(String owner, String name, String descriptor, String newName) {
-        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        Objects.requireNonNull(newName, "newName");
+        if (name.equals(newName)) {
+            return this;
+        }
+        add(new FieldRequest(owner, name, descriptor, newName, MemberKey.LOGICAL));
+        return this;
     }
 
     /**
@@ -198,7 +223,15 @@ public final class Renamer {
      */
     public Renamer renameField(annotate4j.classfile.space.ClassFileEntry entry, String name, String descriptor,
                                String newName) {
-        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+        Objects.requireNonNull(entry, "entry");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        Objects.requireNonNull(newName, "newName");
+        if (name.equals(newName)) {
+            return this;
+        }
+        add(new FieldRequest(entry.binaryName(), name, descriptor, newName, entry.version()));
+        return this;
     }
 
     /**

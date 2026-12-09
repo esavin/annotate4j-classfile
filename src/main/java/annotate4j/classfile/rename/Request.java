@@ -7,7 +7,7 @@ package annotate4j.classfile.rename;
  *
  * @author Eugene Savin
  */
-sealed interface Request permits ClassRequest, PackageRequest {
+sealed interface Request permits ClassRequest, PackageRequest, MethodRequest, FieldRequest, RecordComponentRequest {
 
     /**
      * The request in the words of the API, for the messages of the report.
@@ -93,5 +93,81 @@ record PackageRequest(String oldPackage, String newPackage) implements Request {
     /** The empty package is written as the default package. */
     private static String shown(String aPackage) {
         return aPackage.isEmpty() ? "\"\"" : aPackage;
+    }
+}
+
+/**
+ * A request to rename a method: the whole family the override and the selection of the
+ * specification tie it to, when the method is a non-private instance method — or the one
+ * declaration, when it is static or private and the request addresses a file of a
+ * multi-release class.
+ *
+ * @param owner      the binary name of the class or the interface
+ * @param name       the name of the method
+ * @param descriptor the descriptor of the method
+ * @param newName    the new name
+ * @param version    the multi-release version of the file the request addresses: {@link MemberKey#LOGICAL}
+ *                   for every file of the class, 0 for the base file, {@code N} for the file of the version {@code N}
+ * @author Eugene Savin
+ */
+record MethodRequest(String owner, String name, String descriptor, String newName, int version) implements Request {
+
+    @Override
+    public String described() {
+        return "renameMethod(" + owner + ", " + name + ", " + descriptor + " → " + newName + ")";
+    }
+
+    @Override
+    public String target() {
+        return owner;
+    }
+}
+
+/**
+ * A request to rename a field: one version-aware declaration, and every reference that
+ * resolves to it.
+ *
+ * @param owner      the binary name of the class
+ * @param name       the name of the field
+ * @param descriptor the descriptor of the field
+ * @param newName    the new name
+ * @param version    the multi-release version of the file the request addresses: {@link MemberKey#LOGICAL}
+ *                   for every file of the class, 0 for the base file, {@code N} for the file of the version {@code N}
+ * @author Eugene Savin
+ */
+record FieldRequest(String owner, String name, String descriptor, String newName, int version) implements Request {
+
+    @Override
+    public String described() {
+        return "renameField(" + owner + ", " + name + ", " + descriptor + " → " + newName + ")";
+    }
+
+    @Override
+    public String target() {
+        return owner;
+    }
+}
+
+/**
+ * A request to rename a component of a record: the backing field, the accessor, the row
+ * of the {@code Record} attribute, the parameter of the canonical constructor, the method
+ * handles of the {@code ObjectMethods} bootstrap and the list of the names it reads.
+ *
+ * @param owner      the binary name of the record
+ * @param name       the name of the component
+ * @param descriptor the type of the component, as a field descriptor
+ * @param newName    the new name
+ * @author Eugene Savin
+ */
+record RecordComponentRequest(String owner, String name, String descriptor, String newName) implements Request {
+
+    @Override
+    public String described() {
+        return "renameRecordComponent(" + owner + ", " + name + ", " + descriptor + " → " + newName + ")";
+    }
+
+    @Override
+    public String target() {
+        return owner;
     }
 }

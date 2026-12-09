@@ -2,6 +2,7 @@ package annotate4j.classfile.rename;
 
 import annotate4j.classfile.link.FileSites;
 import annotate4j.classfile.link.Linker;
+import annotate4j.classfile.link.MemberKey;
 import annotate4j.classfile.link.ReferenceSite;
 import annotate4j.classfile.link.SiteKind;
 import annotate4j.classfile.pool.PoolEditor;
@@ -10,15 +11,19 @@ import annotate4j.classfile.space.ClassSpace;
 import annotate4j.classfile.space.ClassSpaceException;
 import annotate4j.classfile.space.MultiReleasePaths;
 import annotate4j.classfile.space.StoredEntry;
+import annotate4j.classfile.structure.Field;
 import annotate4j.classfile.structure.InnerClass;
+import annotate4j.classfile.structure.Method;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
+import annotate4j.classfile.utils.Descriptors;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,16 +59,18 @@ final class EditPlan {
     private final Linker linker;
     private final long stamp;
     private final ClassRenames names;
+    private final MemberRenames members;
     private final List<RenameProblem> problems;
     private final List<RenameChange> changes;
     /** The class files the plan changes, in the order of the space. */
     private final List<FilePlan> files;
 
-    private EditPlan(Linker linker, ClassRenames names, List<RenameProblem> problems, List<RenameChange> changes,
-                     List<FilePlan> files) {
+    private EditPlan(Linker linker, ClassRenames names, MemberRenames members, List<RenameProblem> problems,
+                     List<RenameChange> changes, List<FilePlan> files) {
         this.linker = linker;
         this.stamp = linker.versionStamp();
         this.names = names;
+        this.members = members;
         this.problems = List.copyOf(problems);
         this.changes = List.copyOf(changes);
         this.files = List.copyOf(files);
@@ -84,6 +91,12 @@ final class EditPlan {
         for (String old : names.olds()) {
             changes.add(new RenameChange(RenameChange.CLASS, old, names.of(old)));
         }
+        // the members of the set: their names, and what the checks of the plan refuse
+        MemberRenames members = MemberRenames.none();
+        if (problems.stream().noneMatch(RenameProblem::isError) && !requests.isEmpty()) {
+            members = Members.resolve(linker, options, requests, problems);
+            changes.addAll(memberChanges(linker, members));
+        }
         List<FilePlan> files = new ArrayList<FilePlan>();
         if (problems.stream().noneMatch(RenameProblem::isError)) {
             // decision D21 of the plan: what is found by its name outside the class files
@@ -99,7 +112,7 @@ final class EditPlan {
         List<RenameChange> stringChanges = new ArrayList<RenameChange>();
         if (problems.stream().noneMatch(RenameProblem::isError)) {
             for (ClassFileEntry entry : linker.files()) {
-                FilePlan file = planFile(linker, entry, names, options, problems, stringChanges);
+                FilePlan file = planFile(linker, entry, names, members, options, problems, stringChanges);
                 if (file.isChanged()) {
                     files.add(file);
                 }
@@ -111,17 +124,40 @@ final class EditPlan {
         }
         if (problems.stream().noneMatch(RenameProblem::isError)) {
             // the post-link invariant of section 4.4.6 of the plan, before the first model is changed
-            problems.addAll(Rehearsal.of(linker, names, files));
+            problems.addAll(Rehearsal.of(linker, names, members, files));
         }
-        return new EditPlan(linker, names, problems, changes, files);
+        return new EditPlan(linker, names, members, problems, changes, files);
+    }
+
+    /**
+     * The member renames of the plan, by their keys: what the report lists after the
+     * classes — the member the request named, and every member of its family.
+     */
+    private static List<RenameChange> memberChanges(Linker linker, MemberRenames members) {
+        List<RenameChange> changes = new ArrayList<RenameChange>();
+        List<MemberKey> keys = new ArrayList<MemberKey>(members.keys());
+        java.util.Collections.sort(keys);
+        for (MemberKey key : keys) {
+            String newName = members.after(key);
+            if (newName == null) {
+                continue;
+            }
+            String kind = key.isField() ? RenameChange.FIELD : RenameChange.METHOD;
+            MemberKey renamed = MemberKey.of(key.owner(), newName, key.descriptor());
+            changes.add(new RenameChange(kind, key.toString(),
+                    key.isPhysical() ? renamed.in(key.entryVersion()).toString() : renamed.toString()));
+        }
+        return changes;
     }
 
     /**
      * Plans one class file: every site that reads a text as a type says what it wants,
-     * every entry is decided, and the copies are interned.
+     * every member name says what it wants, every entry is decided, and the copies are
+     * interned.
      */
-    private static FilePlan planFile(Linker linker, ClassFileEntry entry, ClassRenames names, RenameOptions options,
-                                     List<RenameProblem> problems, List<RenameChange> stringChanges) {
+    private static FilePlan planFile(Linker linker, ClassFileEntry entry, ClassRenames names, MemberRenames members,
+                                     RenameOptions options, List<RenameProblem> problems,
+                                     List<RenameChange> stringChanges) {
         FileSites sites = linker.file(entry);
         List<ConstantPoolItem> pool = entry.classFile().getConstantPoolList();
         FilePlan plan = new FilePlan(entry, names.after(entry.binaryName()));
@@ -135,6 +171,10 @@ final class EditPlan {
             }
         }
         List<ReferenceSite> all = sites.sites();
+        Map<ReferenceSite, Integer> positions = new IdentityHashMap<ReferenceSite, Integer>();
+        for (int position = 0; position < all.size(); position++) {
+            positions.put(all.get(position), position);
+        }
         List<Texts.Wish> innerNames = new ArrayList<Texts.Wish>();
         List<Texts.Wish> unreadable = new ArrayList<Texts.Wish>();
         for (int position = 0; position < all.size(); position++) {
@@ -163,6 +203,10 @@ final class EditPlan {
             }
             wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>()).add(wish);
         }
+        // the names of the members: the declarations, the elements of the annotations, and the references —
+        // what each wants, and the copies of the NameAndType entries the consumers of one entry disagree on
+        List<NameAndTypeCopy> natCopies = new ArrayList<NameAndTypeCopy>();
+        memberWishes(entry, sites, all, positions, pool, names, members, wishes, natCopies);
         // the entries that can be changed in place are decided first, so that a copy is interned into the final
         // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
         // about to say something else is not the entry of the text it still says
@@ -179,14 +223,18 @@ final class EditPlan {
                     texts.add(want.text());
                 }
             }
-            if (!notReadable && texts.size() == 1 && sites.editableInPlace(utf8Index)) {
-                // the entry is read as a type and as nothing else, and all its readers want one text: it says it
+            // every reader of the entry said what it wants: a reader without a wish keeps the text it reads, and
+            // an entry a silent reader shares can not say another text
+            boolean allReadersAgree = sites.roleSites(utf8Index).size() == wants.size();
+            if (!notReadable && texts.size() == 1 && allReadersAgree && sites.editableInPlace(utf8Index)) {
+                // the entry is read as a type or as the name of a member and as nothing else, and all its readers
+                // want one text: it says it
                 String text = texts.iterator().next();
                 plan.textInPlace(utf8Index, text);
                 virtual.retext(utf8Index, text(pool, utf8Index), text);
             } else {
-                // a string, a member name or an unreadable text shares the entry, or the file has an attribute the
-                // specification does not define: the sites are pointed at the entries of the texts they want
+                // a string, a member of another name or an unreadable text shares the entry, or the file has an
+                // attribute the specification does not define: the sites are pointed at the entries of the texts
                 for (Texts.Wish want : wants) {
                     if (want.text() != null) {
                         copies.add(want);
@@ -207,6 +255,12 @@ final class EditPlan {
             // old one stays for the rows of other classes and for whatever else reads it
             virtual.need(innerName.text());
             plan.redirect(innerName.position(), innerName.text());
+        }
+        for (NameAndTypeCopy copy : natCopies) {
+            // the consumers of one NameAndType entry that name another member than the rest: each is pointed at
+            // a copy of the entry with the final name and the final descriptor
+            virtual.needCopy(copy.name(), copy.descriptor());
+            plan.nameAndTypeCopy(copy.position(), copy.natIndex(), copy.name(), copy.descriptor());
         }
         // the string constants that spell an old name: adapted or reported (plan task 5.6)
         StringConstants.plan(linker, entry, sites, plan, virtual, names, options, problems, stringChanges);
@@ -229,6 +283,206 @@ final class EditPlan {
             }
         }
         return plan;
+    }
+
+    /**
+     * What the names of the members of the file want: the declaration of a member the set
+     * renames, the element of an annotation whose method is renamed, and the
+     * {@code CONSTANT_NameAndType_info} entries — the name entry of one all its consumers
+     * want alike is wished for, one the consumers disagree on is copied.
+     */
+    private static void memberWishes(ClassFileEntry entry, FileSites sites, List<ReferenceSite> all,
+                                     Map<ReferenceSite, Integer> positions, List<ConstantPoolItem> pool,
+                                     ClassRenames names, MemberRenames members, Map<Integer, List<Texts.Wish>> wishes,
+                                     List<NameAndTypeCopy> natCopies) {
+        // the declarations, and the elements of the annotations
+        for (int position = 0; position < all.size(); position++) {
+            ReferenceSite site = all.get(position);
+            String wanted = null;
+            if (site.kind() == SiteKind.MEMBER_NAME
+                    && (site.owner() instanceof annotate4j.classfile.structure.Field
+                        || site.owner() instanceof annotate4j.classfile.structure.Method)) {
+                wanted = declarationName(entry, pool, site, members);
+            } else if (site.kind() == SiteKind.ANNOTATION_ELEMENT) {
+                wanted = annotationName(pool, site, members);
+            }
+            if (wanted != null && !wanted.equals(text(pool, site.index()))) {
+                wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>())
+                        .add(new Texts.Wish(site, position, wanted));
+            }
+        }
+        // the NameAndType entries: the name each consumer wants
+        for (int i = 0; i < pool.size(); i++) {
+            if (!(pool.get(i) instanceof annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair)) {
+                continue;
+            }
+            int natIndex = i + 1;
+            String current = text(pool, pair.getNameIndex() & 0xFFFF);
+            if (current == null) {
+                continue;
+            }
+            Map<String, ReferenceSite> wanted = new LinkedHashMap<String, ReferenceSite>();
+            for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
+                String name = consumerName(entry, pool, consumer, pair, members);
+                if (name == null) {
+                    name = current;         // the consumer keeps the member under its name
+                }
+                wanted.putIfAbsent(name, consumer);
+                if (!wanted.get(name).equals(consumer)) {
+                    wanted.put(name, null); // several consumers: the copy is planned once, at the first of them
+                }
+            }
+            if (wanted.size() == 1) {
+                String name = wanted.keySet().iterator().next();
+                if (!name.equals(current)) {
+                    ReferenceSite nameSite = nameSite(sites, pair);
+                    if (nameSite != null) {
+                        wishes.computeIfAbsent(pair.getNameIndex() & 0xFFFF, key -> new ArrayList<Texts.Wish>())
+                                .add(new Texts.Wish(nameSite, positions.get(nameSite), name));
+                    }
+                }
+                continue;
+            }
+            // the consumers disagree: each that wants another name is pointed at a copy of the entry
+            String descriptor = text(pool, pair.getDescriptorIndex() & 0xFFFF);
+            if (descriptor == null) {
+                continue;
+            }
+            String finalDescriptor = Descriptors.rewrite(descriptor, names.function()).orElse(descriptor);
+            for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
+                String name = consumerName(entry, pool, consumer, pair, members);
+                if (name != null && !name.equals(current)) {
+                    natCopies.add(new NameAndTypeCopy(positions.get(consumer), natIndex, name, finalDescriptor));
+                }
+            }
+        }
+    }
+
+    /** The site that holds the {@code name_index} of the {@code NameAndType} entry, or {@code null}. */
+    private static ReferenceSite nameSite(FileSites sites, annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair) {
+        for (ReferenceSite site : sites.sites()) {
+            if (site.owner() == pair && site.kind() == SiteKind.MEMBER_NAME && site.field().equals("nameIndex")) {
+                return site;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The name a consumer of a {@code NameAndType} entry wants: the member a member
+     * reference resolves to, the method an {@code EnclosingMethod} attribute names, or the
+     * name of a dynamic constant or of a call site — which follows its bootstrap, and
+     * which the renaming of the members does not touch but the SAM of
+     * {@code LambdaMetafactory} (plan task 6.2).
+     */
+    private static String consumerName(ClassFileEntry entry, List<ConstantPoolItem> pool, ReferenceSite consumer,
+                                       annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair,
+                                       MemberRenames members) {
+        String name = text(pool, pair.getNameIndex() & 0xFFFF);
+        String descriptor = text(pool, pair.getDescriptorIndex() & 0xFFFF);
+        if (name == null || descriptor == null) {
+            return null;
+        }
+        if (consumer.owner() instanceof annotate4j.classfile.structure.constantpool.CommonRefInfo reference) {
+            String owner = className(pool, reference.getClassIndex());
+            return owner == null ? null : members.afterReference(owner, name, descriptor);
+        }
+        if (consumer.owner() instanceof annotate4j.classfile.structure.attribute.EnclosingMethodAttribute enclosing) {
+            String owner = className(pool, enclosing.getClassIndex());
+            return owner == null ? null : members.after(MemberKey.of(owner, name, descriptor));
+        }
+        return null;        // a dynamic constant or a call site: its name is what the bootstrap makes of it
+    }
+
+    /** The new name of the member a declaration declares, or {@code null} when it keeps its name. */
+    private static String declarationName(ClassFileEntry entry, List<ConstantPoolItem> pool, ReferenceSite site,
+                                          MemberRenames members) {
+        String name = text(pool, site.index());
+        if (name == null) {
+            return null;
+        }
+        String descriptor = null;
+        if (site.owner() instanceof annotate4j.classfile.structure.Field field) {
+            descriptor = text(pool, field.getDescriptorIndex() & 0xFFFF);
+        } else if (site.owner() instanceof annotate4j.classfile.structure.Method method) {
+            descriptor = text(pool, method.getDescriptorIndex() & 0xFFFF);
+        }
+        if (descriptor == null) {
+            return null;
+        }
+        return members.after(MemberKey.of(entry.binaryName(), name, descriptor).in(entry.version()));
+    }
+
+    /**
+     * The new name of the method of an annotation type that the element of an annotation
+     * names, or {@code null} when the method keeps its name: the owner is the type of the
+     * annotation, and the descriptor is the type of the value of the element as the return
+     * type — the same from which the compiler declared the method.
+     */
+    private static String annotationName(List<ConstantPoolItem> pool, ReferenceSite site, MemberRenames members) {
+        annotate4j.classfile.structure.annotation.Annotation annotation =
+                site.enclosing(annotate4j.classfile.structure.annotation.Annotation.class);
+        if (!(site.owner() instanceof annotate4j.classfile.structure.annotation.ElementValuePair pair) || annotation == null) {
+            return null;
+        }
+        String owner = firstClass(text(pool, annotation.getTypeIndex()));
+        String element = text(pool, site.index());
+        String type = valueType(pool, pair.getElementValue());
+        if (owner == null || element == null || type == null) {
+            return null;
+        }
+        return members.after(MemberKey.of(owner, element, "()" + type));
+    }
+
+    /** The type of the value of an element of an annotation: the return descriptor of the method of the annotation type. */
+    private static String valueType(List<ConstantPoolItem> pool, annotate4j.classfile.structure.annotation.ElementValue value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof annotate4j.classfile.structure.annotation.ConstValueIndex constant) {
+            return constant.getTag() == 's' ? "Ljava/lang/String;" : String.valueOf((char) constant.getTag());
+        }
+        if (value instanceof annotate4j.classfile.structure.annotation.EnumConstValue enumeration) {
+            return text(pool, enumeration.getTypeNameIndex());
+        }
+        if (value instanceof annotate4j.classfile.structure.annotation.ClassInfoIndex) {
+            return "Ljava/lang/Class;";       // the method of the element returns a Class, whatever literal it is given
+        }
+        if (value instanceof annotate4j.classfile.structure.annotation.AnnotationValue nested) {
+            return nested.getAnnotationValue() == null ? null
+                    : text(pool, nested.getAnnotationValue().getTypeIndex());
+        }
+        if (value instanceof annotate4j.classfile.structure.annotation.ArrayValue array && array.getValues() != null
+                && !array.getValues().isEmpty()) {
+            String component = valueType(pool, array.getValues().get(0));
+            return component == null ? null : "[" + component;
+        }
+        return null;
+    }
+
+    /** The first class a descriptor or a return descriptor names, or {@code null} when it names none or is not read. */
+    private static String firstClass(String descriptor) {
+        if (descriptor == null) {
+            return null;
+        }
+        return Descriptors.classNames(descriptor).map(names -> names.isEmpty() ? null : names.get(0)).orElse(null);
+    }
+
+    /** The binary name the {@code CONSTANT_Class_info} entry at the index spells, or {@code null}. */
+    private static String className(List<ConstantPoolItem> pool, short index) {
+        int position = index & 0xFFFF;
+        if (position < 1 || position > pool.size()
+                || !(pool.get(position - 1) instanceof ClassInfo classInfo)) {
+            return null;
+        }
+        return text(pool, classInfo.getNameIndex() & 0xFFFF);
+    }
+
+    /**
+     * One copy of a {@code NameAndType} entry the plan makes: the consumer that is pointed
+     * at it, the entry, and the final name with the final descriptor.
+     */
+    private record NameAndTypeCopy(int position, int natIndex, String name, String descriptor) {
     }
 
     /**
@@ -403,7 +657,7 @@ final class EditPlan {
         if (hasErrors()) {
             return List.of();         // nothing of the set is applied: there is no final state to expect
         }
-        return Rehearsal.of(linker, names, files);
+        return Rehearsal.of(linker, names, members, files);
     }
 
     /**
@@ -412,7 +666,7 @@ final class EditPlan {
      * @return the expected state
      */
     annotate4j.classfile.link.LinkSnapshot expectedState() {
-        return Rehearsal.expectedState(linker, names);
+        return Rehearsal.expectedState(linker, names, members);
     }
 
     /**

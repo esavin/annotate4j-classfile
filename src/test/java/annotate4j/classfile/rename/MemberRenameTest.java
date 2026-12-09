@@ -51,7 +51,7 @@ public class MemberRenameTest {
                         .map(RenameChange::newKey).toList(),
                 List.of("p/A#adjusted:(I)I"), "the renames of the report");
         Assert.assertEquals(report.renames().get(0).oldKey(), "p/A#helper:(I)I");
-        Assert.assertFalse(hasMethodNamed(space, "p/A", "helper"), "the report changes nothing");
+        Assert.assertTrue(hasMethodNamed(space, "p/A", "helper"), "the report changes nothing");
         Assert.assertEquals(renamer.apply().renames(), report.renames());
         Assert.assertTrue(hasMethodNamed(space, "p/A", "adjusted"), "the declaration has the new name");
         Assert.assertFalse(hasMethodNamed(space, "p/A", "helper"), "the declaration keeps the old name");
@@ -142,8 +142,8 @@ public class MemberRenameTest {
         renamer.renameMethod("p/Task", "run", "()V", "execute");
         RenameReport report = renamer.check();
         Assert.assertFalse(report.hasErrors(), "the report has errors: " + report.problems());
-        Assert.assertEquals(renamesOf(report), List.of("p/Task#execute:()V", "p/One#execute:()V", "p/Two#execute:()V"),
-                "the renames of the family");
+        Assert.assertEquals(renamesOf(report), List.of("p/One#execute:()V", "p/Task#execute:()V", "p/Two#execute:()V"),
+                "the renames of the family, by their keys");
         renamer.apply();
         Assert.assertTrue(hasMethodNamed(space, "p/Task", "execute"), "the interface declares the new name");
         Assert.assertTrue(hasMethodNamed(space, "p/One", "execute"), "the first implementation declares the new name");

@@ -38,7 +38,9 @@ final class FilePlan {
         /** The {@code string_index} of a {@code CONSTANT_String_info} entry is pointed at the entry of the adapted text. */
         STRING,
         /** A bootstrap argument is pointed at a copy of the {@code CONSTANT_String_info} entry that keeps the old text. */
-        STRING_COPY
+        STRING_COPY,
+        /** The site is pointed at a copy of a {@code CONSTANT_NameAndType_info} entry with the final name and descriptor. */
+        NAME_AND_TYPE_COPY
     }
 
     /**
@@ -49,8 +51,13 @@ final class FilePlan {
      * @param entryIndex  for {@link How#CLASS_NAME} the index of the class entry, for {@link How#STRING_COPY} the index
      *                    of the string entry, both from 1; 0 otherwise
      * @param text        the text the site is to hold, or the text of the copy
+     * @param descriptor  for {@link How#NAME_AND_TYPE_COPY} the final descriptor of the copy; {@code null} otherwise
      */
-    private record Redirection(int position, How how, int entryIndex, String text) {
+    private record Redirection(int position, How how, int entryIndex, String text, String descriptor) {
+
+        Redirection(int position, How how, int entryIndex, String text) {
+            this(position, how, entryIndex, text, null);
+        }
     }
 
     private final ClassFileEntry entry;
@@ -133,6 +140,23 @@ final class FilePlan {
     }
 
     /**
+     * Points a consumer of a {@code CONSTANT_NameAndType_info} entry — the
+     * {@code name_and_type_index} of a member reference, of a dynamic constant or of
+     * a call site, or the {@code method_index} of an {@code EnclosingMethod} attribute —
+     * at a copy of the entry that names the member under the final name with the final
+     * descriptor. The original stays where it is and keeps what it said: the consumers
+     * that keep the member under its name go on reading it.
+     *
+     * @param position   the position of the site among the sites of the file, from 0
+     * @param natIndex   the index of the entry to copy, from 1
+     * @param name       the final name of the member
+     * @param descriptor the final descriptor of the member
+     */
+    void nameAndTypeCopy(int position, int natIndex, String name, String descriptor) {
+        redirections.add(new Redirection(position, How.NAME_AND_TYPE_COPY, natIndex, name, descriptor));
+    }
+
+    /**
      * Says how many entries the plan adds to the pool of the file: what the virtual pool
      * of the planning counted.
      *
@@ -182,6 +206,8 @@ final class FilePlan {
                     editor.setClassName(classIndexes.get(site.owner()), redirection.text());
                 }
                 case STRING_COPY -> editor.redirect(site, editor.copyString(redirection.entryIndex(), redirection.text()));
+                case NAME_AND_TYPE_COPY -> editor.redirect(site,
+                        editor.copyNameAndType(redirection.entryIndex(), redirection.text(), redirection.descriptor()));
                 default -> editor.redirect(site, editor.utf8(redirection.text()));
             }
         }

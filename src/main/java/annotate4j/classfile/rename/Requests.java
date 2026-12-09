@@ -53,6 +53,12 @@ final class Requests {
         Map<String, String> asked = new HashMap<String, String>();
         for (Request request : requests) {
             switch (request) {
+                case MethodRequest method -> {
+                }                   // a member request: resolved by Members
+                case FieldRequest field -> {
+                }
+                case RecordComponentRequest component -> {
+                }
                 case ClassRequest classRequest -> {
                     String oldName = classRequest.oldName();
                     String newName = classRequest.newName();

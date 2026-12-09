@@ -221,15 +221,31 @@ public final class FileSites {
 
     /**
      * Whether an edit of the text of a {@code CONSTANT_Utf8_info} entry may be made in
-     * place: the entry has type roles only, and the file has no opaque attribute — a
-     * custom attribute may read the entry too, so in a file that has one the entry is
-     * copied and the type sites are pointed at the copy.
+     * place: the entry is read as a type, or as the name of a member — and as nothing
+     * else — and the file has no opaque attribute. Only such an entry can be rewritten by
+     * the grammars of the texts, or renamed as a member: a custom attribute may read the
+     * entry too, so in a file that has one the entry is copied and the sites are pointed
+     * at the copy.
      *
      * @param utf8Index the index of the entry, from 1
      * @return {@code true} when the entry may be edited in place
      */
     public boolean editableInPlace(int utf8Index) {
-        return !hasOpaqueAttributes() && typeOnly(utf8Index);
+        return !hasOpaqueAttributes() && typeOrMemberNameOnly(utf8Index);
+    }
+
+    /** Whether the entry has roles and all of them are type roles or the name of a member. */
+    private boolean typeOrMemberNameOnly(int utf8Index) {
+        Set<SiteKind> roles = this.roles.get(utf8Index);
+        if (roles == null || roles.isEmpty()) {
+            return false;
+        }
+        for (SiteKind kind : roles) {
+            if (!kind.isTypeRole() && kind != SiteKind.MEMBER_NAME) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

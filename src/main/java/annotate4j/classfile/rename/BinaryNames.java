@@ -88,4 +88,22 @@ final class BinaryNames {
     static String packageProblem(String aPackage) {
         return aPackage.isEmpty() ? null : problem(aPackage);
     }
+
+    /**
+     * What is wrong with the new name of a member: a simple name — a binary name of one
+     * identifier, without a slash — that is not the name of a constructor or of a class
+     * initializer, which the mechanism never gives.
+     *
+     * @param name the name
+     * @return the reason it is not a simple name a class file can spell, or {@code null} when it is one
+     */
+    static String memberProblem(String name) {
+        if (name.equals("<init>") || name.equals("<clinit>")) {
+            return "the name of a constructor or of a class initializer is not a name the mechanism gives";
+        }
+        if (name.indexOf('/') >= 0) {
+            return "the name of a member is a simple name, and '" + name + "' holds a slash";
+        }
+        return problem(name);
+    }
 }
