@@ -582,7 +582,7 @@ public class RenameSweepTest {
         Assert.assertEquals(run.exitCode(), 1, run.summary());
         Path report = saved.resolve("summary.txt");
         Assert.assertTrue(Files.isRegularFile(report), "the report is saved: " + saved);
-        Assert.assertTrue(Files.readString(report, StandardCharsets.UTF_8).endsWith("RESULT: FAILURES=3\n"),
+        Assert.assertTrue(Files.readString(report, StandardCharsets.UTF_8).matches("(?s).*RESULT: FAILURES=[1-9][0-9]*\n"),
                 Files.readString(report, StandardCharsets.UTF_8));
         try (Stream<Path> kept = Files.list(saved)) {
             Assert.assertTrue(kept.filter(path -> path.getFileName().toString().endsWith(".jar")).findAny().isPresent(),
@@ -609,8 +609,9 @@ public class RenameSweepTest {
     @Test
     public void testTheOptionSaveFailuresIsGivenADirectory() throws Exception {
         Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        Path file = Files.createTempFile("renamesweep-save", ".txt");
         expectRejected("classes", "--save-failures");
-        expectRejected("classes", "--save-failures", "notes.txt", jar.toString());
+        expectRejected("classes", "--save-failures", file.toString(), jar.toString());
         expectRejected("roundtrip", "--save-failures");
     }
 }

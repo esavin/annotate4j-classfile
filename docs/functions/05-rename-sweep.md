@@ -49,10 +49,11 @@ over the seven artifacts of the corpus.
   made with `Renamer` under the options of [Renaming](./06-renaming.md); the jar it
   wrote goes to a temporary file — the sweep keeps nothing — and the oracles of a class
   renaming are asked of that file.
-- **`--adapt-strings`** (`classes` only). A string constant that spells the old name of a
-  renamed class follows the renaming (`RenameOptions.adaptClassStrings(true)`); without
-  the option every such constant stays and is counted among the warnings. In any other
-  mode the option is a bad command line.
+- **`--adapt-strings`.** A string constant that spells the old name of a renamed class
+  follows the renaming (`RenameOptions.adaptClassStrings(true)`); without the option
+  every such constant stays and is counted among the warnings. The option belongs to the
+  three rename modes — `classes`, `members` and `families`, see below — and is a bad
+  command line in the mode `roundtrip`.
 - **A class that cannot be renamed is diagnosed, not failed.** A renaming the mechanism
   refuses with an error — a pool that cannot hold the entry the new name needs, for one —
   leaves the class as it is: the summary lists it under *diagnosed rejected classes* with
@@ -88,7 +89,14 @@ over the seven artifacts of the corpus.
   written and read again, the runtime views of the spaces, the warnings by their code, the
   classes the virtual machine could not initialize before the renaming and after it, the
   failures by kind and the diagnosed rejected classes, and it ends with `RESULT: OK` or
-  `RESULT: FAILURES=<n>`.
+  `RESULT: FAILURES=<n>`. Between the runtime views and the warnings the summary reports
+  the cost of the run: the wall-clock **timings** of its six phases — `load` (the class
+  spaces read), `link` (the walk of the linker over every file), `check` (the plans built
+  over the requests), `apply` (the application of the plan), `write` (the jars written),
+  `verify` (the oracles over the jars written) —, the **sites** (the places where an
+  index or a name of the pool is stored, over every file of every space), the **copies**
+  (the entries of the constant pools the application added), the **requests** (the rename
+  requests applied) and the **peak heap** the run observed, in megabytes.
 - **One thread, one output.** The sweep is single threaded: the jars of a source are
   swept one after another. A class file load always logs the injection warnings of core;
   the `main` of the tool silences that logger, so that a run prints its summary and
@@ -113,13 +121,20 @@ over the seven artifacts of the corpus.
 - **`--adapt-strings`** (`classes`, `members` and `families`). A string constant that
   spells the old name of a renamed class follows the renaming
   (`RenameOptions.adaptClassStrings(true)`); without the option every such constant stays
-  and is counted among the warnings.
+  and is counted among the warnings. In the mode `roundtrip` the option is a bad command
+  line.
+- **`--save-failures <dir>`.** The directory the summary is written to, as
+  `summary.txt`, and the written jar of every run that ended with a failure is kept in,
+  named after its source jar (`0-snakeyaml-2.3.jar`). A sound run keeps the report and
+  no jar. What a CI job saves and uploads of a failing run: the report tells what
+  failed, and a kept jar replays it.
 - **The summary of the modes `members` and `families`.** It counts the members — and the
   families — as *candidates, renamed, diagnosed rejected*, the class files written and
-  read again, the runtime views of the spaces, the warnings by their code, the classes the
-  virtual machine could not initialize before the renaming and after it, the failures by
-  kind and the diagnosed rejected members and families, and it ends with `RESULT: OK` or
-  `RESULT: FAILURES=<n>`.
+  read again, the runtime views of the spaces, the timings, the sites, the copies, the
+  requests and the peak heap like the summary of the mode `classes`, the warnings by
+  their code, the classes the virtual machine could not initialize before the renaming
+  and after it, the failures by kind and the diagnosed rejected members and families, and
+  it ends with `RESULT: OK` or `RESULT: FAILURES=<n>`.
 
 ## Related Documentation
 
@@ -144,13 +159,16 @@ over the seven artifacts of the corpus.
 ## Implementation Notes
 
 ```
-RenameSweep roundtrip [--expect-jars <n>] <source>
-RenameSweep classes [--adapt-strings] [--expect-jars <n>] <source>
+RenameSweep roundtrip [--save-failures <dir>] [--expect-jars <n>] <source>
+RenameSweep classes [--adapt-strings] [--save-failures <dir>] [--expect-jars <n>] <source>
   roundtrip            the mode: load every jar, write it back, compare the entries
   classes              the mode: rename every ordinary class of every jar behind the package prefix
                        renamed/, write the jar and ask the oracles of the renaming of it
   <source>             a .jar or .zip file, or a directory searched recursively for *.jar
-  --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it
+  --adapt-strings      a string constant that spells the old name of a renamed class follows it
+                       (the three rename modes; a bad command line in the mode roundtrip)
+  --save-failures dir  the directory the summary is written to as summary.txt, and the written jar of every
+                       failing run is kept in
   --expect-jars <n>    the number of jars the run must find; a full run over the corpus expects 7
   exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line
 ```
@@ -194,6 +212,11 @@ string constants adapted: 0
 classes: 235 candidates, 235 renamed, 0 diagnosed rejected
 class files written and read again: 238
 runtime views of the spaces: 2
+timings: load 5213 ms, link 1841 ms, check 47603 ms, apply 3562 ms, write 1120 ms, verify 88990 ms
+sites: 65412 reference sites
+copies: 0 pool entries added
+requests: 235 rename requests
+peak heap: 975 MB
 warnings: {W-LOOKED-UP-BY-NAME=24, W-MODULE-DESCRIPTOR=20}
 classes the virtual machine could not initialize: 0 before the renaming, 0 after it
 failures: 0 (sources: 0, unreadable jars: 0, load errors: 0, jars without class entries: 0, write errors: 0, new validator violations: 0, class files not written again as read: 0, stale types: 0, references outside the jar: 0, state of the references: 0, virtual machine: 0)

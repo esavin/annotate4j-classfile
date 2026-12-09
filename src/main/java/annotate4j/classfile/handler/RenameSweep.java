@@ -54,13 +54,16 @@ import java.util.zip.ZipFile;
  * {@link annotate4j.classfile.rename.Renamer}, writes the jar and asks the oracles of a
  * class renaming ({@link RenameOracles}) of the jar written.
  * <pre>
- * RenameSweep roundtrip [--expect-jars &lt;n&gt;] &lt;source&gt;
- * RenameSweep classes [--adapt-strings] [--expect-jars &lt;n&gt;] &lt;source&gt;
+ * RenameSweep roundtrip [--save-failures &lt;dir&gt;] [--expect-jars &lt;n&gt;] &lt;source&gt;
+ * RenameSweep classes [--adapt-strings] [--save-failures &lt;dir&gt;] [--expect-jars &lt;n&gt;] &lt;source&gt;
  *   roundtrip            the mode: load every jar, write it back, compare the entries
  *   classes              the mode: rename every ordinary class of every jar behind the package prefix
  *                        renamed/, write the jar and ask the oracles of the renaming of it
  *   &lt;source&gt;             a .jar or .zip file, or a directory searched recursively for *.jar
- *   --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it
+ *   --adapt-strings      a string constant that spells the old name of a renamed class follows it
+ *                        (the three rename modes; a bad command line in the mode roundtrip)
+ *   --save-failures dir  the directory the summary is written to as summary.txt, and the written jar of every
+ *                        failing run is kept in — what the CI job of the plan saves and uploads of a failing run
  *   --expect-jars &lt;n&gt;    the number of jars the run must find; a full run over the corpus expects 7
  *   exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line
  * </pre>
@@ -90,10 +93,10 @@ import java.util.zip.ZipFile;
 public class RenameSweep {
 
     private final static String USAGE = ""
-            + "usage: RenameSweep roundtrip [--expect-jars <n>] <source>\n"
-            + "       RenameSweep classes [--adapt-strings] [--expect-jars <n>] <source>\n"
-            + "       RenameSweep members [--adapt-strings] [--expect-jars <n>] <source>\n"
-            + "       RenameSweep families [--adapt-strings] [--expect-jars <n>] <source>\n"
+            + "usage: RenameSweep roundtrip [--save-failures <dir>] [--expect-jars <n>] <source>\n"
+            + "       RenameSweep classes [--adapt-strings] [--save-failures <dir>] [--expect-jars <n>] <source>\n"
+            + "       RenameSweep members [--adapt-strings] [--save-failures <dir>] [--expect-jars <n>] <source>\n"
+            + "       RenameSweep families [--adapt-strings] [--save-failures <dir>] [--expect-jars <n>] <source>\n"
             + "  roundtrip            the mode: load every jar, write it back, compare the entries\n"
             + "  classes              the mode: rename every ordinary class of every jar behind the package prefix\n"
             + "                       renamed/, write the jar and ask the oracles of the renaming of it\n"
@@ -102,7 +105,10 @@ public class RenameSweep {
             + "  families             the mode: what the mode members renames, and every internal override and\n"
             + "                       selection family of the non-private instance methods, one name per family\n"
             + "  <source>             a .jar or .zip file, or a directory searched recursively for *.jar\n"
-            + "  --adapt-strings      classes only: a string constant that spells the old name of a renamed class follows it\n"
+            + "  --adapt-strings      a string constant that spells the old name of a renamed class follows it\n"
+            + "                       (the three rename modes; a bad command line in the mode roundtrip)\n"
+            + "  --save-failures dir  the directory the summary is written to as summary.txt, and the written jar of\n"
+            + "                       every failing run is kept in — what a CI job saves and uploads of a failing run\n"
             + "  --expect-jars <n>    the number of jars the run must find; a full run over the corpus expects 7\n"
             + "  exit code: 0 when everything is fine, 1 when there are failures, 2 for a bad command line\n";
 
@@ -187,6 +193,7 @@ public class RenameSweep {
         List<String> operands = new ArrayList<String>();
         Integer expectedJars = null;
         boolean adaptStrings = false;
+        Path saveFailures = null;
         for (int i = 0; i < args.length; i++) {
             if ("--adapt-strings".equals(args[i])) {
                 adaptStrings = true;
@@ -199,6 +206,18 @@ public class RenameSweep {
                     throw new IllegalArgumentException("--expect-jars needs a number of jars, not " + number);
                 }
                 expectedJars = Integer.valueOf(number);
+            } else if ("--save-failures".equals(args[i])) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("--save-failures needs the directory the report and the jars"
+                            + " of a failing run are saved to");
+                }
+                String directory = args[++i];
+                Path path = Path.of(directory);
+                if (Files.exists(path) && !Files.isDirectory(path)) {
+                    throw new IllegalArgumentException("--save-failures names a directory the report and the jars"
+                            + " of a failing run are saved to, not " + directory);
+                }
+                saveFailures = path;
             } else if (args[i].startsWith("--")) {
                 throw new IllegalArgumentException("unknown option " + args[i]);
             } else {
@@ -219,17 +238,22 @@ public class RenameSweep {
         if (operands.size() > 2) {
             throw new IllegalArgumentException("exactly one <source> is allowed");
         }
-        if (CLASSES.equals(operands.get(0))) {
-            return new Classes(this, operands.get(1), expectedJars, adaptStrings, out).sweep();
+        RunContext context = new RunContext(saveFailures);
+        try {
+            if (CLASSES.equals(operands.get(0))) {
+                return new Classes(this, operands.get(1), expectedJars, adaptStrings, context, out).sweep();
+            }
+            if (MEMBERS.equals(operands.get(0)) || FAMILIES.equals(operands.get(0))) {
+                return new MembersMode(this, operands.get(1), expectedJars, adaptStrings,
+                        FAMILIES.equals(operands.get(0)), context, out).sweep();
+            }
+            if (adaptStrings) {
+                throw new IllegalArgumentException("the option --adapt-strings belongs to the mode " + CLASSES);
+            }
+            return new RoundTrip(operands.get(1), expectedJars, context, out).sweep();
+        } finally {
+            context.close();
         }
-        if (MEMBERS.equals(operands.get(0)) || FAMILIES.equals(operands.get(0))) {
-            return new MembersMode(this, operands.get(1), expectedJars, adaptStrings, FAMILIES.equals(operands.get(0)),
-                    out).sweep();
-        }
-        if (adaptStrings) {
-            throw new IllegalArgumentException("the option --adapt-strings belongs to the mode " + CLASSES);
-        }
-        return new RoundTrip(operands.get(1), expectedJars, out).sweep();
     }
 
     /**
@@ -296,6 +320,7 @@ public class RenameSweep {
 
         private final String source;
         private final Integer expectedJars;
+        private final RunContext context;
         private final PrintStream out;
         private final Map<String, ProblemKinds> failures = new LinkedHashMap<String, ProblemKinds>();
         private int jars;
@@ -304,9 +329,10 @@ public class RenameSweep {
         private int baseEntries;
         private int versionedEntries;
 
-        RoundTrip(String source, Integer expectedJars, PrintStream out) {
+        RoundTrip(String source, Integer expectedJars, RunContext context, PrintStream out) {
             this.source = source;
             this.expectedJars = expectedJars;
+            this.context = context;
             this.out = out;
             for (String kind : KINDS) {
                 failures.put(kind, new ProblemKinds());
@@ -327,7 +353,13 @@ public class RenameSweep {
             try {
                 int ordinal = 0;
                 for (Path jar : found) {
-                    sweep(jar, written.resolve(ordinal++ + ".jar"));
+                    Path target = written.resolve(ordinal + ".jar");
+                    int before = total();
+                    sweep(jar, target);
+                    if (total() > before) {
+                        context.keepJar(ordinal, jar, target);
+                    }
+                    ordinal++;
                 }
             } finally {
                 delete(written);
@@ -417,17 +449,22 @@ public class RenameSweep {
         }
 
         private void printSummary(int total) {
-            out.println("mode: " + ROUNDTRIP);
-            out.println("source: " + source);
-            out.println("jars: " + jars + " found" + (expectedJars == null ? "" : ", expected " + expectedJars));
-            out.println("class entries: " + classEntries + " (base " + baseEntries + ", multi-release " + versionedEntries + ")");
-            out.println("jars round-tripped without differences: " + ok);
+            StringBuilder text = new StringBuilder();
+            java.io.ByteArrayOutputStream capture = new java.io.ByteArrayOutputStream();
+            PrintStream into = new PrintStream(capture, true, java.nio.charset.StandardCharsets.UTF_8);
+            text.append("mode: ").append(ROUNDTRIP).append('\n');
+            text.append("source: ").append(source).append('\n');
+            text.append("jars: ").append(jars).append(" found")
+                    .append(expectedJars == null ? "" : ", expected " + expectedJars).append('\n');
+            text.append("class entries: ").append(classEntries).append(" (base ").append(baseEntries)
+                    .append(", multi-release ").append(versionedEntries).append(")\n");
+            text.append("jars round-tripped without differences: ").append(ok).append('\n');
             StringBuilder line = new StringBuilder("failures: ").append(total).append(" (");
             for (int i = 0; i < KINDS.length; i++) {
                 line.append(i == 0 ? "" : ", ").append(KINDS[i]).append(": ").append(count(KINDS[i]));
             }
-            out.println(line.append(")"));
-            out.println("--- failures by kind");
+            text.append(line).append(")\n");
+            text.append("--- failures by kind\n");
             boolean any = false;
             for (String kind : KINDS) {
                 ProblemKinds kinds = failures.get(kind);
@@ -435,13 +472,18 @@ public class RenameSweep {
                     continue;
                 }
                 any = true;
-                out.println(kind + ": " + kinds.total());
-                kinds.print(out);
+                text.append(kind).append(": ").append(kinds.total()).append('\n');
+                capture.reset();
+                kinds.print(into);
+                text.append(capture.toString(java.nio.charset.StandardCharsets.UTF_8));
             }
             if (!any) {
-                out.println("none");
+                text.append("none\n");
             }
-            out.println(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total);
+            text.append(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total).append('\n');
+            String summary = text.toString();
+            out.print(summary);
+            context.saveReport(summary);
         }
 
         private static void delete(Path directory) throws IOException {
@@ -485,6 +527,118 @@ public class RenameSweep {
     }
 
     /**
+     * What one run of a mode shares: the directory the report and the jars of a failing
+     * run are saved to when the option {@code --save-failures} names one, and the peak
+     * heap the run observed. The CI job of the plan saves both of a failing run.
+     */
+    private static final class RunContext {
+
+        private final Path saveFailures;
+        private final PeakHeap heap = new PeakHeap();
+
+        RunContext(Path saveFailures) throws IOException {
+            this.saveFailures = saveFailures;
+            if (saveFailures != null) {
+                Files.createDirectories(saveFailures);
+            }
+        }
+
+        /** Keeps the written jar of a failing run next to the report, named after the source jar. */
+        void keepJar(int ordinal, Path sourceJar, Path writtenJar) {
+            if (saveFailures == null || !Files.exists(writtenJar)) {
+                return;
+            }
+            Path target = saveFailures.resolve(ordinal + "-" + sourceJar.getFileName());
+            try {
+                Files.copy(writtenJar, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException failure) {
+                System.err.println("RenameSweep: the jar " + writtenJar + " is not kept in " + saveFailures + ": "
+                        + failure.getMessage());
+            }
+        }
+
+        /** Saves the summary next to the jars kept: the report the CI job uploads. */
+        void saveReport(String summary) {
+            if (saveFailures == null) {
+                return;
+            }
+            try {
+                Files.writeString(saveFailures.resolve("summary.txt"), summary);
+            } catch (IOException failure) {
+                System.err.println("RenameSweep: the report is not saved in " + saveFailures + ": " + failure.getMessage());
+            }
+        }
+
+        /** The peak heap the run observed, in whole megabytes. */
+        long peakHeapMb() {
+            return (heap.peakBytes() + (1 << 20) - 1) / (1 << 20);
+        }
+
+        void close() {
+            heap.close();
+        }
+    }
+
+    /**
+     * Samples the used heap of the virtual machine while a run lasts: the peak the
+     * summary reports is the largest sample. The sampler is a daemon thread that reads
+     * the heap every 25 milliseconds; the last sample is taken when the peak is asked
+     * for, so a short run is never reported as an empty one.
+     */
+    private static final class PeakHeap {
+
+        private final java.util.concurrent.ScheduledExecutorService executor;
+        private final java.util.concurrent.atomic.AtomicLong peak = new java.util.concurrent.atomic.AtomicLong();
+
+        PeakHeap() {
+            executor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "rename-sweep-heap");
+                thread.setDaemon(true);
+                return thread;
+            });
+            executor.scheduleWithFixedDelay(() -> peak.accumulateAndGet(used(), Math::max),
+                    25, 25, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+
+        private static long used() {
+            Runtime runtime = Runtime.getRuntime();
+            return runtime.totalMemory() - runtime.freeMemory();
+        }
+
+        long peakBytes() {
+            return Math.max(peak.get(), used());
+        }
+
+        void close() {
+            executor.shutdownNow();
+        }
+    }
+
+    /** A duration in whole milliseconds, rounded up. */
+    private static long ms(long nanos) {
+        return (nanos + 999_999) / 1_000_000;
+    }
+
+    /** The timings line of the three rename modes: the six phases of one run of a mode. */
+    private static String timingsLine(long loadNs, long linkNs, long checkNs, long applyNs, long writeNs, long verifyNs) {
+        return "timings: load " + ms(loadNs) + " ms, link " + ms(linkNs) + " ms, check " + ms(checkNs)
+                + " ms, apply " + ms(applyNs) + " ms, write " + ms(writeNs) + " ms, verify " + ms(verifyNs) + " ms";
+    }
+
+    /**
+     * The positions of the constant pools of the class files of the space: what the
+     * report compares across the application to count the entries the renaming added.
+     */
+    private static long poolPositions(ClassSpace space) {
+        long total = 0;
+        for (ClassFileEntry file : space.linker().files()) {
+            List<ConstantPoolItem> pool = file.classFile().getConstantPoolList();
+            total += pool == null ? 0 : pool.size();
+        }
+        return total;
+    }
+
+    /**
      * The mode {@code classes} over one source: every ordinary class of every jar is
      * renamed behind the package prefix {@code renamed/} and the jar is written, and the
      * oracles of the renaming are asked of the jar written. A class the renaming can not
@@ -502,6 +656,7 @@ public class RenameSweep {
         private final String source;
         private final Integer expectedJars;
         private final RenameOptions options;
+        private final RunContext context;
         private final PrintStream out;
         private final Map<String, ProblemKinds> failures = new LinkedHashMap<String, ProblemKinds>();
         private final Map<String, Integer> warnings = new TreeMap<String, Integer>();
@@ -515,12 +670,23 @@ public class RenameSweep {
         private int views;
         private int notInitializedBefore;
         private int notInitializedAfter;
+        private long loadNs;
+        private long linkNs;
+        private long checkNs;
+        private long applyNs;
+        private long writeNs;
+        private long verifyNs;
+        private long sites;
+        private long copies;
+        private long requests;
 
-        Classes(RenameSweep tool, String source, Integer expectedJars, boolean adaptStrings, PrintStream out) {
+        Classes(RenameSweep tool, String source, Integer expectedJars, boolean adaptStrings, RunContext context,
+                PrintStream out) {
             this.tool = tool;
             this.source = source;
             this.expectedJars = expectedJars;
             this.options = adaptStrings ? RenameOptions.defaults().adaptClassStrings(true) : RenameOptions.defaults();
+            this.context = context;
             this.out = out;
             for (String kind : CLASS_KINDS) {
                 failures.put(kind, new ProblemKinds());
@@ -541,7 +707,13 @@ public class RenameSweep {
             try {
                 int ordinal = 0;
                 for (Path jar : found) {
-                    sweep(jar, written.resolve(ordinal++ + ".jar"));
+                    Path target = written.resolve(ordinal + ".jar");
+                    int before = total();
+                    sweep(jar, target);
+                    if (total() > before) {
+                        context.keepJar(ordinal, jar, target);
+                    }
+                    ordinal++;
                 }
             } finally {
                 RoundTrip.delete(written);
@@ -564,12 +736,14 @@ public class RenameSweep {
                 return;
             }
             ClassSpace space;
+            long started = System.nanoTime();
             try {
                 space = ClassSpace.load(jar);
             } catch (FieldReadException | IOException | RuntimeException failure) {
                 add(LOAD_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
                 return;
             }
+            loadNs += System.nanoTime() - started;
             // every ordinary class is a candidate
             Map<String, String> classes = new LinkedHashMap<String, String>();
             for (ClassNode node : space.classes()) {
@@ -582,10 +756,20 @@ public class RenameSweep {
                 return;
             }
             candidates += classes.size();
+            // the linker walk of every file of the space: what the report counts as its sites
+            started = System.nanoTime();
+            long fileSites = 0;
+            for (ClassFileEntry file : space.linker().files()) {
+                fileSites += space.linker().file(file).sites().size();
+            }
+            linkNs += System.nanoTime() - started;
+            sites += fileSites;
+            started = System.nanoTime();
             RenameOracles.Baseline baseline = RenameOracles.baseline(space);
             List<String> order = new ArrayList<String>(classes.keySet());
             Collections.sort(order);
             Map<String, String> before = RenameOracles.initializationFailures(jar, order);
+            verifyNs += System.nanoTime() - started;
             notInitializedBefore += before.size();
 
             // What can be applied: a candidate the renaming refuses is diagnosed and left as it
@@ -627,15 +811,22 @@ public class RenameSweep {
             if (remaining.isEmpty()) {
                 return;         // nothing was applied: there is nothing to check
             }
+            long poolBefore = poolPositions(space);
             Renamer applying = renamer(space, remaining);
+            started = System.nanoTime();
             applying.check();
             LinkSnapshot expected = RenameOracles.expectedState(space.linker().snapshot(), remaining);
+            checkNs += System.nanoTime() - started;
+            started = System.nanoTime();
             report = applying.apply();
             if (report.hasErrors()) {
                 add(WRITE_ERRORS, "the renaming is refused", jar + ": " + errors(report));
                 return;
             }
+            applyNs += System.nanoTime() - started;
+            copies += poolPositions(space) - poolBefore;
             renamed += remaining.size();
+            requests += remaining.size();
             for (RenameChange change : report.renames()) {
                 if (change.kind().equals(RenameChange.STRING)) {
                     adapted++;
@@ -646,16 +837,21 @@ public class RenameSweep {
             }
             views += space.linker().views().size();
             tool.hook.afterRenaming(space, remaining);
+            started = System.nanoTime();
             try {
                 space.write(written);
             } catch (FieldWriteException | IOException | RuntimeException failure) {
                 add(WRITE_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
                 return;
+            } finally {
+                writeNs += System.nanoTime() - started;
             }
+            started = System.nanoTime();
             ClassSpace reloaded;
             try {
                 reloaded = ClassSpace.load(written);
             } catch (FieldReadException | IOException | RuntimeException failure) {
+                verifyNs += System.nanoTime() - started;
                 add(BYTES, "the written jar can not be read back: " + ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
                 return;
             }
@@ -671,6 +867,7 @@ public class RenameSweep {
             count(STALE_TYPES, jar.toString(), RenameOracles.staleTypes(reloaded, remaining));
             count(REFERENCES, jar.toString(), RenameOracles.referencesOutside(reloaded, remaining));
             count(POST_LINK, jar.toString(), RenameOracles.postLinkDifferences(expected, space.linker().snapshot()));
+            verifyNs += System.nanoTime() - started;
 
             // the virtual machine: the classes that can not be initialized before the renaming and after it
             Map<String, String> after = new LinkedHashMap<String, String>();
@@ -678,9 +875,11 @@ public class RenameSweep {
             for (String old : order) {
                 names.add(remaining.getOrDefault(old, old));
             }
+            started = System.nanoTime();
             for (Map.Entry<String, String> failure : RenameOracles.initializationFailures(written, names).entrySet()) {
                 after.put(oldByNew.getOrDefault(failure.getKey(), failure.getKey()), failure.getValue());
             }
+            verifyNs += System.nanoTime() - started;
             notInitializedAfter += after.size();
             for (Map.Entry<String, String> failure : before.entrySet()) {
                 if (!after.containsKey(failure.getKey())) {
@@ -708,7 +907,12 @@ public class RenameSweep {
 
         /** The report of a check of the classes; empty when there are none. */
         private RenameReport check(ClassSpace space, Map<String, String> classes) {
-            return renamer(space, classes).check();
+            long started = System.nanoTime();
+            try {
+                return renamer(space, classes).check();
+            } finally {
+                checkNs += System.nanoTime() - started;
+            }
         }
 
         /**
@@ -733,14 +937,19 @@ public class RenameSweep {
          * class whose file another candidate needs an entry in: it passes alone and stays.
          */
         private Map<String, List<RenameProblem>> refused(ClassSpace space, Map<String, String> remaining, Collection<String> suspects) {
-            Map<String, List<RenameProblem>> refused = new LinkedHashMap<String, List<RenameProblem>>();
-            for (String name : suspects) {
-                List<RenameProblem> errors = errors(renamer(space, Map.of(name, remaining.get(name))).check());
-                if (!errors.isEmpty()) {
-                    refused.put(name, errors);
+            long started = System.nanoTime();
+            try {
+                Map<String, List<RenameProblem>> refused = new LinkedHashMap<String, List<RenameProblem>>();
+                for (String name : suspects) {
+                    List<RenameProblem> errors = errors(renamer(space, Map.of(name, remaining.get(name))).check());
+                    if (!errors.isEmpty()) {
+                        refused.put(name, errors);
+                    }
                 }
+                return refused;
+            } finally {
+                checkNs += System.nanoTime() - started;
             }
-            return refused;
         }
 
         private static List<RenameProblem> errors(RenameReport report) {
@@ -790,22 +999,33 @@ public class RenameSweep {
         }
 
         private void printSummary(int total) {
-            out.println("mode: " + CLASSES);
-            out.println("source: " + source);
-            out.println("jars: " + jars + " found" + (expectedJars == null ? "" : ", expected " + expectedJars));
-            out.println("string constants adapted: " + adapted + (options.adaptClassStrings() ? "" : " (the option --adapt-strings is off)"));
-            out.println("classes: " + candidates + " candidates, " + renamed + " renamed, " + rejected + " diagnosed rejected");
-            out.println("class files written and read again: " + files);
-            out.println("runtime views of the spaces: " + views);
-            out.println("warnings: " + warnings);
-            out.println("classes the virtual machine could not initialize: " + notInitializedBefore + " before the renaming, "
-                    + notInitializedAfter + " after it");
+            StringBuilder text = new StringBuilder();
+            java.io.ByteArrayOutputStream capture = new java.io.ByteArrayOutputStream();
+            PrintStream into = new PrintStream(capture, true, java.nio.charset.StandardCharsets.UTF_8);
+            text.append("mode: ").append(CLASSES).append('\n');
+            text.append("source: ").append(source).append('\n');
+            text.append("jars: ").append(jars).append(" found")
+                    .append(expectedJars == null ? "" : ", expected " + expectedJars).append('\n');
+            text.append("string constants adapted: ").append(adapted)
+                    .append(options.adaptClassStrings() ? "" : " (the option --adapt-strings is off)").append('\n');
+            text.append("classes: ").append(candidates).append(" candidates, ").append(renamed).append(" renamed, ")
+                    .append(rejected).append(" diagnosed rejected\n");
+            text.append("class files written and read again: ").append(files).append('\n');
+            text.append("runtime views of the spaces: ").append(views).append('\n');
+            text.append(timingsLine(loadNs, linkNs, checkNs, applyNs, writeNs, verifyNs)).append('\n');
+            text.append("sites: ").append(sites).append(" reference sites\n");
+            text.append("copies: ").append(copies).append(" pool entries added\n");
+            text.append("requests: ").append(requests).append(" rename requests\n");
+            text.append("peak heap: ").append(context.peakHeapMb()).append(" MB\n");
+            text.append("warnings: ").append(warnings).append('\n');
+            text.append("classes the virtual machine could not initialize: ").append(notInitializedBefore)
+                    .append(" before the renaming, ").append(notInitializedAfter).append(" after it\n");
             StringBuilder line = new StringBuilder("failures: ").append(total).append(" (");
             for (int i = 0; i < CLASS_KINDS.length; i++) {
                 line.append(i == 0 ? "" : ", ").append(CLASS_KINDS[i]).append(": ").append(failures.get(CLASS_KINDS[i]).total());
             }
-            out.println(line.append(")"));
-            out.println("--- failures by kind");
+            text.append(line).append(")\n");
+            text.append("--- failures by kind\n");
             boolean any = false;
             for (String kind : CLASS_KINDS) {
                 ProblemKinds kinds = failures.get(kind);
@@ -813,20 +1033,25 @@ public class RenameSweep {
                     continue;
                 }
                 any = true;
-                out.println(kind + ": " + kinds.total());
-                kinds.print(out);
+                text.append(kind).append(": ").append(kinds.total()).append('\n');
+                capture.reset();
+                kinds.print(into);
+                text.append(capture.toString(java.nio.charset.StandardCharsets.UTF_8));
             }
             if (!any) {
-                out.println("none");
+                text.append("none\n");
             }
-            out.println("--- diagnosed rejected classes");
+            text.append("--- diagnosed rejected classes\n");
             if (diagnoses.isEmpty()) {
-                out.println("none");
+                text.append("none\n");
             }
             for (String diagnosis : diagnoses) {
-                out.println(diagnosis);
+                text.append(diagnosis).append('\n');
             }
-            out.println(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total);
+            text.append(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total).append('\n');
+            String summary = text.toString();
+            out.print(summary);
+            context.saveReport(summary);
         }
     }
 
@@ -851,6 +1076,7 @@ public class RenameSweep {
         private final Integer expectedJars;
         private final RenameOptions options;
         private final boolean families;
+        private final RunContext context;
         private final PrintStream out;
         private final Map<String, ProblemKinds> failures = new LinkedHashMap<String, ProblemKinds>();
         private final Map<String, Integer> warnings = new TreeMap<String, Integer>();
@@ -866,14 +1092,24 @@ public class RenameSweep {
         private int views;
         private int notInitializedBefore;
         private int notInitializedAfter;
+        private long requestsTotal;
+        private long loadNs;
+        private long linkNs;
+        private long checkNs;
+        private long applyNs;
+        private long writeNs;
+        private long verifyNs;
+        private long sites;
+        private long copies;
 
         MembersMode(RenameSweep tool, String source, Integer expectedJars, boolean adaptStrings, boolean families,
-                    PrintStream out) {
+                    RunContext context, PrintStream out) {
             this.tool = tool;
             this.source = source;
             this.expectedJars = expectedJars;
             this.options = adaptStrings ? RenameOptions.defaults().adaptClassStrings(true) : RenameOptions.defaults();
             this.families = families;
+            this.context = context;
             this.out = out;
             for (String kind : CLASS_KINDS) {
                 failures.put(kind, new ProblemKinds());
@@ -894,7 +1130,13 @@ public class RenameSweep {
             try {
                 int ordinal = 0;
                 for (Path jar : found) {
-                    sweep(jar, written.resolve(ordinal++ + ".jar"));
+                    Path target = written.resolve(ordinal + ".jar");
+                    int before = total();
+                    sweep(jar, target);
+                    if (total() > before) {
+                        context.keepJar(ordinal, jar, target);
+                    }
+                    ordinal++;
                 }
             } finally {
                 RoundTrip.delete(written);
@@ -917,12 +1159,14 @@ public class RenameSweep {
                 return;
             }
             ClassSpace space;
+            long started = System.nanoTime();
             try {
                 space = ClassSpace.load(jar);
             } catch (FieldReadException | IOException | RuntimeException failure) {
                 add(LOAD_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
                 return;
             }
+            loadNs += System.nanoTime() - started;
             List<String> order = new ArrayList<String>();
             for (ClassNode node : space.classes()) {
                 if (!node.isModule()) {
@@ -934,14 +1178,25 @@ public class RenameSweep {
                 return;
             }
             Collections.sort(order);
+            // the linker walk of every file of the space: what the report counts as its sites
+            started = System.nanoTime();
+            long fileSites = 0;
+            for (ClassFileEntry file : space.linker().files()) {
+                fileSites += space.linker().file(file).sites().size();
+            }
+            linkNs += System.nanoTime() - started;
+            sites += fileSites;
+            started = System.nanoTime();
             RenameOracles.Baseline baseline = RenameOracles.baseline(space);
             Map<String, String> before = RenameOracles.initializationFailures(jar, order);
+            verifyNs += System.nanoTime() - started;
             notInitializedBefore += before.size();
 
             // what can be applied: a member or a family the renaming refuses is diagnosed and left as it is,
             // and what a stream or the launcher finds by its name stays as it is, with its warning
             Set<String> refused = new LinkedHashSet<String>();
             Renamer renamer = renamer(space, refused);
+            started = System.nanoTime();
             RenameReport report = renamer.check();
             int rounds = 0;
             while (rounds < 12 && (report.hasErrors() || !report.problems(RenameProblem.LOOKED_UP_BY_NAME).isEmpty())) {
@@ -955,6 +1210,7 @@ public class RenameSweep {
                 renamer = renamer(space, refused);
                 report = renamer.check();
             }
+            checkNs += System.nanoTime() - started;
             candidates += candidates(space, refused);
             if (report.hasErrors()) {
                 add(WRITE_ERRORS, "the renaming is refused", jar + ": " + errors(report));
@@ -972,27 +1228,38 @@ public class RenameSweep {
                 rejected++;
                 diagnoses.add(jar.getFileName() + ": the member " + key + " is left as it is");
             }
+            long poolBefore = poolPositions(space);
+            started = System.nanoTime();
             LinkSnapshot expected = renamer.expectedState();
+            checkNs += System.nanoTime() - started;
+            started = System.nanoTime();
             report = renamer.apply();
             if (report.hasErrors()) {
                 add(WRITE_ERRORS, "the renaming is refused", jar + ": " + errors(report));
                 return;
             }
+            applyNs += System.nanoTime() - started;
+            copies += poolPositions(space) - poolBefore;
             renamed += requests;
+            requestsTotal += requests;
             for (RenameProblem problem : report.problems()) {
                 warnings.merge(problem.code(), 1, Integer::sum);
             }
             views += space.linker().views().size();
             try {
+                started = System.nanoTime();
                 space.write(written);
+                writeNs += System.nanoTime() - started;
             } catch (FieldWriteException | IOException | RuntimeException failure) {
                 add(WRITE_ERRORS, ImageSweep.kindOf(failure), jar + ": " + failure.getMessage());
                 return;
             }
+            started = System.nanoTime();
             ClassSpace reloaded;
             try {
                 reloaded = ClassSpace.load(written);
             } catch (FieldReadException | IOException | RuntimeException failure) {
+                verifyNs += System.nanoTime() - started;
                 add(BYTES, "the written jar can not be read back: " + ImageSweep.kindOf(failure),
                         jar + ": " + failure.getMessage());
                 return;
@@ -1003,9 +1270,12 @@ public class RenameSweep {
             count(NEW_VIOLATIONS, jar.toString(), RenameOracles.newViolations(baseline, RenameOracles.state(reloaded, Map.of())));
             count(BYTES, jar.toString(), RenameOracles.redumpDifferences(reloaded));
             count(POST_LINK, jar.toString(), RenameOracles.postLinkDifferences(expected, space.linker().snapshot()));
+            verifyNs += System.nanoTime() - started;
 
             // the virtual machine: the classes that can not be initialized before the renaming and after it
+            started = System.nanoTime();
             Map<String, String> after = RenameOracles.initializationFailures(written, order);
+            verifyNs += System.nanoTime() - started;
             notInitializedAfter += after.size();
             for (Map.Entry<String, String> failure : before.entrySet()) {
                 if (!after.containsKey(failure.getKey())) {
@@ -1271,22 +1541,31 @@ public class RenameSweep {
         }
 
         private void printSummary(int total) {
-            out.println("mode: " + (families ? FAMILIES : MEMBERS));
-            out.println("source: " + source);
-            out.println("jars: " + jars + " found" + (expectedJars == null ? "" : ", expected " + expectedJars));
-            out.println((families ? "members and families: " : "members: ") + candidates + " candidates, " + renamed
-                    + " renamed, " + rejected + " diagnosed rejected");
-            out.println("class files written and read again: " + files);
-            out.println("runtime views of the spaces: " + views);
-            out.println("warnings: " + warnings);
-            out.println("classes the virtual machine could not initialize: " + notInitializedBefore
-                    + " before the renaming, " + notInitializedAfter + " after it");
+            StringBuilder text = new StringBuilder();
+            java.io.ByteArrayOutputStream capture = new java.io.ByteArrayOutputStream();
+            PrintStream into = new PrintStream(capture, true, java.nio.charset.StandardCharsets.UTF_8);
+            text.append("mode: ").append(families ? FAMILIES : MEMBERS).append('\n');
+            text.append("source: ").append(source).append('\n');
+            text.append("jars: ").append(jars).append(" found")
+                    .append(expectedJars == null ? "" : ", expected " + expectedJars).append('\n');
+            text.append((families ? "members and families: " : "members: ")).append(candidates).append(" candidates, ")
+                    .append(renamed).append(" renamed, ").append(rejected).append(" diagnosed rejected\n");
+            text.append("class files written and read again: ").append(files).append('\n');
+            text.append("runtime views of the spaces: ").append(views).append('\n');
+            text.append(timingsLine(loadNs, linkNs, checkNs, applyNs, writeNs, verifyNs)).append('\n');
+            text.append("sites: ").append(sites).append(" reference sites\n");
+            text.append("copies: ").append(copies).append(" pool entries added\n");
+            text.append("requests: ").append(requestsTotal).append(" rename requests\n");
+            text.append("peak heap: ").append(context.peakHeapMb()).append(" MB\n");
+            text.append("warnings: ").append(warnings).append('\n');
+            text.append("classes the virtual machine could not initialize: ").append(notInitializedBefore)
+                    .append(" before the renaming, ").append(notInitializedAfter).append(" after it\n");
             StringBuilder line = new StringBuilder("failures: ").append(total).append(" (");
             for (int i = 0; i < CLASS_KINDS.length; i++) {
                 line.append(i == 0 ? "" : ", ").append(CLASS_KINDS[i]).append(": ").append(failures.get(CLASS_KINDS[i]).total());
             }
-            out.println(line.append(")"));
-            out.println("--- failures by kind");
+            text.append(line).append(")\n");
+            text.append("--- failures by kind\n");
             boolean any = false;
             for (String kind : CLASS_KINDS) {
                 ProblemKinds kinds = failures.get(kind);
@@ -1294,21 +1573,26 @@ public class RenameSweep {
                     continue;
                 }
                 any = true;
-                out.println(kind + ": " + kinds.total());
-                kinds.print(out);
+                text.append(kind).append(": ").append(kinds.total()).append('\n');
+                capture.reset();
+                kinds.print(into);
+                text.append(capture.toString(java.nio.charset.StandardCharsets.UTF_8));
             }
             if (!any) {
-                out.println("none");
+                text.append("none\n");
             }
-            out.println("--- diagnosed rejected members and families");
+            text.append("--- diagnosed rejected members and families\n");
             if (diagnoses.isEmpty()) {
-                out.println("none");
+                text.append("none\n");
             } else {
                 for (String diagnosis : diagnoses) {
-                    out.println(diagnosis);
+                    text.append(diagnosis).append('\n');
                 }
             }
-            out.println(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total);
+            text.append(total == 0 ? "RESULT: OK" : "RESULT: FAILURES=" + total).append('\n');
+            String summary = text.toString();
+            out.print(summary);
+            context.saveReport(summary);
         }
     }
 }
