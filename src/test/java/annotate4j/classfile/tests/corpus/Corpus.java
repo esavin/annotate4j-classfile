@@ -140,7 +140,14 @@ final class Corpus {
     }
 
     /** Every class file of every source; each file appears once. */
-    static List<CorpusFile> files() throws IOException {
+    /**
+     * Every file of the corpus, built once per JVM. The corpus tests run concurrently when
+     * the surefire parallelism is on (several test classes call this from different TestNG
+     * threads at once), so the lazy build is synchronized; the walk of the sources inside
+     * the lock takes the monitors of the sources after the monitor of Corpus, and no source
+     * build ever asks Corpus back, so the order can not cycle.
+     */
+    static synchronized List<CorpusFile> files() throws IOException {
         if (allFiles == null) {
             List<CorpusFile> files = new ArrayList<CorpusFile>();
             for (Source source : SOURCES) {
@@ -213,7 +220,7 @@ final class Corpus {
         }
 
         @Override
-        public List<CorpusFile> files() throws IOException {
+        public synchronized List<CorpusFile> files() throws IOException {
             if (files == null) {
                 files = new ArrayList<CorpusFile>();
                 Path jar = locateJar(marker);
@@ -268,7 +275,7 @@ final class Corpus {
         }
 
         @Override
-        public List<CorpusFile> files() throws IOException {
+        public synchronized List<CorpusFile> files() throws IOException {
             if (files == null) {
                 files = new ArrayList<CorpusFile>();
                 List<Path> classFiles;

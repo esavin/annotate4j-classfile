@@ -235,7 +235,7 @@ final class CompiledSources {
         }
 
         @Override
-        public List<CorpusFile> files() throws IOException {
+        public synchronized List<CorpusFile> files() throws IOException {
             if (files == null) {
                 files = new ArrayList<CorpusFile>();
                 Path classes = ClassFileFixtures.compileDirectory(sources, options);
@@ -266,7 +266,7 @@ final class CompiledSources {
         }
 
         @Override
-        public List<CorpusFile> files() throws IOException {
+        public synchronized List<CorpusFile> files() throws IOException {
             if (files == null) {
                 Path directory = Files.createTempDirectory("annotate4j-corpus-javac");
                 Path classes = directory.resolve("classes");
