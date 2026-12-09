@@ -141,9 +141,9 @@ Java packages (all under the `annotate4j.classfile` root package):
   (the acceptance run of the renaming plan over jars) and `ProblemKinds`, `ClassHandler`,
   `JarHandler`, `StubGenerator`.
   Files: `src/main/java/annotate4j/classfile/handler/`.
-- `annotate4j.classfile.worker` — `Worker<ClassFile, ...>` implementations that print or
-  transform a loaded model (`PrintMethodSignatureWorker`, `OpcodeWorker`,
-  `RenamePackageWorker`, ...), applied by `ClassHandler` and `JarHandler`.
+- `annotate4j.classfile.worker` — `Worker<ClassFile, ...>` implementations that print a
+  loaded model (`PrintMethodSignatureWorker`, `OpcodeWorker`, ...), applied by
+  `ClassHandler` and `JarHandler`.
   Files: `src/main/java/annotate4j/classfile/worker/`.
 
 **Entry points:**
