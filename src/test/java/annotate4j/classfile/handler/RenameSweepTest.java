@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * {@code RenameSweep} in its mode {@code roundtrip} (plan task 1.4) on jars a test builds:
@@ -503,5 +504,113 @@ public class RenameSweepTest {
         Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
         expectRejected("classes", jar.toString(), jar.toString());
         expectRejected("classes", jar.toString(), "--expect-jars");
+    }
+
+    // ---- the report of the modes: the timings, the counts and the saved failures (plan task 7.3) ----
+
+    /** A jar whose one class keeps a string constant of the same bytes as its own binary name. */
+    private static Path sharedNameJar(Path directory) throws IOException {
+        Path classes = ClassFileFixtures.compileDirectory(Map.of(
+                "pkg/Alpha.java", "package pkg;\n\npublic class Alpha {\n    public String self() {\n"
+                        + "        return \"pkg/Alpha\";\n    }\n}\n",
+                "pkg/Beta.java", "package pkg;\n\npublic class Beta {\n}\n"), "--release", "8");
+        return JarFixtures.jar().addAll(JarFixtures.classFiles(classes))
+                .write(directory.resolve("shared.jar"));
+    }
+
+    @Test
+    public void testTheSummaryHoldsTheTimingsTheCountsAndThePeakHeap() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+
+        Run run = sweep("classes", "--adapt-strings", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*timings: load [0-9]+ ms, link [0-9]+ ms, check [0-9]+ ms, "
+                + "apply [0-9]+ ms, write [0-9]+ ms, verify [0-9]+ ms\n.*"), run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*sites: [1-9][0-9]* reference sites\n.*"), run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*copies: [0-9]+ pool entries added\n.*"), run.summary());
+        Assert.assertTrue(run.summary().contains("requests: 2 rename requests\n"), run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*peak heap: [1-9][0-9]* MB\n.*"), run.summary());
+    }
+
+    @Test
+    public void testThePoolEntriesTheRenamingAddsAreCounted() throws Exception {
+        // the entry of the name of pkg/Alpha is read by a string constant too: the new name
+        // of the class needs an entry of its own, and the run says how many were added
+        Path jar = sharedNameJar(Files.createTempDirectory("renamesweep-classes"));
+
+        Run run = sweep("classes", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("classes: 2 candidates, 2 renamed, 0 diagnosed rejected\n"),
+                run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*copies: [1-9][0-9]* pool entries added\n.*"), run.summary());
+    }
+
+    @Test
+    public void testTheModeMembersReportsTheTimingsAndTheCountsToo() throws Exception {
+        Path jar = memberJar(Files.createTempDirectory("renamesweep-members"));
+
+        Run run = sweep("members", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*timings: load [0-9]+ ms, link [0-9]+ ms, check [0-9]+ ms, "
+                + "apply [0-9]+ ms, write [0-9]+ ms, verify [0-9]+ ms\n.*"), run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*sites: [1-9][0-9]* reference sites\n.*"), run.summary());
+        Assert.assertTrue(run.summary().contains("requests: 1 rename requests\n"), run.summary());
+        Assert.assertTrue(run.summary().matches("(?s).*peak heap: [1-9][0-9]* MB\n.*"), run.summary());
+    }
+
+    @Test
+    public void testSaveFailuresWritesTheReportAndKeepsTheJarOfAFailingRun() throws Exception {
+        Path saved = Files.createTempDirectory("renamesweep-save");
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        // the seam of the tests: after the renaming the name of pkg/Alpha is put back in its own file,
+        // which the stale-type, the reference and the virtual-machine oracles see
+        RenameSweep tool = new RenameSweep().hook(new RenameSweep.Hook() {
+            @Override
+            public void afterRenaming(ClassSpace space, Map<String, String> classes) {
+                ClassFileEntry alpha = space.node("renamed/pkg/Alpha").files().get(0);
+                new PoolEditor(alpha.classFile(), space.linker().file(alpha))
+                        .setClassName(alpha.classFile().getThisClassIndex() & 0xFFFF, "pkg/Alpha");
+                space.markChanged(alpha);
+            }
+        });
+
+        Run run = sweep(tool, "classes", "--save-failures", saved.toString(), jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 1, run.summary());
+        Path report = saved.resolve("summary.txt");
+        Assert.assertTrue(Files.isRegularFile(report), "the report is saved: " + saved);
+        Assert.assertTrue(Files.readString(report, StandardCharsets.UTF_8).endsWith("RESULT: FAILURES=3\n"),
+                Files.readString(report, StandardCharsets.UTF_8));
+        try (Stream<Path> kept = Files.list(saved)) {
+            Assert.assertTrue(kept.filter(path -> path.getFileName().toString().endsWith(".jar")).findAny().isPresent(),
+                    "the jar of the failing run is kept in " + saved);
+        }
+    }
+
+    @Test
+    public void testASoundRunWithSaveFailuresKeepsTheReportAndNoJar() throws Exception {
+        Path saved = Files.createTempDirectory("renamesweep-save");
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+
+        Run run = sweep("classes", "--save-failures", saved.toString(), jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(Files.readString(saved.resolve("summary.txt"), StandardCharsets.UTF_8).endsWith("RESULT: OK\n"),
+                "the report is saved");
+        try (Stream<Path> kept = Files.list(saved)) {
+            Assert.assertEquals(kept.filter(path -> path.getFileName().toString().endsWith(".jar")).count(), 0,
+                    "a sound run keeps no jar");
+        }
+    }
+
+    @Test
+    public void testTheOptionSaveFailuresIsGivenADirectory() throws Exception {
+        Path jar = soundJar(Files.createTempDirectory("renamesweep-classes"));
+        expectRejected("classes", "--save-failures");
+        expectRejected("classes", "--save-failures", "notes.txt", jar.toString());
+        expectRejected("roundtrip", "--save-failures");
     }
 }
