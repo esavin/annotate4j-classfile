@@ -119,6 +119,23 @@ final class FilePlan {
         return inPlace;
     }
 
+    /**
+     * Takes the redirection of a site out of the plan: what the tests do to see the
+     * rehearsal find the reference the plan forgot to rename.
+     *
+     * @param position the position of the site among the sites of the file, from 0
+     * @return {@code true} when the plan held a redirection of the site and it is out
+     */
+    boolean dropRedirection(int position) {
+        for (int i = 0; i < redirections.size(); i++) {
+            if (redirections.get(i).position() == position) {
+                redirections.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Points a site at the entry of the text; the entry is one the pool holds or one it gains. */
     void redirect(int position, String text) {
         redirections.add(new Redirection(position, How.REDIRECT, 0, text));

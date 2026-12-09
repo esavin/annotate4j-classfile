@@ -85,6 +85,68 @@ public class RehearsalTest {
     }
 
     @Test
+    public void testAReferenceThePlanForgetsToRenameTurnsThePostLinkOracleRed() throws Exception {
+        ClassSpace space = RenameFixtures.space(Map.of(
+                "p/Task.java", """
+                        package p;
+
+                        public interface Task {
+                            void run();
+                        }
+                        """,
+                "p/One.java", """
+                        package p;
+
+                        public class One implements Task {
+                            public void run() {
+                            }
+                        }
+                        """,
+                "p/Use.java", """
+                        package p;
+
+                        public class Use {
+                            public void go(p.Task task) {
+                                task.run();
+                            }
+                        }
+                        """), "--release", "8");
+        Renamer renamer = new Renamer(space, RenameOptions.defaults());
+        renamer.renameMethod("p/Task", "run", "()V", "execute");
+        EditPlan plan = renamer.plan();
+        // the plan forgets the change of one reference: the reference of Use keeps the old name, and the
+        // interface method of the family is renamed — the reference would name a member that is not there.
+        // The name of the reference is changed in place when its entry reads the name of the member and
+        // nothing else, and the site is redirected when the entry is shared
+        FilePlan use = planOf(plan, "p/Use");
+        boolean dropped = false;
+        Integer name = null;
+        for (Map.Entry<Integer, String> text : use.textsInPlace().entrySet()) {
+            if (text.getValue().equals("execute")) {
+                name = text.getKey();
+            }
+        }
+        if (name != null) {
+            use.textsInPlace().remove(name);
+            dropped = true;
+        } else {
+            for (int position = 0; position < 2000 && !dropped; position++) {
+                dropped = use.dropRedirection(position);
+            }
+        }
+        Assert.assertTrue(dropped, "the plan changes the name of the reference of the file that uses the member");
+
+        List<RenameProblem> found = plan.rehearse();
+
+        Assert.assertFalse(found.isEmpty(), "the final state is not the expected one");
+        for (RenameProblem problem : found) {
+            Assert.assertTrue(problem.code().equals(RenameProblem.RESOLUTION_CHANGED)
+                    || problem.code().equals(RenameProblem.AMBIGUOUS_RESOLUTION)
+                    || problem.code().equals(RenameProblem.SELECTION_CHANGED), problem.toString());
+        }
+    }
+
+    @Test
     public void testADifferenceIsNamedByItsKind() throws Exception {
         ClassSpace space = RenameFixtures.space(EditPlanTest.TYPED, "--release", "8");
         Linker linker = space.linker();

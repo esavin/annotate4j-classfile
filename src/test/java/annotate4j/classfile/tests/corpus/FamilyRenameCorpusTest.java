@@ -319,14 +319,20 @@ public class FamilyRenameCorpusTest {
      */
     private static Set<String> namedMembers(RenameReport report) {
         Set<String> named = new LinkedHashSet<String>();
-        Pattern pattern = Pattern.compile("(?:the method|the field|the family of|the accessor) (\\S+#\\S+)");
+        // the keys the messages spell: the member renamed, the family that holds it, and what the request asked for
+        Pattern keys = Pattern.compile("(?:the method|the field|the family of|the accessor) (\\S+#\\S+)");
+        Pattern asked = Pattern.compile("asked by rename(?:Method|Field)\\((\\S+), (\\S+), (\\S+) [^)]*\\)");
         for (RenameProblem problem : report.problems()) {
             if (!problem.isError()) {
                 continue;
             }
-            Matcher matcher = pattern.matcher(problem.message());
+            Matcher matcher = keys.matcher(problem.message());
             if (matcher.find()) {
                 named.add(matcher.group(1).replaceAll("@[^#]*#", "#"));
+            }
+            matcher = asked.matcher(problem.message());
+            while (matcher.find()) {
+                named.add(matcher.group(1) + "#" + matcher.group(2) + ":" + matcher.group(3));
             }
         }
         return named;

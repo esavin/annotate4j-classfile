@@ -59,6 +59,16 @@ public class JdkClassFileDifferentialTest {
         compareAll("renamed", RenamedCorpus.files());
     }
 
+    @Test
+    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedMembers() throws Exception {
+        compareAll("renamed members", RenamedCorpus.memberFiles());
+    }
+
+    @Test
+    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedFamilies() throws Exception {
+        compareAll("renamed families", RenamedCorpus.familyFiles());
+    }
+
     private static void compareAll(String what, List<Corpus.CorpusFile> corpus) {
         List<String> differences = new ArrayList<>();
         int files = 0;
