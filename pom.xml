@@ -99,50 +99,22 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
                 <configuration>
-                    <!-- The corpus test of the family renaming (plan task 6.5) is out of the default
-                         run: the budget of mvn test (the plan, section 5.1) did not hold with it, and
-                         its coverage is what RenameSweep families asks of the seven artifacts; the
-                         profile families-corpus runs it in the build, and -Dtest=FamilyRenameCorpusTest
-                         runs it on its own. -->
                     <!-- The test classes of the suite run concurrently: the suite is the heavy
                          corpus walks, and they share the cores of the machine well — the full
                          suite took 28:51 sequential and 12:25 concurrent on the same machine,
-                         the same 1139 tests green. The corpus caches are built once per JVM
+                         all tests green. The corpus caches are built once per JVM
                          and are synchronized for this (Corpus.files() and the files() of
                          every source). The longest test (CorruptionResilienceTest) already
                          fills all the cores with its parallel stream, so the thread count of
                          the machine is the useful maximum. -->
                     <parallel>classes</parallel>
                     <threadCount>4</threadCount>
-                    <excludes>
-                        <exclude>**/FamilyRenameCorpusTest.java</exclude>
-                    </excludes>
                 </configuration>
             </plugin>
         </plugins>
     </build>
 
     <profiles>
-        <!--
-            The corpus test of the family renaming (plan task 6.5), which the default run
-            leaves out: every family of three artifacts of the corpus is renamed and every
-            oracle is asked of the jar the renaming wrote.
-        -->
-        <profile>
-            <id>families-corpus</id>
-            <build>
-                <plugins>
-                    <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <version>3.2.5</version>
-                        <configuration>
-                            <excludes combine.self="override"/>
-                        </configuration>
-                    </plugin>
-                </plugins>
-            </build>
-        </profile>
         <!--
             The differential test of plan task 5.4 (optional): every corpus file is read
             by the model and by the java.lang.classfile API of the JDK (final since

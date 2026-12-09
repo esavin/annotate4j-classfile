@@ -240,11 +240,11 @@ The members are renamed with one name per logical member, and the families with 
 per family: the reference of another file resolves the member in the view of its own, and
 the views of a multi-release jar must agree on the name.
 
-`MemberRenameCorpusTest` runs in `mvn test` over three artifacts;
-`FamilyRenameCorpusTest` is out of the default run — the budget of the suite did not hold
-with it — and its coverage is what `RenameSweep families` asks of the seven artifacts; the
-profile `families-corpus` runs it in the build, and `-Dtest=FamilyRenameCorpusTest` runs
-it on its own.
+`MemberRenameCorpusTest` and `FamilyRenameCorpusTest` both run in `mvn test` over three
+artifacts. (`FamilyRenameCorpusTest` was out of the default run while the suite executed
+its test classes one after another — the budget of the plan, section 5.1, did not hold
+with it — and came back when the classes started to run concurrently;
+`-Dtest=FamilyRenameCorpusTest` still runs it on its own.)
 
 ### The fixtures
 **File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
