@@ -26,6 +26,8 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String NAME_TAKEN_IN_HIERARCHY = "E-NAME-TAKEN-IN-HIERARCHY";
     /** The family overrides, or a virtual invocation of the space selects as, a method of a class outside the space. */
     public static final String EXTERNAL_OVERRIDE = "E-EXTERNAL-OVERRIDE";
+    /** The accessor of a record component is tied by the override or the selection to other members of the space: the coordinated renaming is not of the first version. */
+    public static final String RECORD_COMPONENT_FAMILY = "E-RECORD-COMPONENT-FAMILY";
     /** The methods of one name and another descriptor that the renaming of the exact family leaves behind. */
     public static final String SAME_NAME_LEFT = "W-SAME-NAME-LEFT";
     /** A field is renamed to the name an ancestor or a descendant declares: the shadowing was proved to change no target. */

@@ -94,7 +94,23 @@ final class Members {
                 }
             }
         }
-        return MemberRenames.of(logical, physical, linker);
+        return MemberRenames.of(logical, physical, componentRenames(planned), linker);
+    }
+
+    /**
+     * The components of the records the set renames, by the key of the component: the row
+     * of the {@code Record} attribute and the parameter of the canonical constructor are
+     * named by the name the component takes.
+     */
+    private static Map<MemberKey, String> componentRenames(List<Planned> planned) {
+        Map<MemberKey, String> components = new LinkedHashMap<MemberKey, String>();
+        for (Planned member : planned) {
+            // the backing field carries the name and the type of the component: its key is the key of the component
+            if (member.kind().equals(RenameChange.RECORD_COMPONENT) && member.key.isField()) {
+                components.put(member.key.logical(), member.newName());
+            }
+        }
+        return components;
     }
 
     /** One member the set renames, with the family it brings and the name it takes. */
@@ -113,12 +129,26 @@ final class Members {
 
         Planned(MemberKey key, MemberKey physical, Set<MemberKey> family, String newName, Request request,
                 Declaration declaration) {
+            this(key, physical, family, newName, request, declaration,
+                    request instanceof MethodRequest ? RenameChange.METHOD : RenameChange.FIELD);
+        }
+
+        Planned(MemberKey key, MemberKey physical, Set<MemberKey> family, String newName, Request request,
+                Declaration declaration, String kind) {
             this.key = key;
             this.physical = physical;
             this.family = family;
             this.newName = newName;
             this.request = request;
             this.declaration = declaration;
+            this.kind = kind;
+        }
+
+        /** The kind of the change the report lists: a method, a field, or the whole component of a record. */
+        final String kind;
+
+        String kind() {
+            return kind;
         }
 
         MemberKey physical() {
@@ -142,6 +172,11 @@ final class Members {
 
     private static void planMethod(Linker linker, RenameOptions options, MethodRequest request, List<Planned> planned,
                                    List<RenameProblem> problems) {
+        planMethod(linker, options, request, planned, problems, RenameChange.METHOD);
+    }
+
+    private static void planMethod(Linker linker, RenameOptions options, MethodRequest request, List<Planned> planned,
+                                   List<RenameProblem> problems, String kind) {
         if (request.name().equals("<init>") || request.name().equals("<clinit>")) {
             // the constructor and the class initializer: reserved whatever the file declares, even when it declares none
             annotate4j.classfile.space.ClassNode node = linker.space().node(request.owner());
@@ -169,10 +204,10 @@ final class Members {
                                 + request.described(), at(addressed)));
                 return;
             }
-            reservedMethod(linker, request, addressed, problems);
+            reservedMethod(linker, request, addressed, problems, kind);
             takenInFamily(linker, request.newName(), Set.of(addressed.key().logical()), true, request, problems);
             planned.add(new Planned(addressed.key(), addressed.key(), Set.of(addressed.key().logical()),
-                    request.newName(), request, addressed));
+                    request.newName(), request, addressed, kind));
             return;
         }
         member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request, problems);
@@ -180,7 +215,7 @@ final class Members {
             return;
         }
         Declaration declaration = member.declarations().get(0);
-        reservedMethod(linker, request, declaration, problems);
+        reservedMethod(linker, request, declaration, problems, kind);
         Set<MemberKey> family;
         Map<MemberKey, String> reasons = new LinkedHashMap<MemberKey, String>();
         if (declaration.has(AccessFlags.PRIVATE) || declaration.has(AccessFlags.STATIC)) {
@@ -193,7 +228,7 @@ final class Members {
         outside(linker, options, request, family, problems);
         sameNameLeft(linker, request, family, problems);
         lookedUpByName(linker, request, family, problems);
-        planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration));
+        planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration, kind));
     }
 
     /**
@@ -265,13 +300,23 @@ final class Members {
      * {@code java/lang/Enum}, which the class library finds by their names.
      */
     private static void reservedMethod(Linker linker, MethodRequest request, Declaration declaration,
-                                       List<RenameProblem> problems) {
+                                       List<RenameProblem> problems, String kind) {
+        if (RenameChange.RECORD_COMPONENT.equals(kind)) {
+            return;             // the accessor is renamed as the whole component: the reserved checks are the component's
+        }
         if (request.name().equals("<init>") || request.name().equals("<clinit>")) {
             problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
                     "the method " + request.name() + " of " + request.owner() + " is the "
                             + (request.name().equals("<init>") ? "constructor" : "class initializer")
                             + ": its name is what the instructions of the file spell, and the mechanism does not give it"
                             + "; asked by " + request.described(), at(declaration)));
+            return;
+        }
+        if (recordComponent(declaration.entry(), request.name(), request.descriptor(), true) != null) {
+            problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
+                    "the method " + request.name() + " of " + request.owner() + " is the accessor of the component "
+                    + request.name() + " of a record: the component is renamed as a whole, by renameRecordComponent"
+                    + "; asked by " + request.described(), at(declaration)));
             return;
         }
         if ((request.name().equals("values") || request.name().equals("valueOf")) && extendsEnum(linker, request.owner())) {
@@ -366,6 +411,11 @@ final class Members {
 
     private static void planField(Linker linker, RenameOptions options, FieldRequest request, List<Planned> planned,
                                   List<RenameProblem> problems) {
+        planField(linker, options, request, planned, problems, RenameChange.FIELD);
+    }
+
+    private static void planField(Linker linker, RenameOptions options, FieldRequest request, List<Planned> planned,
+                                  List<RenameProblem> problems, String kind) {
         LogicalMember member = null;
         if (request.version() != MemberKey.LOGICAL) {
             // the request for one file: the declaration of that file, whether or not the views of the class agree
@@ -374,10 +424,10 @@ final class Members {
             if (addressed == null) {
                 return;
             }
-            reservedField(request, addressed, problems);
+            reservedField(request, addressed, problems, kind);
             takenInFamily(linker, request.newName(), Set.of(addressed.key().logical()), false, request, problems);
             planned.add(new Planned(addressed.key(), addressed.key(), Set.of(addressed.key().logical()),
-                    request.newName(), request, addressed));
+                    request.newName(), request, addressed, kind));
             return;
         }
         member = logicalMember(linker, request.owner(), request.name(), request.descriptor(), request, problems);
@@ -385,10 +435,10 @@ final class Members {
             return;
         }
         Declaration declaration = member.declarations().get(0);
-        reservedField(request, declaration, problems);
+        reservedField(request, declaration, problems, kind);
         Set<MemberKey> family = Set.of(member.key());
         takenInFamily(linker, request.newName(), family, false, request, problems);
-        planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration));
+        planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration, kind));
     }
 
     /**
@@ -397,7 +447,11 @@ final class Members {
      * the enumeration spells — and the backing field or the accessor of a component of
      * a record, which {@code renameRecordComponent} renames.
      */
-    private static void reservedField(FieldRequest request, Declaration declaration, List<RenameProblem> problems) {
+    private static void reservedField(FieldRequest request, Declaration declaration, List<RenameProblem> problems,
+                                      String kind) {
+        if (RenameChange.RECORD_COMPONENT.equals(kind)) {
+            return;             // the backing field is renamed as the whole component: the reserved checks are the component's
+        }
         if (declaration.has(AccessFlags.ENUM)) {
             problems.add(new RenameProblem(RenameProblem.RESERVED_NAME, RenameProblem.Severity.ERROR,
                     "the field " + request.name() + " of " + request.owner() + " is the constant of an enumeration"
@@ -416,14 +470,94 @@ final class Members {
 
     // ---- record components ----
 
+    /**
+     * The component of a record is renamed as a whole (decision D7 of the plan): the
+     * backing field, the accessor, the row of the {@code Record} attribute, the parameter
+     * of the canonical constructor, the method handles of the {@code ObjectMethods}
+     * bootstrap and the list of the names it reads. The accessor of the component that
+     * overrides, or that a virtual invocation of the space selects as, a method of the
+     * space makes the family of the one and of the other, and the coordinated renaming of
+     * a family is not of the first version: {@code E-RECORD-COMPONENT-FAMILY}.
+     */
     private static void planRecordComponent(Linker linker, RenameOptions options, RecordComponentRequest request,
                                             List<Planned> planned, List<RenameProblem> problems) {
-        // the whole component: the backing field, the accessor, the row of the record and the parameter of the
-        // canonical constructor — of plan task 6.4; the field and the accessor bring their own checks
+        String why = BinaryNames.memberProblem(request.newName());
+        if (why != null) {
+            problems.add(new RenameProblem(RenameProblem.NAME_INVALID, RenameProblem.Severity.ERROR,
+                    "the component can not be renamed to " + shown(request.newName()) + ": " + why + "; asked by "
+                            + request.described(), request.target()));
+            return;
+        }
+        // the component in every file of the record
+        List<RecordComponentInfo> inEveryFile = new ArrayList<RecordComponentInfo>();
+        for (ClassFileEntry file : filesOf(linker, request.owner())) {
+            RecordComponentInfo component = componentOf(file, request.name(), request.descriptor());
+            if (component == null) {
+                problems.add(new RenameProblem(RenameProblem.UNKNOWN_TARGET, RenameProblem.Severity.ERROR,
+                        (filesOf(linker, request.owner()).size() > 1 && file.version() > 0
+                                ? "the file of the version " + file.version() + " of " : "no file of ")
+                        + request.owner() + " declares the component " + request.name() + ":" + request.descriptor()
+                        + ", asked by " + request.described(), ReferenceSite.where(file)));
+                return;
+            }
+            inEveryFile.add(component);
+        }
+        ClassFileEntry entry = filesOf(linker, request.owner()).get(0);
+        // the name of another component, whatever descriptor, is taken
+        for (RecordComponentInfo other : components(entry)) {
+            String name = Members.text(entry, other.getNameIndex());
+            if (name != null && name.equals(request.newName()) && !name.equals(request.name())) {
+                problems.add(new RenameProblem(RenameProblem.NAME_TAKEN, RenameProblem.Severity.ERROR,
+                        "the component " + request.name() + " of " + request.owner() + " is renamed to "
+                        + shown(request.newName()) + " by " + request.described() + ", but the record declares the"
+                        + " component " + name + " already: two components of one record can not have one name",
+                        ReferenceSite.where(entry)));
+                return;
+            }
+        }
+        // the backing field, and the accessor with the family it brings
         planField(linker, options, new FieldRequest(request.owner(), request.name(), request.descriptor(),
-                request.newName(), MemberKey.LOGICAL), planned, problems);
+                request.newName(), MemberKey.LOGICAL), planned, problems, RenameChange.RECORD_COMPONENT);
         planMethod(linker, options, new MethodRequest(request.owner(), request.name(), "()" + request.descriptor(),
-                request.newName(), MemberKey.LOGICAL), planned, problems);
+                request.newName(), MemberKey.LOGICAL), planned, problems, RenameChange.RECORD_COMPONENT);
+        // the family of the accessor: the accessor of the component that is tied to other members of the space
+        for (Planned member : planned) {
+            if (member.request() instanceof MethodRequest method && method.owner().equals(request.owner())
+                    && method.name().equals(request.name()) && method.newName().equals(request.newName())
+                    && member.family().size() > 1) {
+                List<String> family = new ArrayList<String>();
+                for (MemberKey tied : member.family()) {
+                    family.add(tied.toString());
+                }
+                problems.add(new RenameProblem(RenameProblem.RECORD_COMPONENT_FAMILY, RenameProblem.Severity.ERROR,
+                        "the accessor " + request.owner() + "#" + request.name() + ":()" + request.descriptor()
+                        + " of the component is tied by the override or the selection to " + family + ": the component"
+                        + " is renamed as a whole, and the coordinated renaming of the family it is tied to is not of"
+                        + " the first version; asked by " + request.described(), ReferenceSite.where(entry)));
+            }
+        }
+    }
+
+    /** The component of the record the file declares that the name with the descriptor names, or {@code null}. */
+    private static RecordComponentInfo componentOf(ClassFileEntry file, String name, String descriptor) {
+        if (file.classFile().getAttributeList() == null) {
+            return null;
+        }
+        for (Attribute attribute : file.classFile().getAttributeList()) {
+            if (attribute instanceof RecordAttribute record && record.getComponents() != null) {
+                for (RecordComponentInfo component : record.getComponents()) {
+                    if (component == null) {
+                        continue;
+                    }
+                    String componentName = Members.text(file, component.getNameIndex());
+                    String componentType = Members.text(file, component.getDescriptorIndex());
+                    if (name.equals(componentName) && descriptor.equals(componentType)) {
+                        return component;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     // ---- the checks the family brings ----

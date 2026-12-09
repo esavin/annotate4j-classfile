@@ -14,8 +14,15 @@ import annotate4j.classfile.space.StoredEntry;
 import annotate4j.classfile.structure.Field;
 import annotate4j.classfile.structure.InnerClass;
 import annotate4j.classfile.structure.Method;
+import annotate4j.classfile.structure.attribute.Attribute;
+import annotate4j.classfile.structure.attribute.BootstrapMethod;
+import annotate4j.classfile.structure.attribute.BootstrapMethodsAttribute;
+import annotate4j.classfile.structure.attribute.RecordAttribute;
+import annotate4j.classfile.structure.attribute.RecordComponentInfo;
 import annotate4j.classfile.structure.constantpool.ClassInfo;
+import annotate4j.classfile.structure.constantpool.CommonRefInfo;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
+import annotate4j.classfile.structure.constantpool.StringInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.utils.Descriptors;
 
@@ -206,7 +213,7 @@ final class EditPlan {
         // the names of the members: the declarations, the elements of the annotations, and the references —
         // what each wants, and the copies of the NameAndType entries the consumers of one entry disagree on
         List<NameAndTypeCopy> natCopies = new ArrayList<NameAndTypeCopy>();
-        memberWishes(linker, entry, sites, all, positions, pool, names, members, wishes, natCopies, problems);
+        memberWishes(linker, entry, sites, all, positions, pool, names, members, wishes, natCopies, problems, plan, virtual);
         // the entries that can be changed in place are decided first, so that a copy is interned into the final
         // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
         // about to say something else is not the entry of the text it still says
@@ -295,7 +302,7 @@ final class EditPlan {
                                      List<ReferenceSite> all, Map<ReferenceSite, Integer> positions,
                                      List<ConstantPoolItem> pool, ClassRenames names, MemberRenames members,
                                      Map<Integer, List<Texts.Wish>> wishes, List<NameAndTypeCopy> natCopies,
-                                     List<RenameProblem> problems) {
+                                     List<RenameProblem> problems, FilePlan plan, VirtualPool virtual) {
         // the declarations, and the elements of the annotations
         for (int position = 0; position < all.size(); position++) {
             ReferenceSite site = all.get(position);
@@ -362,6 +369,218 @@ final class EditPlan {
                 }
             }
         }
+        recordComponentWishes(entry, sites, all, positions, pool, wishes, plan, virtual, members, problems);
+    }
+
+    /**
+     * The component of a record is renamed as a whole (decision D7 of the plan): the row
+     * of the {@code Record} attribute, the parameter of the canonical constructor, and the
+     * list of the names that the bootstrap method of the record reads — the string that
+     * the {@code ObjectMethods} of the class library spells {@code x;y}, which is pointed
+     * at a copy with the new names, whatever else loads the string the entry holds. A
+     * bootstrap of the record whose list of the names the mechanism can not read is
+     * {@code E-BOOTSTRAP-UNSUPPORTED}.
+     */
+    private static void recordComponentWishes(ClassFileEntry entry, FileSites sites, List<ReferenceSite> all,
+                                              Map<ReferenceSite, Integer> positions, List<ConstantPoolItem> pool,
+                                              Map<Integer, List<Texts.Wish>> wishes, FilePlan plan, VirtualPool virtual,
+                                              MemberRenames members, List<RenameProblem> problems) {
+        List<RecordComponentInfo> components = componentsOf(entry);
+        if (components == null) {
+            return;
+        }
+        List<String> names = new ArrayList<String>();
+        Map<String, String> renamedNames = new HashMap<String, String>();
+        boolean renamed = false;
+        for (RecordComponentInfo component : components) {
+            String name = text(pool, component.getNameIndex() & 0xFFFF);
+            String type = text(pool, component.getDescriptorIndex() & 0xFFFF);
+            String after = name == null || type == null ? null
+                    : members.afterComponent(MemberKey.of(entry.binaryName(), name, type));
+            names.add(after == null ? name : after);
+            if (after != null && name != null) {
+                renamedNames.put(name, after);
+            }
+            renamed |= after != null;
+            if (after != null) {
+                // the row of the Record attribute: the name_index of the component
+                for (ReferenceSite site : all) {
+                    if (site.owner() == component && site.kind() == SiteKind.MEMBER_NAME
+                            && site.field().equals("nameIndex")) {
+                        wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>())
+                                .add(new Texts.Wish(site, positions.get(site), after));
+                    }
+                }
+            }
+        }
+        if (!renamed) {
+            return;
+        }
+        // the parameter of the canonical constructor: the descriptor the components spell, in their order
+        String canonical = descriptorOfComponents(components, pool);
+        for (ReferenceSite site : all) {
+            if (site.kind() != SiteKind.TEXT || !(site.owner() instanceof annotate4j.classfile.structure.attribute.Parameter)) {
+                continue;
+            }
+            String parameter = text(pool, site.index());
+            annotate4j.classfile.structure.Method method = site.enclosing(annotate4j.classfile.structure.Method.class);
+            String after = parameter == null ? null : renamedNames.get(parameter);
+            if (after == null || method == null) {
+                continue;
+            }
+            String methodDescriptor = text(pool, method.getDescriptorIndex() & 0xFFFF);
+            if (methodDescriptor == null || !methodDescriptor.equals(canonical)) {
+                continue;           // the parameter of another constructor or of a method that shares the name
+            }
+            if (!after.equals(parameter)) {
+                wishes.computeIfAbsent(site.index(), key -> new ArrayList<Texts.Wish>())
+                        .add(new Texts.Wish(site, positions.get(site), after));
+            }
+        }
+        // the list of the names the bootstrap of the record reads
+        namesString(entry, all, pool, plan, virtual, names, components, problems);
+    }
+
+    /** The text the {@code CONSTANT_String_info} entry at the index spells, or {@code null}. */
+    private static String stringText(List<ConstantPoolItem> pool, int index) {
+        if (index < 1 || index > pool.size() || !(pool.get(index - 1) instanceof StringInfo string)) {
+            return null;
+        }
+        return text(pool, string.getStringIndex() & 0xFFFF);
+    }
+
+    /** The components of the record the file declares, or {@code null} when the file declares no record. */
+    private static List<RecordComponentInfo> componentsOf(ClassFileEntry entry) {
+        if (entry.classFile().getAttributeList() == null) {
+            return null;
+        }
+        for (Attribute attribute : entry.classFile().getAttributeList()) {
+            if (attribute instanceof RecordAttribute record && record.getComponents() != null) {
+                return record.getComponents();
+            }
+        }
+        return null;
+    }
+
+    /** The descriptor of the canonical constructor: the types of the components, in their order. */
+    private static String descriptorOfComponents(List<RecordComponentInfo> components, List<ConstantPoolItem> pool) {
+        StringBuilder descriptor = new StringBuilder("(");
+        for (RecordComponentInfo component : components) {
+            String type = text(pool, component.getDescriptorIndex() & 0xFFFF);
+            if (type == null) {
+                return null;
+            }
+            descriptor.append(type);
+        }
+        return descriptor.append(")V").toString();
+    }
+
+    /**
+     * The string that lists the names of the components of the record for the
+     * {@code ObjectMethods} of the class library: every bootstrap method of the record
+     * that reads it is pointed at a copy with the new names, and the string itself stays
+     * as it is — an {@code ldc} that loads it goes on loading what it did.
+     */
+    private static void namesString(ClassFileEntry entry, List<ReferenceSite> all, List<ConstantPoolItem> pool,
+                                    FilePlan plan, VirtualPool virtual, List<String> names,
+                                    List<RecordComponentInfo> components, List<RenameProblem> problems) {
+        boolean found = false;
+        if (entry.classFile().getAttributeList() != null) {
+            for (Attribute attribute : entry.classFile().getAttributeList()) {
+                if (!(attribute instanceof BootstrapMethodsAttribute bootstraps)
+                        || bootstraps.getBootstrapMethods() == null) {
+                    continue;
+                }
+                for (BootstrapMethod bootstrap : bootstraps.getBootstrapMethods()) {
+                    NamesArg argumentSites = objectMethodsNamesArg(all, pool, bootstrap, components);
+                    if (argumentSites == null) {
+                        continue;
+                    }
+                    String text = stringText(pool, argumentSites.stringIndex());
+                    if (text == null) {
+                        continue;
+                    }
+                    List<String> spelled = new ArrayList<String>(List.of(text.split(";", -1)));
+                    if (spelled.size() != names.size()) {
+                        continue;
+                    }
+                    // the list spells the names of the components, in their order: the new list is what it becomes
+                    found = true;
+                    String after = String.join(";", names);
+                    if (after.equals(text)) {
+                        continue;
+                    }
+                    virtual.need(after);
+                    for (int site : argumentSites.positions()) {
+                        plan.stringCopy(site, argumentSites.stringIndex(), after);
+                    }
+                }
+            }
+        }
+        if (!found) {
+            problems.add(new RenameProblem(RenameProblem.BOOTSTRAP_UNSUPPORTED, RenameProblem.Severity.ERROR,
+                    "the record " + entry.binaryName() + " has a component the renaming renames, and no bootstrap"
+                    + " method of it spells the list of the names of the components in the form the compiler"
+                    + " writes: how the methods of the record are derived can not be told, and the renaming of the"
+                    + " component would not reach it", ReferenceSite.where(entry)));
+        }
+    }
+
+    /**
+     * The sites of the arguments of the bootstrap method of the record that hold the list
+     * of the names of the components — the positions among the sites of the file —, and
+     * the index of the string entry they hold, or nothing when the bootstrap is not one of
+     * the record.
+     */
+    private static NamesArg objectMethodsNamesArg(List<ReferenceSite> all, List<ConstantPoolItem> pool,
+                                                  BootstrapMethod bootstrap, List<RecordComponentInfo> components) {
+        if (bootstrap.getBootstrapArguments() == null) {
+            return null;
+        }
+        int reference = bootstrap.getBootstrapMethodRef() & 0xFFFF;
+        if (reference < 1 || reference > pool.size()
+                || !(pool.get(reference - 1) instanceof annotate4j.classfile.structure.constantpool.MethodHandleInfo handle)) {
+            return null;
+        }
+        int handleReference = handle.getReferenceIndex() & 0xFFFF;
+        if (handleReference < 1 || handleReference > pool.size()
+                || !(pool.get(handleReference - 1) instanceof CommonRefInfo method)) {
+            return null;
+        }
+        int classIndex = method.getClassIndex() & 0xFFFF;
+        int natIndex = method.getNameAndTypeIndex() & 0xFFFF;
+        if (classIndex < 1 || classIndex > pool.size() || natIndex < 1 || natIndex > pool.size()
+                || !(pool.get(classIndex - 1) instanceof annotate4j.classfile.structure.constantpool.ClassInfo owner)
+                || !(pool.get(natIndex - 1) instanceof annotate4j.classfile.structure.constantpool.NameAndTypeInfo named)
+                || !OBJECT_METHODS.equals(text(pool, owner.getNameIndex() & 0xFFFF))
+                || !"bootstrap".equals(text(pool, named.getNameIndex() & 0xFFFF))) {
+            return null;
+        }
+        boolean afterClass = false;
+        for (int i = 0; i < bootstrap.getBootstrapArguments().size(); i++) {
+            int index = bootstrap.getBootstrapArguments().get(i) & 0xFFFF;
+            if (index < 1 || index > pool.size()) {
+                continue;
+            }
+            if (pool.get(index - 1) instanceof ClassInfo) {
+                afterClass = true;
+            } else if (afterClass && pool.get(index - 1) instanceof StringInfo && afterClass) {
+                // the list of the names: the first string after the class of the record
+                List<Integer> positions = new ArrayList<Integer>();
+                for (ReferenceSite site : all) {
+                    if (site.owner() == bootstrap && site.kind() == SiteKind.CONSTANT_INDEX
+                            && site.field().equals("bootstrapArguments") && site.element() == i) {
+                        positions.add(all.indexOf(site));
+                    }
+                }
+                return positions.isEmpty() ? null : new NamesArg(positions, index);
+            }
+        }
+        return null;
+    }
+
+    /** The string entry the argument of the bootstrap holds, and the sites that hold it. */
+    private record NamesArg(List<Integer> positions, int stringIndex) {
     }
 
     /** The site that holds the {@code name_index} of the {@code NameAndType} entry, or {@code null}. */
@@ -543,6 +762,9 @@ final class EditPlan {
      */
     private record NameAndTypeCopy(int position, int natIndex, String name, String descriptor) {
     }
+
+    /** The bootstrap method of the class library that derives the methods of a record. */
+    private static final String OBJECT_METHODS = "java/lang/runtime/ObjectMethods";
 
     /**
      * The simple name a row of the {@code InnerClasses} attribute is to give a renamed

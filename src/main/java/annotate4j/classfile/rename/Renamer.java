@@ -247,7 +247,15 @@ public final class Renamer {
      * @return this renamer
      */
     public Renamer renameRecordComponent(String owner, String name, String descriptor, String newName) {
-        throw new UnsupportedOperationException("the renaming of record components comes with plan task 6.4");
+        Objects.requireNonNull(owner, "owner");
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(descriptor, "descriptor");
+        Objects.requireNonNull(newName, "newName");
+        if (name.equals(newName)) {
+            return this;
+        }
+        add(new RecordComponentRequest(owner, name, descriptor, newName));
+        return this;
     }
 
     /**

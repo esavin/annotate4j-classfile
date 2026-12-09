@@ -33,6 +33,8 @@ final class MemberRenames {
     private final Map<MemberKey, String> logical;
     /** The new name of the members one file of a multi-release class renames, by their physical key. */
     private final Map<MemberKey, String> physical;
+    /** The new name of the components of the records the set renames, by the key of the component. */
+    private final Map<MemberKey, String> components;
     /**
      * The name every resolution of one reference takes, by the place of the reference and
      * the runtime of the view that resolved it: the reference at one place may resolve to
@@ -42,15 +44,16 @@ final class MemberRenames {
     private final Map<Place, String> references;
 
     private MemberRenames(Map<MemberKey, String> logical, Map<MemberKey, String> physical,
-                          Map<Place, String> references) {
+                          Map<MemberKey, String> components, Map<Place, String> references) {
         this.logical = Map.copyOf(logical);
         this.physical = Map.copyOf(physical);
+        this.components = Map.copyOf(components);
         this.references = Map.copyOf(references);
     }
 
     /** Nothing is renamed: the map the plan of a set without member requests works with. */
     static MemberRenames none() {
-        return new MemberRenames(Map.of(), Map.of(), Map.of());
+        return new MemberRenames(Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     /**
@@ -64,7 +67,8 @@ final class MemberRenames {
      * @param linker   the linker of the space the requests were made against
      * @return the map
      */
-    static MemberRenames of(Map<MemberKey, String> logical, Map<MemberKey, String> physical, Linker linker) {
+    static MemberRenames of(Map<MemberKey, String> logical, Map<MemberKey, String> physical,
+                            Map<MemberKey, String> components, Linker linker) {
         Map<Place, String> references = new LinkedHashMap<Place, String>();
         if (!logical.isEmpty() || !physical.isEmpty()) {
             for (ResolutionState state : linker.snapshot().resolutions()) {
@@ -74,7 +78,7 @@ final class MemberRenames {
                 }
             }
         }
-        return new MemberRenames(logical, physical, references);
+        return new MemberRenames(logical, physical, components, references);
     }
 
     /**
@@ -125,6 +129,17 @@ final class MemberRenames {
             return name;
         }
         return logical.get(key.logical());
+    }
+
+    /**
+     * The new name of the component of a record, or {@code null} when the component keeps
+     * its name.
+     *
+     * @param key the key of the component: {@code owner#name:type}
+     * @return the new name, or {@code null}
+     */
+    String afterComponent(MemberKey key) {
+        return components.get(key);
     }
 
     /**
