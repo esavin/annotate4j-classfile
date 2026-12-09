@@ -287,6 +287,23 @@ public class RenameSweepTest {
     }
 
     @Test
+    public void testEveryJarOfADirectoryIsRenamedAndTheCountersAreSummed() throws Exception {
+        // two jars in two directories of the source, one of them below another: the source is searched recursively
+        Path root = Files.createTempDirectory("renamesweep-classes");
+        soundJar(Files.createDirectory(root.resolve("one")));
+        soundJar(Files.createDirectory(Files.createDirectory(root.resolve("two")).resolve("nested")));
+
+        Run run = sweep("classes", "--adapt-strings", "--expect-jars", "2", root.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("jars: 2 found, expected 2\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("classes: 4 candidates, 4 renamed, 0 diagnosed rejected\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("class files written and read again: 4\n"), run.summary());
+        Assert.assertTrue(run.summary().contains("runtime views of the spaces: 2\n"), run.summary());
+        Assert.assertTrue(run.summary().endsWith("RESULT: OK\n"), run.summary());
+    }
+
+    @Test
     public void testAClassTheRenamingCanNotBeAppliedForIsDiagnosedAndRejected() throws Exception {
         // the class with the full pool of the test of plan task 5.1 implements p/High twice through one class entry
         // and loads the binary name of p/High as a string constant: the entry of that name is shared, so the new
