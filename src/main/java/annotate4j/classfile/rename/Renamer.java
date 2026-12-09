@@ -139,6 +139,85 @@ public final class Renamer {
     }
 
     /**
+     * Requests that a method is renamed: the declaration of the method, and every place a
+     * reference to it or a selection of it is written. A non-private instance method is
+     * renamed with the whole family the override and the selection of the specification
+     * tie it to; a static or a private method is renamed alone.
+     *
+     * @param owner      the binary name of the class or the interface
+     * @param name       the name of the method
+     * @param descriptor the descriptor of the method
+     * @param newName    the new name of the method
+     * @return this renamer
+     */
+    public Renamer renameMethod(String owner, String name, String descriptor, String newName) {
+        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+    }
+
+    /**
+     * Requests that one declaration of a method of a multi-release class is renamed: the
+     * one in the file given — the base file, or the file of a version. Only a static or a
+     * private method is addressed this way: a member a virtual machine looks up in
+     * a hierarchy is renamed by the logical request.
+     *
+     * @param entry      the file of the class that declares the method
+     * @param name       the name of the method
+     * @param descriptor the descriptor of the method
+     * @param newName    the new name of the method
+     * @return this renamer
+     */
+    public Renamer renameMethod(annotate4j.classfile.space.ClassFileEntry entry, String name, String descriptor,
+                                String newName) {
+        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+    }
+
+    /**
+     * Requests that a field is renamed: its declaration, and every place a reference that
+     * resolves to it is written. Fields are not overridden but shadowed, so the request is
+     * for one version-aware declaration.
+     *
+     * @param owner      the binary name of the class
+     * @param name       the name of the field
+     * @param descriptor the descriptor of the field
+     * @param newName    the new name of the field
+     * @return this renamer
+     */
+    public Renamer renameField(String owner, String name, String descriptor, String newName) {
+        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+    }
+
+    /**
+     * Requests that one declaration of a field of a multi-release class is renamed: the
+     * one in the file given.
+     *
+     * @param entry      the file of the class that declares the field
+     * @param name       the name of the field
+     * @param descriptor the descriptor of the field
+     * @param newName    the new name of the field
+     * @return this renamer
+     */
+    public Renamer renameField(annotate4j.classfile.space.ClassFileEntry entry, String name, String descriptor,
+                               String newName) {
+        throw new UnsupportedOperationException("the renaming of members comes with plan task 6.1");
+    }
+
+    /**
+     * Requests that a component of a record is renamed: its backing field, its accessor,
+     * the row of the {@code Record} attribute, the parameter of the canonical constructor,
+     * the method handles of the {@code ObjectMethods} bootstrap and the list of the names
+     * of the components it reads.
+     *
+     * @param owner      the binary name of the record
+     * @param name       the name of the component
+     * @param descriptor the type of the component, as a field descriptor
+     * @param newName    the new name of the component
+     * @return this renamer
+     */
+    public Renamer renameRecordComponent(String owner, String name, String descriptor, String newName) {
+        throw new UnsupportedOperationException("the renaming of record components comes with plan task 6.4");
+    }
+
+    /**
      * What the requests would do and what is wrong with them; nothing is changed. The
      * plan of the requests is built once for the version stamp of the space and used
      * again by {@link #apply()} and by the next {@code check()} at the same stamp.
