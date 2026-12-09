@@ -331,7 +331,10 @@ pass on two different entries.
 **File:** .github/workflows/build.yml
 **Purpose:** the corpus depends on the JDK it runs on — the image of JDK 21 yields class
 files of 65.0, the image of JDK 25 of 69.0, and only JDK 25 compiles `--release 22`
-through `25` and the preview version — so the workflow runs the tests on both.
+through `25` and the preview version — so the workflow runs the tests on both, and the
+acceptance runs of the renaming, which read the whole corpus and load every renamed
+class in a virtual machine, are a separate job that does not extend the time of a
+normal build.
 **Features:**
 - The job `verify` runs `mvn -B verify` on JDK 21 and on JDK 25; JDK 17 is installed
   next to the matrix JDK for the 51.0 sources, and its home is given in `JDK17_HOME`.
@@ -340,6 +343,27 @@ through `25` and the preview version — so the workflow runs the tests on both.
 - The job `jdk-image` packages the project on JDK 25 and runs
   `java -Xss16m -cp target/classes:<core.jar> annotate4j.classfile.handler.ImageSweep --ops jrt:/`
   over the whole image of the running JDK.
+- The job `rename-sweep` (plan task 7.3) is the acceptance run of the renaming plan over
+  the whole corpus, on JDK 25:
+  - the seven test-scoped artifacts are collected into one directory with
+    `dependency:copy-dependencies` (`-DincludeScope=test -DexcludeTransitive=true`,
+    TestNG and annotate4j-core excluded), so the source operand names exactly the seven
+    jars — and `--expect-jars 7` makes the tool itself refuse any other number;
+  - the three modes run one after another over that directory:
+    `RenameSweep classes --adapt-strings <dir>`, `RenameSweep members --adapt-strings
+    <dir>` and `RenameSweep families --adapt-strings <dir>`, each with `-Xss16m -Xmx4g`
+    and with `--save-failures` naming a directory of the run, so the summary of a
+    failing run and its written jars can be uploaded;
+  - the same job runs the profile `jdk24-differential`
+    (`mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`), whose
+    renamed-output providers rename every source of the corpus the way the three modes
+    do and compare every file of every output with the reading of
+    `java.lang.classfile`;
+  - the step `The main code imports no java.lang.classfile` keeps the tool, which is
+    built with release 21, free of the JDK 24+ API: the checks of that API belong to the
+    test profile alone;
+  - the job ends with a timeout and an artifact upload that keep the report and the
+    jars of a failing run; the measured green run of the job fixes the limits.
 
 ## Design Decisions
 
@@ -408,7 +432,7 @@ through `25` and the preview version — so the workflow runs the tests on both.
 
 ### The build
 - pom.xml - the seven test-scoped artifacts of the corpus and the `jdk24-differential` profile
-- .github/workflows/build.yml - the CI jobs `verify` and `jdk-image`
+- .github/workflows/build.yml - the CI jobs `verify`, `jdk-image` and `rename-sweep`
 
 ---
 *Last updated: 2026-12-09*

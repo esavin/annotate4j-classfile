@@ -136,6 +136,31 @@ over the seven artifacts of the corpus.
   and after it, the failures by kind and the diagnosed rejected members and families, and
   it ends with `RESULT: OK` or `RESULT: FAILURES=<n>`.
 
+## The CI job of the acceptance run
+
+The job `rename-sweep` of `.github/workflows/build.yml` runs the acceptance over the
+whole corpus on JDK 25 (see [Test Corpus](../design/02-test-corpus.md)). It collects the
+seven test-scoped artifacts of the corpus into one directory and runs the three modes
+over it, one after another:
+
+```
+RenameSweep classes --adapt-strings --save-failures sweep-failures/classes --expect-jars 7 corpus-jars
+RenameSweep members --adapt-strings --save-failures sweep-failures/members --expect-jars 7 corpus-jars
+RenameSweep families --adapt-strings --save-failures sweep-failures/families --expect-jars 7 corpus-jars
+```
+
+Each runs with `-Xss16m -Xmx4g`. The counts and the timings of the summaries are what
+the limits of the job are fixed from: the timeout of the job and the heap of the sweeps
+were measured on a green run and hold it with headroom. The same job runs the profile
+`jdk24-differential`
+(`mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`), whose
+renamed-output providers rename every source of the corpus the way the three modes do
+and compare every file of the three outputs with the reading of `java.lang.classfile`.
+The tool itself is built with release 21 and imports no `java.lang.classfile` — a step
+of the job asserts that, so the JDK 24+ checks stay in the test profile alone. When the
+job fails, it uploads the three summaries and, through the option `--save-failures`,
+the written jar of every run that failed, so a failure can be replayed outside the CI.
+
 ## Related Documentation
 
 ### Technical Details
@@ -212,11 +237,11 @@ string constants adapted: 0
 classes: 235 candidates, 235 renamed, 0 diagnosed rejected
 class files written and read again: 238
 runtime views of the spaces: 2
-timings: load 5213 ms, link 1841 ms, check 47603 ms, apply 3562 ms, write 1120 ms, verify 88990 ms
-sites: 65412 reference sites
+timings: load 4081 ms, link 132 ms, check 11259 ms, apply 20 ms, write 542 ms, verify 9405 ms
+sites: 52125 reference sites
 copies: 0 pool entries added
 requests: 235 rename requests
-peak heap: 975 MB
+peak heap: 779 MB
 warnings: {W-LOOKED-UP-BY-NAME=24, W-MODULE-DESCRIPTOR=20}
 classes the virtual machine could not initialize: 0 before the renaming, 0 after it
 failures: 0 (sources: 0, unreadable jars: 0, load errors: 0, jars without class entries: 0, write errors: 0, new validator violations: 0, class files not written again as read: 0, stale types: 0, references outside the jar: 0, state of the references: 0, virtual machine: 0)

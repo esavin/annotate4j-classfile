@@ -369,6 +369,32 @@ the class file format, where nothing says that it is there:
   prove the jar, not the program: what the program does with a name it computes is
   outside them.
 
+## What is deferred to a later version
+
+The plan keeps what the first version does not guarantee in one list; everything on it is
+refused or reported by the codes above, never silently skipped:
+
+- the coordinated renaming of the component of a record whose accessor belongs to an
+  override or selection family (`E-RECORD-COMPONENT-FAMILY` above) — the accessor with
+  a family of its own is refused;
+- the renaming of every method of one name of a class, whatever descriptor — a family is
+  renamed by one descriptor, and the methods of the same name of another descriptor stay
+  (`W-SAME-NAME-LEFT` above);
+- the renaming of a constant of an enumeration together with the name `Enum.name()`
+  returns and the string its creation spells (`E-RESERVED-NAME` above);
+- the rewriting of the package directives of a module descriptor — `exports`, `opens`,
+  `ModulePackages` (`W-MODULE-DESCRIPTOR` above);
+- explicit library jars and the image of the running JDK as sources of the external
+  declarations — the first version reads the platform of the running virtual machine
+  (`W-EXTERNAL-UNKNOWN` above);
+- the parallel loading of a class space, and custom handlers of the attributes the
+  specification does not define — the first version loads one space in one thread and
+  treats an unknown attribute as opaque bytes (`W-OPAQUE-ATTRIBUTE` above);
+- the execution of the renamed jar from a module path — the guarantees are made for the
+  class path, and the package directives give warnings;
+- the compaction and the renumbering of a constant pool — the mechanism adds entries at
+  the end of a pool and moves no index.
+
 ## Related Documentation
 
 ### Technical Details
