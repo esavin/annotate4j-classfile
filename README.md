@@ -165,7 +165,8 @@ API:
 ## Building
 
 The project depends on annotate4j-core as a sibling repository: build and install it first (`mvn install` in
-annotate4j-core), the CI workflow does the same. `mvn test` runs the whole suite, the corpus tests included; a
+annotate4j-core), the CI workflow does the same. `mvn test` runs the whole suite, the corpus tests included, with
+the test classes running concurrently (surefire `parallel=classes`, as many threads as the machine has cores); a
 JDK 17 next to the default one provides `--release 7` (51.0), and JDK 25 compiles `--release 22` … `25` and the
 preview sources — a version the running JDKs cannot produce is reported as skipped, not failed.
 

@@ -357,10 +357,13 @@ through `25` and the preview version — so the workflow runs the tests on both.
   version of the range must be present.
 - **One corpus per JVM, built on first use.** The compilation of the sources and the
   reading of the artifacts are expensive; they happen once and every test shares the
-  result. The loads of the corpus tests run in parallel streams because the walks over
+  result. The lazy build is synchronized: the test classes of the suite run concurrently
+  (surefire `parallel=classes`), and several of them ask for the corpus at the same
+  moment. The loads of the corpus tests run in parallel streams because the walks over
   thousands of files are the heavy part of the suite.
-- **The suite stays within its time budget.** `mvn test` takes about ten minutes on the
-  machine the baseline was measured on; the long runs over the whole image of the JDK
+- **The suite stays within its time budget.** The test classes run concurrently — surefire
+  `parallel=classes`, as many threads as the machine has cores — and the full suite takes
+  about half of its sequential time. The long runs over the whole image of the JDK
   belong to the separate CI job and to the sweep tools, not to the suite.
 
 ## Source Files
