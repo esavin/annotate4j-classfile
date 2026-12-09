@@ -268,6 +268,59 @@ public class RenameSweepTest {
         expectRejected("roundtrip", "--adapt-strings", "x");
     }
 
+    // ---- the modes members and families (plan task 6.5) ----
+
+    /** A jar with a field and a private or static method each, and a family of two. */
+    private static Path memberJar(Path directory) throws IOException {
+        Path classes = ClassFileFixtures.compileDirectory(java.util.Map.of(
+                "pkg/Alpha.java", "package pkg;\n\npublic class Alpha {\n    private int hidden = 1;\n\n"
+                        + "    public int value() {\n        return hidden;\n    }\n}\n",
+                "pkg/Task.java", "package pkg;\n\npublic interface Task {\n    void run();\n}\n",
+                "pkg/One.java", "package pkg;\n\npublic class One implements Task {\n    public void run() {\n    }\n}\n",
+                "pkg/Beta.java", "package pkg;\n\npublic class Beta {\n}\n"), "--release", "8");
+        return JarFixtures.jar()
+                .add(JarFixtures.directory("META-INF/"))
+                .add(JarFixtures.file("META-INF/MANIFEST.MF", JarFixtures.manifest("Manifest-Version: 1.0")))
+                .addAll(JarFixtures.classFiles(classes))
+                .write(directory.resolve("members.jar"));
+    }
+
+    @Test
+    public void testEveryPrivateMemberOfAJarIsRenamedWithTheResultOk() throws Exception {
+        Path jar = memberJar(Files.createTempDirectory("renamesweep-members"));
+
+        Run run = sweep("members", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("mode: members\n"), run.summary());
+        // the field of Alpha is renamed; the constructors are refused with E-RESERVED-NAME
+        Assert.assertTrue(run.summary().contains("members: 1 candidates, 1 renamed, 0 diagnosed rejected\n"),
+                run.summary());
+        Assert.assertTrue(run.summary().contains("RESULT: OK\n"), run.summary());
+    }
+
+    @Test
+    public void testEveryFamilyOfAJarIsRenamedWithOneNamePerFamily() throws Exception {
+        Path jar = memberJar(Files.createTempDirectory("renamesweep-families"));
+
+        Run run = sweep("families", "--adapt-strings", jar.toString());
+
+        Assert.assertEquals(run.exitCode(), 0, run.summary());
+        Assert.assertTrue(run.summary().contains("mode: families\n"), run.summary());
+        // the field, the method of Alpha, and the family of run() of the interface and of its implementation
+        Assert.assertTrue(run.summary().contains("members and families: 3 candidates, 3 renamed, 0 diagnosed rejected\n"),
+                run.summary());
+        Assert.assertTrue(run.summary().endsWith("RESULT: OK\n"), run.summary());
+    }
+
+    @Test
+    public void testTheModesMembersAndFamiliesRejectABadCommandLine() throws Exception {
+        expectRejected("members");
+        expectRejected("members", "--unknown", "x.jar");
+        expectRejected("families", "--expect-jars");
+        expectRejected("unknown", "x.jar");
+    }
+
     // ---- the mode classes (plan task 5.7) ----
 
     private static final String HIGH = "package p;\n\npublic interface High {\n}\n";
