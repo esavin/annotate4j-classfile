@@ -45,7 +45,8 @@ final class LookedUpByName {
     }
 
     /**
-     * Whether a class of the space implements {@code Serializable} or {@code Externalizable}.
+     * Whether a class of the space implements {@code Serializable} or {@code Externalizable}, or declares
+     * a native method — whose function the loader binds by the binary name of its class.
      *
      * @param linker    the linker of the space, for the declarations of its files and the provider of the rest
      * @param className the binary name of a class of the space
@@ -67,7 +68,30 @@ final class LookedUpByName {
                 queue.add(supertype);
             }
         }
+        // the native methods: the loader binds the function of a native method by the binary name of its class,
+        // and a class that changes its name loses the binding
+        ClassNode node = linker.space().node(className);
+        if (node != null && !node.isModule()) {
+            for (ClassFileEntry file : node.files()) {
+                if (hasNativeMethod(file)) {
+                    return Optional.of(new Found("a native method", className));
+                }
+            }
+        }
         return Optional.empty();
+    }
+
+    /** Whether the class file declares a method with {@code ACC_NATIVE}. */
+    private static boolean hasNativeMethod(ClassFileEntry file) {
+        if (file.classFile().getMethodList() == null) {
+            return false;
+        }
+        for (annotate4j.classfile.structure.Method method : file.classFile().getMethodList()) {
+            if (method != null && (method.getAccessFlags() & annotate4j.classfile.link.AccessFlags.NATIVE) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The direct superclass and the direct interfaces of a class: of every file of it in the space, or of the class the provider knows. */

@@ -128,6 +128,46 @@ final class MemberRenames {
     }
 
     /**
+     * The new name of the renamed family that a member of the name with the descriptor
+     * belongs to — the SAM of a call site of {@code LambdaMetafactory} is the pair of the
+     * name the call site spells and the method type of its first argument —, or
+     * {@code null} when no family matches, or more than one with different names.
+     *
+     * @param name       the name the call site spells
+     * @param descriptor the descriptor the method type of the call site spells
+     * @return the new name of the SAM, or {@code null}
+     */
+    String samName(String name, String descriptor) {
+        String found = null;
+        for (Map.Entry<MemberKey, String> key : logical.entrySet()) {
+            if (key.getKey().name().equals(name) && key.getKey().descriptor().equals(descriptor)) {
+                if (found == null) {
+                    found = key.getValue();
+                } else if (!found.equals(key.getValue())) {
+                    return null;        // two families: the call site keeps its name, and the rehearsal decides
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Whether the family of a member of that name is renamed, whatever descriptor: what
+     * a bootstrap of the class library that the mechanism can not read would be touching.
+     *
+     * @param name the name of the member
+     * @return {@code true} when a renamed member of the space carries the name
+     */
+    boolean renamesName(String name) {
+        for (MemberKey key : logical.keySet()) {
+            if (key.name().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The members of the map, by their logical key, in the order the requests and the
      * families gave.
      *

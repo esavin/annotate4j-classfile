@@ -192,6 +192,7 @@ final class Members {
         takenInFamily(linker, request.newName(), family, true, request, problems);
         outside(linker, options, request, family, problems);
         sameNameLeft(linker, request, family, problems);
+        lookedUpByName(linker, request, family, problems);
         planned.add(new Planned(member.key(), null, family, request.newName(), request, declaration));
     }
 
@@ -295,6 +296,70 @@ final class Members {
             }
         }
         return false;
+    }
+
+    /**
+     * What finds a method by its name outside the class files (decision D21 of the plan,
+     * and the limits of the plan task 6.2): the {@code main} of an application, a native
+     * method, whose function the loader binds by the binary name of its class and its
+     * name, the methods of serialization that the stream reads and writes by their names,
+     * and the implementation method of a lambda — a serialized one spells it by its name.
+     */
+    private static void lookedUpByName(Linker linker, Request request, Set<MemberKey> family,
+                                       List<RenameProblem> problems) {
+        String newName = request instanceof MethodRequest method ? method.newName()
+                : request instanceof FieldRequest field ? field.newName() : null;
+        if (newName == null) {
+            return;
+        }
+        for (MemberKey key : family) {
+            LogicalMember member = linker.member(key.owner(), key.name(), key.descriptor());
+            if (member.status() != LogicalMember.Status.FOUND || member.declarations().isEmpty()) {
+                continue;
+            }
+            Declaration declaration = member.declarations().get(0);
+            String why = whyLookedUpByName(linker, key, declaration);
+            if (why != null) {
+                problems.add(new RenameProblem(RenameProblem.LOOKED_UP_BY_NAME, RenameProblem.Severity.WARNING,
+                        "the " + (key.isField() ? "field " : "method ") + key + " is renamed to " + shown(newName)
+                                + ": " + why + "; the mechanism rewrites the class files alone", at(declaration)));
+            }
+        }
+    }
+
+    /** What finds the member by its name outside the class files, or {@code null}. */
+    private static String whyLookedUpByName(Linker linker, MemberKey key, Declaration declaration) {
+        if (key.isField()) {
+            return null;
+        }
+        if (key.name().equals("main") && key.descriptor().equals("([Ljava/lang/String;)V")) {
+            return "an application is started by its main method, which the launcher finds by its name";
+        }
+        if (declaration.has(annotate4j.classfile.link.AccessFlags.NATIVE)) {
+            return "a native method is bound to the function of its binary name, which the loader spells from"
+                    + " the name of its class and of the method";
+        }
+        if (SERIALIZATION_METHODS.contains(key.name())) {
+            return "the methods of serialization are called by the stream, which reads their names from the"
+                    + " serialized form";
+        }
+        for (ClassFileEntry file : filesOf(linker, key.owner())) {
+            if (Lambdas.isImplementationMethod(file, key.owner(), key.name(), key.descriptor())) {
+                return "the method is what the lambda of the file is invoked through, and a serialized lambda"
+                        + " spells its implementation method by its name";
+            }
+        }
+        return null;
+    }
+
+    /** The methods of serialization the stream finds by their names. */
+    private static final java.util.Set<String> SERIALIZATION_METHODS = java.util.Set.of(
+            "writeObject", "readObject", "writeReplace", "readResolve", "readObjectNoData");
+
+    /** The files of the class, in the order of the node. */
+    private static List<ClassFileEntry> filesOf(Linker linker, String owner) {
+        annotate4j.classfile.space.ClassNode node = linker.space().node(owner);
+        return node == null ? List.of() : node.files();
     }
 
     // ---- fields ----

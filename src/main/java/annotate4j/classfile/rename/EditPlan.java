@@ -206,7 +206,7 @@ final class EditPlan {
         // the names of the members: the declarations, the elements of the annotations, and the references —
         // what each wants, and the copies of the NameAndType entries the consumers of one entry disagree on
         List<NameAndTypeCopy> natCopies = new ArrayList<NameAndTypeCopy>();
-        memberWishes(linker, entry, sites, all, positions, pool, names, members, wishes, natCopies);
+        memberWishes(linker, entry, sites, all, positions, pool, names, members, wishes, natCopies, problems);
         // the entries that can be changed in place are decided first, so that a copy is interned into the final
         // state of the pool: an entry that is about to say a text is the entry of that text, and an entry that is
         // about to say something else is not the entry of the text it still says
@@ -294,7 +294,8 @@ final class EditPlan {
     private static void memberWishes(annotate4j.classfile.link.Linker linker, ClassFileEntry entry, FileSites sites,
                                      List<ReferenceSite> all, Map<ReferenceSite, Integer> positions,
                                      List<ConstantPoolItem> pool, ClassRenames names, MemberRenames members,
-                                     Map<Integer, List<Texts.Wish>> wishes, List<NameAndTypeCopy> natCopies) {
+                                     Map<Integer, List<Texts.Wish>> wishes, List<NameAndTypeCopy> natCopies,
+                                     List<RenameProblem> problems) {
         // the declarations, and the elements of the annotations
         for (int position = 0; position < all.size(); position++) {
             ReferenceSite site = all.get(position);
@@ -328,7 +329,7 @@ final class EditPlan {
             }
             Map<String, ReferenceSite> wanted = new LinkedHashMap<String, ReferenceSite>();
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems);
                 if (name == null) {
                     name = current;         // the consumer keeps the member under its name
                 }
@@ -355,7 +356,7 @@ final class EditPlan {
             }
             String finalDescriptor = Descriptors.rewrite(descriptor, names.function()).orElse(descriptor);
             for (ReferenceSite consumer : sites.nameAndTypeConsumers(natIndex)) {
-                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex);
+                String name = consumerName(entry, pool, consumer, pair, members, targetsByPoolIndex, problems);
                 if (name != null && !name.equals(current)) {
                     natCopies.add(new NameAndTypeCopy(positions.get(consumer), natIndex, name, finalDescriptor));
                 }
@@ -382,7 +383,8 @@ final class EditPlan {
      */
     private static String consumerName(ClassFileEntry entry, List<ConstantPoolItem> pool, ReferenceSite consumer,
                                        annotate4j.classfile.structure.constantpool.NameAndTypeInfo pair,
-                                       MemberRenames members, Map<Integer, List<List<MemberKey>>> targetsByPoolIndex) {
+                                       MemberRenames members, Map<Integer, List<List<MemberKey>>> targetsByPoolIndex,
+                                       List<RenameProblem> problems) {
         String name = text(pool, pair.getNameIndex() & 0xFFFF);
         String descriptor = text(pool, pair.getDescriptorIndex() & 0xFFFF);
         if (name == null || descriptor == null) {
@@ -400,7 +402,45 @@ final class EditPlan {
             String owner = className(pool, enclosing.getClassIndex());
             return owner == null ? null : members.after(MemberKey.of(owner, name, descriptor));
         }
-        return null;        // a dynamic constant or a call site: its name is what the bootstrap makes of it
+        if (consumer.owner() instanceof annotate4j.classfile.structure.constantpool.CommonDynamicInfo dynamic) {
+            // the name of a dynamic constant or of a call site is what the bootstrap makes of it: the SAM of
+            // a call site of the metafactory of the class library follows the renaming of the interface method,
+            // and the other names of the bootstraps stay as they are (decision D5 of the plan)
+            return callSiteName(entry, pool, dynamic, name, members, problems);
+        }
+        return null;
+    }
+
+    /**
+     * The name the call site of a dynamic constant or of an {@code invokedynamic} wants:
+     * the SAM of the {@code metafactory} of the class library — the pair of the name the
+     * call site spells and the method type of its first argument — under the name the
+     * renaming gives the interface method, or {@code null} when the name stays. A
+     * bootstrap of the class library whose structure the mechanism can not read, at a call
+     * site that names a renamed member, is {@code E-BOOTSTRAP-UNSUPPORTED}: nothing of it
+     * is assumed.
+     */
+    private static String callSiteName(ClassFileEntry entry, List<ConstantPoolItem> pool,
+                                       annotate4j.classfile.structure.constantpool.CommonDynamicInfo dynamic,
+                                       String current, MemberRenames members, List<RenameProblem> problems) {
+        annotate4j.classfile.structure.attribute.BootstrapMethod bootstrap = Lambdas.bootstrapOf(entry, dynamic);
+        Lambdas.Kind kind = Lambdas.kindOf(pool, bootstrap);
+        if (kind == Lambdas.Kind.NONE) {
+            return null;
+        }
+        if (kind == Lambdas.Kind.UNSUPPORTED) {
+            if (members.renamesName(current)) {
+                problems.add(new RenameProblem(RenameProblem.BOOTSTRAP_UNSUPPORTED, RenameProblem.Severity.ERROR,
+                        "the bootstrap method of the call site that spells the name «" + current + "» is one of the"
+                        + " metafactory of the class library, and its arguments are not of the form the compiler"
+                        + " writes: what the SAM of the call site is can not be told, and the renaming of the"
+                        + " member of that name would not reach it", ReferenceSite.where(entry) + " / constant_pool #"
+                        + pool.indexOf(dynamic) + 1));
+            }
+            return null;
+        }
+        String sam = Lambdas.samMethodType(pool, bootstrap);
+        return sam == null ? null : members.samName(current, sam);
     }
 
     /** The new name of the member a declaration declares, or {@code null} when it keeps its name. */

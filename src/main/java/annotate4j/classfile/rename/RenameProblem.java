@@ -18,6 +18,8 @@ public record RenameProblem(String code, Severity severity, String message, Stri
     public static final String OPAQUE_ATTRIBUTE = "W-OPAQUE-ATTRIBUTE";
     /** A member whose declarations, or whose place in the hierarchy, differ between the multi-release versions of its class. */
     public static final String MR_DIVERGES = "E-MR-DIVERGES";
+    /** A bootstrap method of the class library — the metafactory of the lambdas, the methods of the records — whose structure the mechanism does not read, at a call site the renaming touches. */
+    public static final String BOOTSTRAP_UNSUPPORTED = "E-BOOTSTRAP-UNSUPPORTED";
     /** A method whose {@code code[]} the model can not decode: how its instructions use the references of the file is not known. */
     public static final String UNPARSABLE_CODE = "E-UNPARSABLE-CODE";
     /** The member of the hierarchy the renaming would make an override there was not: a method is renamed to the name and descriptor an ancestor or a descendant declares. */
