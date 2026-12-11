@@ -106,10 +106,12 @@ Java packages (all under the `annotate4j.classfile` root package):
 - `annotate4j.classfile.handler.ImageSweep` — the command line round-trip sweep over the
   image of the running JDK, a directory or an archive (see `README.md`).
 
-The class space and jar writer (`space`), the reference linker (`link`), the constant
-pool editor (`pool`), the renaming mechanism (`rename`), `RenameSweep` and the legacy
-`ClassHandler` / `JarHandler` / `StubGenerator` / `worker` classes live in the sibling
-repository `annotate4j-classfile-manipulator` under `annotate4j.classfile.manipulator.*`.
+The class space and jar writer, the reference linker, the constant pool editor, the
+renaming mechanism, `RenameSweep` and the legacy `ClassHandler` / `JarHandler` /
+`StubGenerator` / `worker` classes live in the sibling repository
+`annotate4j-classfile-manipulator` (`annotate4j:annotate4j-classfile-manipulator:1.0`)
+under `annotate4j.classfile.manipulator.{space,link,pool,rename,worker,handler}`; none of
+those packages belongs to this repository.
 
 ## Function Documentation
 
@@ -162,7 +164,9 @@ examples of `README.md` and `docs/functions/`.
 > and the modes `members` and `families` of the tool with its sixth stage
 > (`classfile-rename-plan/stage-6-member-rename.md`), and the final form of the map, the
 > report of the tool and the CI job of the acceptance run with its seventh stage
-> (`classfile-rename-plan/stage-7-completion.md`). Since then the map is
+> (`classfile-rename-plan/stage-7-completion.md`). On 2026-12-11 the manipulator packages
+> and their seven documents moved to the sibling `annotate4j-classfile-manipulator`
+> repository (`classfile-split-plan.md`). Since then the map is
 > maintained manually together with the code.
 
 *Last updated: 2026-12-11*

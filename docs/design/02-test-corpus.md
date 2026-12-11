@@ -65,7 +65,8 @@ in the `annotate4j:annotate4j-classfile-testkit:1.0` jar: `Corpus` (with `Corpus
 manipulator reach them through a test-scoped dependency, without copying them.
 `artifacts()` gives the seven artifacts by name with the path of their jar — a class file
 inside a jar identifies it on the class path — so that the tests of the class space and
-the jar writer load the real jars instead of a copy of the lookup.
+the jar writer in `annotate4j-classfile-manipulator` load the real jars instead of a copy
+of the lookup.
 
 **The corpus tests depend on the focused tests.** A test over an artifact loads hundreds
 of class files and takes half a minute; a focused test shows the same defect in seconds.
@@ -119,136 +120,17 @@ reader of the JDK.
   level of the project, so it lives in `src/test/java-jdk24` and compiles only in its
   profile, on a JDK 24 or newer:
   `mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`. The comparison of
-  the renamed outputs of the corpus lives in `annotate4j-classfile-manipulator`.
+  the renamed outputs of the corpus (the three modes `classes`, `members` and `families`)
+  lives in the sibling `annotate4j-classfile-manipulator` repository.
 - **The image of the JDK** (`ImageSweep`, the CI job `jdk-image`): the round trip over
   every class file of the running JDK — 27 000+ files — as a separate job, with
   `--ops` the instruction representation of every `Code` attribute as well.
-- **The oracles of a class renaming** (`RenameOracles` in `annotate4j-classfile-manipulator` —
-  main code there, since `RenameSweep classes` asks the same questions as the corpus
-  tests): the corpus tests of the renaming rename every class of
-  an artifact and check the jar the renaming wrote:
-  - *the validator*: the violations of every file before the renaming are the baseline,
-    compared per file by `(rule, severity, address, message)` with the new names written
-    back to the old ones; a violation the baseline has not — on an entry the renaming
-    added to the pool as much as on one the pool held — is a failure, and one that
-    disappears is a difference;
-  - *the stale types*: no class entry, descriptor or signature that the grammars read
-    names a class by its old name (`Linker.mentions`);
-  - *the references inside the jar*: a class reference that names a class of the jar by
-    its old name is stale; one that names it by its new name must resolve to a class of
-    the jar;
-  - *the bytes*: every class file of the written jar is read again and written again,
-    byte for byte;
-  - *the virtual machine*: every class is loaded, verified and initialized in a loader
-    over the jar with the platform as its parent — the test class path, where the
-    original jars lie, never answers — and the classes that fail are compared with the
-    classes that failed before the renaming, in the order of the original names; the
-    oracle sees a reference when the code that makes it runs, so a reference left in a
-    method body is seen by the stale-type oracle and by the program test, not here;
-  - *the state of the references*: the snapshot of the linker built after the
-    application is the snapshot the renaming expects (`LinkSnapshot.renamed`), compared
-    as sets: the positions of a file do not move when its pool grows, but the order of
-    the lists may.
-- **The class renaming over the corpus** (`ClassRenameCorpusTest`): every ordinary class
-  of snakeyaml, jackson-core and guava is renamed behind the package prefix `renamed/`
-  with `adaptClassStrings(true)` — 235, 211 and 838 classes, 1297 physical class files
-  among them 13 multi-release — and every oracle of a class renaming is asked of the jar
-  the renaming wrote. The packages keep their relation to each other, so the renaming is
-  never refused. The state the last oracle expects is built from the snapshot before the
-  application (`RenameOracles.expectedState`): every class under the name it gets, every
-  member under its new owner and its descriptor with the renamed classes written into
-  it — an owner that is an array type among them. The classes the virtual machine can not
-  initialize are compared in both directions, in the order of the old names. The three
-  artifacts run in parallel, and the method depends on the focused tests.
-- **The program of the renaming** (`RenameProgramTest` in `annotate4j-classfile-manipulator`,
-  with its `rename` test resources there): a program that spells everything the class file format
-  has — inheritance and a call through the superclass, an interface with a default
-  method, a static nested class, an inner class of a generic outer class, a local and an
-  anonymous class, generics with a generic method and a wildcard, an anonymous
-  implementation, a lambda and a method reference, an annotation read at run time with
-  the class literals of a class, of an array and of `void`, an enumeration, an
-  exception, array constants, a class looked up by its name from a string constant, a
-  string constant that shares its entry of the constant pool with the name of a class
-  and, from release 17, records looked up by name — is compiled when the test runs for
-  the releases 8, 11, 17 and 21. After every class of the program is renamed into
-  another package, `App.run()` in a `URLClassLoader` over the written jar with the
-  platform as its parent returns the string it returned before; without
-  `adaptClassStrings(true)` the lookups by name fail and the shared entry keeps its
-  text: the lookups by name are what the option is for.
-- **The multi-release files under a loader** (`MultiReleaseRenameTest`): one
-  `URLClassLoader` reads the files of its own runtime only, so the oracle of the virtual
-  machine covers one version of every class. The test loads the entries of the jar for
-  the runtimes 8, 9, 11, 16, 17 and 21 with a loader of its own that takes, for a runtime
-  `N`, the newest file of a class not above `N` — the base file counting as the version
-  0 — before and after every class is renamed: a base caller with a versioned callee, the
-  file of version 9 of one class with the file of version 17 of another, and a class
-  that inherits the same method from one superclass up to 16 and from another from 17.
-- **The sweep of the class renaming** (`RenameSweep classes` in `RenameSweepCorpusTest`
-  in `annotate4j-classfile-manipulator`, see `Rename Sweep` there): the tool renames every ordinary class
-  of every one of the seven artifacts and asks the oracles of the jar it wrote; the run
-  ends with `RESULT: OK`, every class of the base entries is a candidate and is
-  renamed, every class file is written and read again, and the counters add up:
-  candidates = renamed + diagnosed rejected.
-- **The oracles are checked with mutations.** A mutation is a change of the mechanism or
-  of the tool made on an export of the sources, never in the repository, and the tests
-  must turn red:
-  - the plan forgets one `CONSTANT_Class_info` entry — a class entry that no member
-    reference, `this_class` or `super_class` uses: the stale-type oracle is red
-    (`RenameOraclesTest`: no old name is read as a type), and where that class takes
-    part in a selection the rehearsal is red before any oracle is asked
-    (`E-SELECTION-CHANGED`, `E-AMBIGUOUS-RESOLUTION`);
-  - the plan and the pool editor change an entry that a string constant shares with the
-    name of a class in place: the tests of the string constants are red ("the string
-    constant keeps its text"), and the program says at run time that the constant
-    followed the class (`RenameProgramTest`, four releases); with the guard of the pool
-    editor intact the editor refuses the change, and eleven tests are red with its
-    `IllegalStateException`;
-  - the plan leaves the descriptor of a member reference as it was: the rehearsal is
-    red with `E-RESOLUTION-CHANGED`, and the corpus test says that the renaming is
-    refused;
-  - the pool editor leaves the count of the pool one behind what it adds: the reader of
-    the JDK and the model still agree on every original file and no longer on the
-    renamed ones — the dumper refuses the container before its first byte;
-  - the tool does not ask the oracle of the state of the references: the test of that
-    oracle through the hook of the tool is red.
 
-  The pinning tests of the mechanism, green when they arrived, are seen red under
-  mutations too: the undo log not played back, the virtual pool not told of a change in
-  place, a row of `InnerClasses` not redirected, a validator refusing the dollar, a
-  warning for every class, the name of a constant of an enumeration adapted, the names
-  of the components of a record adapted, a package request covering its own classes
-  only.
-
-### The oracles of a member renaming
-
-The corpus tests of the members and of the families
-(`MemberRenameCorpusTest`, `FamilyRenameCorpusTest`) ask the same oracles of a member
-renaming that the class renaming does, with two differences:
-
-- **The state of the references is what the `Renamer` expects** (`Renamer.expectedState()`):
-  the snapshot before the application with the classes, the descriptors and the names of
-  the members mapped through the final names — a declaration by its family, a reference by
-  the place it stands at and the view that resolved it, for the views of a physically
-  renamed member take different names. A use of a member that the final state has not, or
-  has where the renaming does not expect it, is `E-RESOLUTION-CHANGED` at the place.
-- **The set that is applied is the set the class files alone keep.** The members that
-  a stream or the launcher finds by their names — `main`, a native method, the methods of
-  serialization, the implementation method of a lambda, a field of a `Serializable` class —
-  are left as they are, so that the oracle of the virtual machine compares the classes it
-  could not initialize before and after the renaming without the lookups the mechanism
-  does not rewrite. What the mechanism refuses outright — a constructor, a constant of an
-  enumeration, a member the files of its class declare differently — is refused in the
-  report of the refused ones, each with the code the plan refuses it with.
-
-The members are renamed with one name per logical member, and the families with one name
-per family: the reference of another file resolves the member in the view of its own, and
-the views of a multi-release jar must agree on the name.
-
-`MemberRenameCorpusTest` and `FamilyRenameCorpusTest` both run in `mvn test` over three
-artifacts. (`FamilyRenameCorpusTest` was out of the default run while the suite executed
-its test classes one after another — the budget of the plan, section 5.1, did not hold
-with it — and came back when the classes started to run concurrently;
-`-Dtest=FamilyRenameCorpusTest` still runs it on its own.)
+The oracles of the class, member and family renaming (`RenameOracles`,
+`ClassRenameCorpusTest`, `MemberRenameCorpusTest`, `FamilyRenameCorpusTest`,
+`RenameProgramTest`, `MultiReleaseRenameTest`, `RenameSweepCorpusTest` and the mutation
+checks of the renaming mechanism) live in the sibling `annotate4j-classfile-manipulator`
+repository, which uses the same `annotate4j-classfile-testkit` corpus.
 
 ### The fixtures
 **File:** testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, testkit/src/main/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, testkit/src/main/java/annotate4j/classfile/JarFixtures.java, testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java, testkit/src/main/java/annotate4j/classfile/JarComparison.java
@@ -288,10 +170,6 @@ like any other file — "a file of another version".
 - `JarComparison.differences(Path, Path)` compares two jars at the level the jar writer
   promises — names and their order, content, time to the second, comment, directories —
   with `ZipFile` alone.
-- `CorpusSpaces.spaceOf(Source)` and `CorpusSpaces.entryOf(CorpusFile)` (test helper of
-  `annotate4j-classfile-manipulator`) bring the sources of the corpus that have no source
-  root into a class space through a jar built from their files: the public API of the
-  space only.
 
 **API / Interface:**
 ```java
@@ -337,38 +215,30 @@ pass on two different entries.
 **Purpose:** the corpus depends on the JDK it runs on — the image of JDK 21 yields class
 files of 65.0, the image of JDK 25 of 69.0, and only JDK 25 compiles `--release 22`
 through `25` and the preview version — so the workflow runs the tests on both, and the
-acceptance runs of the renaming, which read the whole corpus and load every renamed
-class in a virtual machine, are a separate job that does not extend the time of a
-normal build.
+round trip over the whole JDK image is a separate job that does not extend the time of
+a normal build. The acceptance runs of the renaming (`rename-sweep`) live in the
+workflow of the sibling `annotate4j-classfile-manipulator` repository.
 **Features:**
-- The job `verify` runs `mvn -B verify` on JDK 21 and on JDK 25; JDK 17 is installed
-  next to the matrix JDK for the 51.0 sources, and its home is given in `JDK17_HOME`.
-- annotate4j-core is checked out as a sibling directory and installed into the local
-  Maven repository first, because it is not published to a remote repository.
-- The job `jdk-image` packages the project on JDK 25 and runs
+- The job `verify` runs on the JDK 21 and JDK 25 matrix; JDK 17 is installed next to the
+  matrix JDK for the 51.0 sources, and its home is given in `JDK17_HOME`. Neither
+  `annotate4j-core` nor `annotate4j-classfile-testkit` is published to a remote Maven
+  repository, so the job bootstraps the local repository in order:
+  1. checks out `annotate4j-core` as a sibling directory and runs `mvn -B install` there;
+  2. installs the model jar without compiling its tests (`mvn -B compile jar:jar install:install`),
+     because `testkit` compiles against the model jar while the model's `test-compile`
+     needs `testkit` in the local repository;
+  3. installs the nested `testkit/` project (`mvn -f testkit/pom.xml -B install`);
+  4. runs the full model suite (`mvn -B verify`).
+- The job `jdk-image` runs on JDK 25 with the same bootstrap (`annotate4j-core`
+  `install` → model `compile jar:jar install:install` → `testkit` `install`), then
+  `mvn -B -DskipTests package` (which still compiles the tests, hence the installed
+  `testkit`) and runs
   `java -Xss16m -cp target/classes:<core.jar> annotate4j.classfile.handler.ImageSweep --ops jrt:/`
   over the whole image of the running JDK.
-- The job `rename-sweep` (plan task 7.3) is the acceptance run of the renaming plan over
-  the whole corpus, on JDK 25:
-  - the seven test-scoped artifacts are collected into one directory with
-    `dependency:copy-dependencies` (`-DincludeScope=test -DexcludeTransitive=true`,
-    TestNG and annotate4j-core excluded), so the source operand names exactly the seven
-    jars — and `--expect-jars 7` makes the tool itself refuse any other number;
-  - the three modes run one after another over that directory:
-    `RenameSweep classes --adapt-strings <dir>`, `RenameSweep members --adapt-strings
-    <dir>` and `RenameSweep families --adapt-strings <dir>`, each with `-Xss16m -Xmx4g`
-    and with `--save-failures` naming a directory of the run, so the summary of a
-    failing run and its written jars can be uploaded;
-  - the same job runs the profile `jdk24-differential`
-    (`mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`), whose
-    renamed-output providers rename every source of the corpus the way the three modes
-    do and compare every file of every output with the reading of
-    `java.lang.classfile`;
-  - the step `The main code imports no java.lang.classfile` keeps the tool, which is
-    built with release 21, free of the JDK 24+ API: the checks of that API belong to the
-    test profile alone;
-  - the job ends with a timeout and an artifact upload that keep the report and the
-    jars of a failing run; the measured green run of the job fixes the limits.
+- The job `rename-sweep` — the acceptance run of the renaming over the seven corpus
+  artifacts and the differential reading of the renamed outputs under
+  `jdk24-differential` — lives in `.github/workflows/build.yml` of the sibling
+  `annotate4j-classfile-manipulator` repository.
 
 ## Design Decisions
 
@@ -391,9 +261,9 @@ normal build.
   moment. The loads of the corpus tests run in parallel streams because the walks over
   thousands of files are the heavy part of the suite.
 - **The suite stays within its time budget.** The test classes run concurrently — surefire
-  `parallel=classes`, as many threads as the machine has cores — and the full suite takes
-  about half of its sequential time. The long runs over the whole image of the JDK
-  belong to the separate CI job and to the sweep tools, not to the suite.
+  `parallel=classes` with 4 threads (`threadCount=4` in `pom.xml`) — and the full suite
+  takes about half of its sequential time. The long runs over the whole image of the JDK
+  belong to the separate CI job `jdk-image` and to the sweep tools, not to the suite.
 
 ## Source Files
 
@@ -430,9 +300,9 @@ The oracles of the class, member and family renaming (`RenameOracles`, `RenameOr
 - testkit/src/main/java/annotate4j/classfile/JarComparison.java - the comparison of two jars at the promised level
 
 ### The build
-- pom.xml - the seven test-scoped artifacts of the corpus, the test-scoped `annotate4j-classfile-testkit` dependency and the `jdk24-differential` profile
+- pom.xml - the seven test-scoped artifacts of the corpus, the test-scoped `annotate4j-classfile-testkit` dependency, surefire `parallel=classes` / `threadCount=4` and the `jdk24-differential` profile
 - testkit/pom.xml - the `annotate4j-classfile-testkit` jar: the shared fixtures, the corpus and the committed `classfile` resources
-- .github/workflows/build.yml - the CI jobs `verify`, `jdk-image` and `rename-sweep`
+- .github/workflows/build.yml - the CI jobs `verify` and `jdk-image`
 
 ---
 *Last updated: 2026-12-11*

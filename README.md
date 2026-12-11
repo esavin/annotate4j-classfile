@@ -14,8 +14,9 @@ The model covers the class file versions 48.0 (Java 1.4) through 69.0 (Java 25) 
 preview class files of these releases (minor version 65535); files below 48.0 are read
 without guarantee. The coverage is verified by the tests:
 
-- **The corpus** (packaged with the shared fixtures in the `annotate4j-classfile-testkit`
-  jar, built from `testkit/`) holds 2600+ class files of every version from 48.0 to 69.0
+- **The corpus** (packaged with the shared fixtures in the
+  `annotate4j:annotate4j-classfile-testkit:1.0` jar, built from `testkit/`) holds 2600+
+  class files of every version from 48.0 to 69.0
   and of 69.65535, from four kinds of sources:
   seven Maven Central artifacts used as test-scoped dependencies (lucene-core 2.9.4,
   guava r07, jsr305 3.0.2, commons-lang3 3.4, kotlin-stdlib 1.0.7, jackson-core 2.18.3,
@@ -82,8 +83,10 @@ java -Xss16m -cp target/classes:<core.jar> annotate4j.classfile.handler.ImageSwe
   --save-failures F   write the class files that failed the round trip into the zip file F
 ```
 
-The sweep is single threaded and takes about 15 minutes over `jrt:/`; it needs `-Xss16m`.
-The CI job `jdk-image` runs it over the image of JDK 25.
+The sweep is single threaded and needs `-Xss16m`. Over one module,
+`ImageSweep --ops jrt:/java.base` takes about 19 seconds (18.8 s measured on JDK 25 after
+the core loader performance work); the whole `jrt:/` image runs in the separate CI job
+`jdk-image` on JDK 25.
 
 ## The validator
 
@@ -187,7 +190,8 @@ mvn verify
 ```
 
 `mvn test` runs the whole suite, the corpus tests included, with
-the test classes running concurrently (surefire `parallel=classes`, as many threads as the machine has cores); a
+the test classes running concurrently (surefire `parallel=classes`, 4 threads —
+`threadCount=4` in `pom.xml`); a
 JDK 17 next to the default one provides `--release 7` (51.0), and JDK 25 compiles `--release 22` … `25` and the
 preview sources — a version the running JDKs cannot produce is reported as skipped, not failed.
 

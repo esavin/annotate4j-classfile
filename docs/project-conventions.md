@@ -14,6 +14,11 @@
   installed separately (not a reactor `<module>`).
 - **Sibling dependency:** annotate4j-core (`annotate4j:annotate4j-core:1.0`), a separate
   repository with its own documentation map; the two maps do not include each other.
+- **Sibling consumer:** `annotate4j-classfile-manipulator`
+  (`annotate4j:annotate4j-classfile-manipulator:1.0`), a separate repository that depends
+  on this model jar (and on `annotate4j-classfile-testkit` in test scope) for the class
+  space, reference linker, pool editor, renaming and `RenameSweep`. Its packages live
+  under `annotate4j.classfile.manipulator.*` and are outside this repository's map.
 
 ## Stack / language conventions
 - **Language:** Java (sources under `src/main/java`, tests under `src/test/java`, the
