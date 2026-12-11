@@ -16,7 +16,7 @@ are made by the fixtures at run time.
 ## Architecture / Components
 
 ### The corpus
-**File:** src/test/java/annotate4j/classfile/tests/corpus/Corpus.java
+**File:** testkit/src/main/java/annotate4j/classfile/tests/corpus/Corpus.java
 **Purpose:** every class file the tests share, grouped into named sources. A source is
 one origin of files; the corpus is built once per JVM and cached — the compilation of the
 sources takes a few seconds and every test class of the package uses the same files.
@@ -29,7 +29,9 @@ sources takes a few seconds and every test class of the package uses the same fi
   the `$assertionsDisabled` idiom of 48.0 (`lucene-core 2.9.4`), and the two multi-release
   jars: `jackson-core 2.18.3` (a 52.0 root and versioned entries for 9, 11, 17, 21 and
   22) and `snakeyaml 2.3` (a 51.0 root and versioned entries for 9).
-- **Fixtures** — the committed directories of `src/test/resources/classfile`: the 48.0
+- **Fixtures** — the committed directories of `testkit/src/main/resources/classfile`,
+  packaged in the `annotate4j-classfile-testkit` jar and read from the jar (`jar:`) or
+  from `target/classes` (`file:`): the 48.0
   files compiled by javac 1.8.0 with `strictfp` and `assert`, and the preview class
   files of the JDK 14/15/16/17/21 compilers, each directory with its sources and an
   `ORIGIN.md`.
@@ -44,21 +46,23 @@ sources takes a few seconds and every test class of the package uses the same fi
 
 **API / Interface:**
 ```java
-record CorpusFile(String origin, String path, byte[] bytes)
-interface Source {
-    String name();
+public record CorpusFile(String origin, String path, byte[] bytes)
+public interface Source {
+    public String name();
 
-    List<CorpusFile> files() throws IOException;
+    public List<CorpusFile> files() throws IOException;
 }
-static List<Source> sources()
-static List<CorpusFile> files() throws IOException
-static Map<String, Path> artifacts() throws IOException
-static int release()
-static Optional<Path> jdk17Home()
+public static List<Source> sources()
+public static synchronized List<CorpusFile> files() throws IOException
+public static Map<String, Path> artifacts() throws IOException
+public static int release()
+public static Optional<Path> jdk17Home()
 ```
 
-The corpus is test code: `Corpus` is package-private in
-`annotate4j.classfile.tests.corpus`, and the tests of the package reach it directly.
+The corpus and the shared fixtures live in the nested `testkit/` project and are packaged
+in the `annotate4j:annotate4j-classfile-testkit:1.0` jar: `Corpus` (with `CorpusFile` and
+`Source`) and the fixture classes are `public` so the tests of both the model and the
+manipulator reach them through a test-scoped dependency, without copying them.
 `artifacts()` gives the seven artifacts by name with the path of their jar — a class file
 inside a jar identifies it on the class path — so that the tests of the class space and
 the jar writer load the real jars instead of a copy of the lookup.
@@ -247,7 +251,7 @@ with it — and came back when the classes started to run concurrently;
 `-Dtest=FamilyRenameCorpusTest` still runs it on its own.)
 
 ### The fixtures
-**File:** src/test/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, src/test/java/annotate4j/classfile/JarFixtures.java, src/test/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, src/test/java/annotate4j/classfile/JarComparison.java
+**File:** testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, testkit/src/main/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, testkit/src/main/java/annotate4j/classfile/JarFixtures.java, testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, testkit/src/main/java/annotate4j/classfile/JarComparison.java
 **Purpose:** class files and jars for the tests, in the shape a test needs. The model
 reads any version, so a copy of a correct file whose bytes 4–7 are replaced is loaded
 like any other file — "a file of another version".
@@ -306,7 +310,7 @@ public static List<JarFixtures.Entry> versionedClassFiles(Path classes, int vers
 ```
 
 ### The class files with a shared pool entry
-**File:** src/test/java/annotate4j/classfile/SharedPoolFixtures.java
+**File:** testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java
 **Purpose:** the tests of the renaming mechanism need a class file in which one entry of
 the constant pool serves two roles — such an entry must be copied, not edited in place —
 and in the three artifacts the `mvn test` suite loads no class name and no descriptor is
@@ -393,11 +397,11 @@ normal build.
 ## Source Files
 
 ### The corpus
-- src/test/java/annotate4j/classfile/tests/corpus/Corpus.java - the named sources of the corpus, built once per JVM
-- src/test/java/annotate4j/classfile/tests/corpus/CompiledSources.java - the sources compiled when the corpus is first used
-- src/test/java/annotate4j/classfile/tests/corpus/SynthesizedFiles.java - the two files no compiler writes
-- src/test/resources/classfile/48.0/ORIGIN.md - where the 48.0 fixtures come from
-- src/test/resources/classfile - the committed fixtures, each directory with its sources and an `ORIGIN.md`
+- testkit/src/main/java/annotate4j/classfile/tests/corpus/Corpus.java - the named sources of the corpus, built once per JVM
+- testkit/src/main/java/annotate4j/classfile/tests/corpus/CompiledSources.java - the sources compiled when the corpus is first used
+- testkit/src/main/java/annotate4j/classfile/tests/corpus/SynthesizedFiles.java - the two files no compiler writes
+- testkit/src/main/resources/classfile/48.0/ORIGIN.md - where the 48.0 fixtures come from
+- testkit/src/main/resources/classfile - the committed fixtures, each directory with its sources and an `ORIGIN.md`, packaged in the `annotate4j-classfile-testkit` jar
 
 ### The oracles
 - src/test/java/annotate4j/classfile/tests/corpus/RoundTripTest.java - the byte-exact round trip
@@ -419,21 +423,22 @@ normal build.
 - src/test/java/annotate4j/classfile/tests/corpus/RenameSweepCorpusTest.java - TestNG test over the corpus: `RESULT: OK` of the sweep tool on every artifact
 
 ### The fixtures
-- src/test/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder
+- testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder
 - src/test/java/annotate4j/classfile/handler/MinimalClassFile.java - a minimal class with a given `code[]`
-- src/test/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java - silences the injection warnings of core
-- src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry; signing; the zip with one name twice
-- src/test/java/annotate4j/classfile/JarFixturesTest.java - TestNG test: what a described jar keeps, what the helpers build
-- src/test/java/annotate4j/classfile/SharedPoolFixtures.java - four class files with one pool entry shared by two roles
-- src/test/java/annotate4j/classfile/SharedPoolFixturesTest.java - TestNG test: the preconditions of the shared entries
+- testkit/src/main/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java - silences the injection warnings of core
+- testkit/src/main/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry; signing; the zip with one name twice
+- testkit/src/test/java/annotate4j/classfile/JarFixturesTest.java - TestNG test: what a described jar keeps, what the helpers build, the fixtures read from a jar
+- testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java - four class files with one pool entry shared by two roles
+- testkit/src/test/java/annotate4j/classfile/SharedPoolFixturesTest.java - TestNG test: the preconditions of the shared entries
 - src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java - the sources of the corpus as class spaces
 - src/test/java/annotate4j/classfile/tests/corpus/CorpusFixturesTest.java - TestNG test: the seven artifacts, the corpus as class spaces
-- src/test/java/annotate4j/classfile/JarComparison.java - the comparison of two jars at the promised level
+- testkit/src/main/java/annotate4j/classfile/JarComparison.java - the comparison of two jars at the promised level
 
 ### The build
-- pom.xml - the seven test-scoped artifacts of the corpus and the `jdk24-differential` profile
+- pom.xml - the seven test-scoped artifacts of the corpus, the test-scoped `annotate4j-classfile-testkit` dependency and the `jdk24-differential` profile
+- testkit/pom.xml - the `annotate4j-classfile-testkit` jar: the shared fixtures, the corpus and the committed `classfile` resources
 - .github/workflows/build.yml - the CI jobs `verify`, `jdk-image` and `rename-sweep`
 
 ---
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-11*
 *Areas: annotate4j-classfile*

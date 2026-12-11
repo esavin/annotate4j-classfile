@@ -1,12 +1,17 @@
 package annotate4j.classfile;
 
-import annotate4j.classfile.space.ClassFileEntry;
-import annotate4j.classfile.space.ClassSpace;
+import annotate4j.classfile.structure.ClassFile;
+import annotate4j.classfile.tests.corpus.Corpus;
+import annotate4j.classfile.tests.corpus.LoaderWarnings;
+import annotate4j.core.bin.loader.InputStreamLoader;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -158,29 +163,98 @@ public class JarFixturesTest {
 
         Assert.assertEquals(jar.paths(), List.of("META-INF/MANIFEST.MF", "pkg/V.class", "META-INF/versions/11/pkg/V.class"),
                 "the files of the directory under the directory of their version");
-        ClassSpace space;
-        try (annotate4j.classfile.tests.corpus.LoaderWarnings ignored = annotate4j.classfile.tests.corpus.LoaderWarnings.silence()) {
-            space = ClassSpace.load(jar.write(directory("jarfixtures").resolve("multi-release.jar")));
+        byte[] baseBytes;
+        byte[] versionedBytes;
+        ClassFile baseFile;
+        ClassFile versionedFile;
+        try (ZipFile zip = new ZipFile(jar.write(directory("jarfixtures").resolve("multi-release.jar")).toFile());
+             LoaderWarnings ignored = LoaderWarnings.silence()) {
+            baseBytes = content(zip, zip.getEntry("pkg/V.class"));
+            versionedBytes = content(zip, zip.getEntry("META-INF/versions/11/pkg/V.class"));
+            baseFile = ClassFileFixtures.load(baseBytes);
+            versionedFile = ClassFileFixtures.load(versionedBytes);
         }
-        Assert.assertEquals(space.classes().size(), 1);
-        List<ClassFileEntry> files = space.node("pkg/V").files();
-        Assert.assertEquals(files.size(), 2);
-        Assert.assertEquals(files.get(1).version(), 11);
         // the file of the version 11 is the class file of the sources compiled with --release 11: its own declaration, not another version number on the base file
-        Assert.assertEquals(files.get(0).classFile().getMajorVersion(), (short) 52);
-        Assert.assertEquals(files.get(1).classFile().getMajorVersion(), (short) 55);
-        Assert.assertEquals(files.get(0).classFile().getAccessFlag(), (short) 0x0021);
-        Assert.assertEquals(files.get(1).classFile().getAccessFlag(), (short) 0x0031);
-        Assert.assertTrue(methods(files.get(0)).contains("base") && !methods(files.get(0)).contains("versioned"));
-        Assert.assertTrue(methods(files.get(1)).contains("versioned") && !methods(files.get(1)).contains("base"));
-        Assert.assertFalse(java.util.Arrays.equals(files.get(0).originalBytes(), files.get(1).originalBytes()));
+        Assert.assertEquals(baseFile.getMajorVersion(), (short) 52);
+        Assert.assertEquals(versionedFile.getMajorVersion(), (short) 55);
+        Assert.assertEquals(baseFile.getAccessFlag(), (short) 0x0021);
+        Assert.assertEquals(versionedFile.getAccessFlag(), (short) 0x0031);
+        Assert.assertTrue(methods(baseFile).contains("base") && !methods(baseFile).contains("versioned"));
+        Assert.assertTrue(methods(versionedFile).contains("versioned") && !methods(versionedFile).contains("base"));
+        Assert.assertFalse(java.util.Arrays.equals(baseBytes, versionedBytes));
     }
 
-    private static List<String> methods(ClassFileEntry entry) {
+    @Test
+    public void testFixturesAreReadFromAJarOnTheClassPath() throws Exception {
+        byte[] top = ClassFileFixtures.compile("T", "public class T {\n    public int answer() {\n        return 42;\n    }\n}\n",
+                "--release", "8");
+        byte[] nested = ClassFileFixtures.compile("U", "public class U {\n}\n", "--release", "8");
+        Path fixtureJar = JarFixtures.jar()
+                .add(JarFixtures.directory("classfile/"))
+                .add(JarFixtures.directory("classfile/synthetic/"))
+                .add(JarFixtures.file("classfile/synthetic/T.class", top))
+                .add(JarFixtures.file("classfile/synthetic/nested/U.class", nested))
+                .add(JarFixtures.file("classfile/synthetic/src/T.java", "public class T {}\n".getBytes(StandardCharsets.UTF_8)))
+                .write(directory("jarfixtures").resolve("fixtures.jar"));
+
+        // A parent-first loader would answer getResource("classfile") from target/classes;
+        // with no parent, only the temporary jar answers it, and Corpus is loaded afresh.
+        List<URL> urls = List.of(
+                fixtureJar.toUri().toURL(),
+                codeSource(Corpus.class),
+                codeSource(ClassFileDescriptor.class),
+                codeSource(InputStreamLoader.class));
+        try (URLClassLoader loader = new URLClassLoader(urls.toArray(new URL[0]), null) {
+            @Override
+            public URL getResource(String name) {
+                if ("classfile".equals(name) || "classfile/".equals(name)) {
+                    URL own = findResource(name);
+                    if (own != null) {
+                        return own;
+                    }
+                }
+                return super.getResource(name);
+            }
+        }) {
+            Class<?> corpus = Class.forName("annotate4j.classfile.tests.corpus.Corpus", true, loader);
+            URL root = corpus.getClassLoader().getResource("classfile");
+            Assert.assertNotNull(root, "the temporary jar holds the classfile directory");
+            Assert.assertEquals(root.getProtocol(), "jar");
+
+            Class<?> sourceType = Class.forName("annotate4j.classfile.tests.corpus.Corpus$Source", true, loader);
+            Method nameOf = sourceType.getMethod("name");
+            Method filesOf = sourceType.getMethod("files");
+            Object synthetic = null;
+            for (Object source : (List<?>) corpus.getMethod("sources").invoke(null)) {
+                if ("fixtures synthetic".equals(nameOf.invoke(source))) {
+                    synthetic = source;
+                }
+            }
+            Assert.assertNotNull(synthetic, "the jar branch groups classfile/synthetic into a fixture source");
+
+            Class<?> fileType = Class.forName("annotate4j.classfile.tests.corpus.Corpus$CorpusFile", true, loader);
+            Method pathOf = fileType.getMethod("path");
+            Method bytesOf = fileType.getMethod("bytes");
+            Method versionOf = fileType.getMethod("version");
+            List<?> files = (List<?>) filesOf.invoke(synthetic);
+            Assert.assertEquals(files.size(), 2, "only .class entries become corpus files, sorted by entry name");
+            Assert.assertEquals(pathOf.invoke(files.get(0)), "T.class");
+            Assert.assertEquals(bytesOf.invoke(files.get(0)), top);
+            Assert.assertEquals(versionOf.invoke(files.get(0)), "52.0");
+            Assert.assertEquals(pathOf.invoke(files.get(1)), "nested/U.class");
+            Assert.assertEquals(bytesOf.invoke(files.get(1)), nested);
+        }
+    }
+
+    private static URL codeSource(Class<?> type) {
+        return type.getProtectionDomain().getCodeSource().getLocation();
+    }
+
+    private static List<String> methods(ClassFile file) {
         List<String> methods = new ArrayList<String>();
-        for (annotate4j.classfile.structure.Method method : entry.classFile().getMethodList()) {
+        for (annotate4j.classfile.structure.Method method : file.getMethodList()) {
             int index = (method.getNameIndex() & 0xFFFF) - 1;
-            methods.add(((annotate4j.classfile.structure.constantpool.Utf8Info) entry.classFile().getConstantPoolList().get(index)).getBytesStr());
+            methods.add(((annotate4j.classfile.structure.constantpool.Utf8Info) file.getConstantPoolList().get(index)).getBytesStr());
         }
         return methods;
     }

@@ -14,12 +14,13 @@ The model covers the class file versions 48.0 (Java 1.4) through 69.0 (Java 25) 
 preview class files of these releases (minor version 65535); files below 48.0 are read
 without guarantee. The coverage is verified by the tests:
 
-- **The corpus** (`src/test/java/annotate4j/classfile/tests/corpus/`) holds 2600+ class
-  files of every version from 48.0 to 69.0 and of 69.65535, from four kinds of sources:
+- **The corpus** (packaged with the shared fixtures in the `annotate4j-classfile-testkit`
+  jar, built from `testkit/`) holds 2600+ class files of every version from 48.0 to 69.0
+  and of 69.65535, from four kinds of sources:
   seven Maven Central artifacts used as test-scoped dependencies (lucene-core 2.9.4,
   guava r07, jsr305 3.0.2, commons-lang3 3.4, kotlin-stdlib 1.0.7, jackson-core 2.18.3,
-  snakeyaml 2.3), the committed fixtures of `src/test/resources/classfile` (48.0 files
-  with strictfp and assert compiled by javac 1.8.0, and the preview files of the JDK
+  snakeyaml 2.3), the committed fixtures of `testkit/src/main/resources/classfile` (48.0
+  files with strictfp and assert compiled by javac 1.8.0, and the preview files of the JDK
   14/15/16/17/21 compilers, each with its sources and an ORIGIN.md), sources compiled at
   test time with the system compiler (`--release 8` … `--release 25`, and the javac of a
   JDK 17 with `--release 7` for 51.0), and files synthesized byte by byte for structures
@@ -303,7 +304,18 @@ API:
 ## Building
 
 The project depends on annotate4j-core as a sibling repository: build and install it first (`mvn install` in
-annotate4j-core), the CI workflow does the same. `mvn test` runs the whole suite, the corpus tests included, with
+annotate4j-core), the CI workflow does the same. The shared fixtures and the corpus (`Corpus`, `ClassFileFixtures`,
+`JarFixtures`, `SharedPoolFixtures`, `LoaderWarnings` and the committed `classfile` resources) live in the nested
+`testkit/` project and are packaged in the `annotate4j:annotate4j-classfile-testkit:1.0` jar. Install the model
+jar without compiling its tests, then `testkit`, then run the model build:
+
+```
+mvn compile jar:jar install:install
+mvn -f testkit/pom.xml install
+mvn verify
+```
+
+`mvn test` runs the whole suite, the corpus tests included, with
 the test classes running concurrently (surefire `parallel=classes`, as many threads as the machine has cores); a
 JDK 17 next to the default one provides `--release 7` (51.0), and JDK 25 compiles `--release 22` … `25` and the
 preview sources — a version the running JDKs cannot produce is reported as skipped, not failed.

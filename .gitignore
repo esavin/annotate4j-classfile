@@ -24,6 +24,7 @@ hs_err_pid*
 
 # Maven build output (anchored at the root: src/main/.../annotation/target is source)
 /target/
+/testkit/target/
 
 # The committed class file fixtures of the corpus (plan task 4.1) are not build output
-!src/test/resources/classfile/**/*.class
+!testkit/src/main/resources/classfile/**/*.class

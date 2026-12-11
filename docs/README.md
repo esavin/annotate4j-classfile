@@ -20,8 +20,12 @@ TestNG `7.9.0` (test scope) and `maven-surefire-plugin` `3.2.5`. The one depende
 `annotate4j:annotate4j-core:1.0`, a sibling repository that is not published to a remote
 repository: build and install it first (`mvn install` in `annotate4j-core`); the CI workflow
 `.github/workflows/build.yml` does the same. Tests live under `src/test/java`, the test of
-the optional profile `jdk24-differential` under `src/test/java-jdk24`; the committed class
-file fixtures of the test corpus are `src/test/resources/classfile`. The corpus itself —
+the optional profile `jdk24-differential` under `src/test/java-jdk24`. The shared fixtures
+(`Corpus`, `ClassFileFixtures`, `JarFixtures`, `JarComparison`, `SharedPoolFixtures`,
+`LoaderWarnings`) and the committed class file fixtures of
+`testkit/src/main/resources/classfile` are packaged in the
+`annotate4j:annotate4j-classfile-testkit:1.0` jar, built from the nested `testkit/`
+project (`testkit/pom.xml`) and used in test scope. The corpus itself —
 seven test-scoped Maven Central artifacts, sources compiled when the tests run and two
 synthesized files — is described in [Test Corpus](./design/02-test-corpus.md).
 
@@ -236,5 +240,5 @@ examples of `README.md` and `docs/functions/`.
 > (`classfile-rename-plan/stage-7-completion.md`). Since then the map is
 > maintained manually together with the code.
 
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-11*
 *Areas: annotate4j-classfile*

@@ -8,17 +8,22 @@
 - **Project name:** annotate4j-classfile
 - **Default branch:** master
 - **Language:** Java
-- **Layout:** single-module Maven project (`pom.xml`)
+- **Layout:** Maven jar `pom.xml` (`annotate4j:annotate4j-classfile`), plus the nested
+  `testkit/` Maven project (`testkit/pom.xml`, `annotate4j:annotate4j-classfile-testkit:1.0`)
+  holding the shared corpus fixtures and the committed `classfile` resources, built and
+  installed separately (not a reactor `<module>`).
 - **Sibling dependency:** annotate4j-core (`annotate4j:annotate4j-core:1.0`), a separate
   repository with its own documentation map; the two maps do not include each other.
 
 ## Stack / language conventions
 - **Language:** Java (sources under `src/main/java`, tests under `src/test/java`, the
-  test of the optional `jdk24-differential` profile under `src/test/java-jdk24`;
-  `.java` files).
-- **Build:** Maven (`pom.xml`), single-module jar `annotate4j:annotate4j-classfile`; tests
-  use TestNG. Code under `src/` compiles with `--release 21`; an API of a newer JDK
-  belongs to the `jdk24-differential` profile.
+  test of the optional `jdk24-differential` profile under `src/test/java-jdk24`, the
+  shared fixtures under `testkit/src/main/java` and their tests under
+  `testkit/src/test/java`; `.java` files).
+- **Build:** Maven (`pom.xml` and `testkit/pom.xml`), jar `annotate4j:annotate4j-classfile`
+  and test-scoped jar `annotate4j:annotate4j-classfile-testkit`; tests
+  use TestNG. Code under `src/` and `testkit/src/` compiles with `--release 21`; an API of
+  a newer JDK belongs to the `jdk24-differential` profile.
 - **What the library is:** the Java class file format described with the annotations of
   annotate4j-core — one object model for every class file version from 48.0 to 69.0 and
   the preview files of these releases, a byte-exact dumper, an instruction layer and a
@@ -43,7 +48,8 @@
 ## Source path style (IMPORTANT)
 - Cite source files as paths **relative to the repository root** — exactly as they
   appear in the repository (e.g. `src/main/java/...`, `src/test/java/...`,
-  `src/test/java-jdk24/...`, `src/test/resources/classfile/...`).
+  `src/test/java-jdk24/...`, `testkit/src/main/java/...`,
+  `testkit/src/main/resources/classfile/...`).
 - Never prefix paths with `docs/` or with the name of the folder the repository clone
   lives in: such paths do not resolve.
 
@@ -90,5 +96,5 @@ Examples: `*Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*`,
   `docs/functions/03-validator.md`; both follow the code (see `update-documents.md`).
 
 ---
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-11*
 *Areas: annotate4j-classfile*

@@ -5,7 +5,6 @@ import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.validation.RuleBasedClassFileValidator;
 import annotate4j.classfile.validation.Violation;
 import annotate4j.core.bin.exceptions.FieldReadException;
-import org.testng.SkipException;
 
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
@@ -51,7 +50,7 @@ public final class ClassFileFixtures {
     public static Path compileDirectory(Map<String, String> sources, String... options) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
-            throw new SkipException("the system Java compiler is not available");
+            throw new IllegalStateException("the system Java compiler is not available");
         }
         Path directory = Files.createTempDirectory("annotate4j-classfile-fixtures");
         Path classes = directory.resolve("classes");

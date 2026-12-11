@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -25,8 +26,9 @@ import java.util.zip.ZipFile;
  * <ul>
  * <li>an <b>artifact</b> — a test-scoped dependency of the project (plan task 4.1), read
  * as a zip of bytes, its classes never loaded;</li>
- * <li>a <b>fixture</b> — a committed directory of {@code src/test/resources/classfile}
- * (the 48.0 files and the preview versions, decision D7);</li>
+ * <li>a <b>fixture</b> — a committed directory of {@code testkit/src/main/resources/classfile},
+ * packaged in the {@code annotate4j-classfile-testkit} jar (the 48.0 files and the preview
+ * versions, decision D7);</li>
  * <li>a <b>compiled</b> set — sources compiled at run time with the system Java compiler
  * ({@code --release 8} … {@code --release 25}), with the {@code javac} of a JDK 17 for
  * 51.0 and with {@code --enable-preview} for 69.65535;</li>
@@ -36,34 +38,34 @@ import java.util.zip.ZipFile;
  * The corpus is built once per JVM and cached: the compilation of the sources takes a few
  * seconds and every test class of the package uses the same files.
  */
-final class Corpus {
+public final class Corpus {
 
     /** One class file of the corpus with its origin. */
-    record CorpusFile(String origin, String path, byte[] bytes) {
-        int minor() {
+    public record CorpusFile(String origin, String path, byte[] bytes) {
+        public int minor() {
             return ClassFileFixtures.u2(bytes, ClassFileFixtures.VERSION_OFFSET);
         }
 
-        int major() {
+        public int major() {
             return ClassFileFixtures.u2(bytes, ClassFileFixtures.VERSION_OFFSET + 2);
         }
 
         /** The version of the file as the corpus names it: {@code "69.65535"}. */
-        String version() {
+        public String version() {
             return major() + "." + minor();
         }
 
         /** {@code origin:path (version)}, for the messages of the tests. */
-        String describe() {
+        public String describe() {
             return origin + ": " + path + " (" + version() + ")";
         }
     }
 
     /** A named set of corpus files. */
-    interface Source {
-        String name();
+    public interface Source {
+        public String name();
 
-        List<CorpusFile> files() throws IOException;
+        public List<CorpusFile> files() throws IOException;
     }
 
     /**
@@ -105,7 +107,7 @@ final class Corpus {
     }
 
     /** Every source of the corpus, in a fixed order. */
-    static List<Source> sources() {
+    public static List<Source> sources() {
         return SOURCES;
     }
 
@@ -117,7 +119,7 @@ final class Corpus {
      * @return the seven artifacts, by name
      * @throws IOException when an artifact is not a jar on the class path
      */
-    static Map<String, Path> artifacts() throws IOException {
+    public static Map<String, Path> artifacts() throws IOException {
         Map<String, Path> artifacts = new LinkedHashMap<String, Path>();
         for (Map.Entry<String, String> artifact : ARTIFACTS.entrySet()) {
             artifacts.put(artifact.getKey(), locateJar(artifact.getValue()));
@@ -147,7 +149,7 @@ final class Corpus {
      * the lock takes the monitors of the sources after the monitor of Corpus, and no source
      * build ever asks Corpus back, so the order can not cycle.
      */
-    static synchronized List<CorpusFile> files() throws IOException {
+    public static synchronized List<CorpusFile> files() throws IOException {
         if (allFiles == null) {
             List<CorpusFile> files = new ArrayList<CorpusFile>();
             for (Source source : SOURCES) {
@@ -162,7 +164,7 @@ final class Corpus {
      * The feature version of the running JDK: the {@code N} of {@code --release N} the
      * compiled sources use, capped at 25 — the newest release the corpus knows.
      */
-    static int release() {
+    public static int release() {
         return Math.min(25, Runtime.version().feature());
     }
 
@@ -173,7 +175,7 @@ final class Corpus {
      * {@code /usr/lib/jvm/java-17-openjdk-amd64} and any directory of
      * {@code /usr/lib/jvm} with "17" in its name and a {@code release} file, in this order.
      */
-    static Optional<Path> jdk17Home() {
+    public static Optional<Path> jdk17Home() {
         List<Path> candidates = new ArrayList<Path>();
         String property = System.getProperty("jdk17.home");
         if (property != null && !property.isBlank()) {
@@ -244,50 +246,117 @@ final class Corpus {
         }
     }
 
-    /** The committed directories of {@code src/test/resources/classfile}. */
+    /**
+     * The committed directories of {@code testkit/src/main/resources/classfile}: walked on
+     * disk when the class path holds a directory ({@code file:}, in the IDE or under
+     * {@code target/classes}), and read from the archive when the class path holds the
+     * testkit jar ({@code jar:}).
+     */
     private static List<Source> fixtureSources() {
         URL root = Corpus.class.getClassLoader().getResource("classfile");
-        if (root == null || !"file".equals(root.getProtocol())) {
+        if (root == null) {
             throw new IllegalStateException("the classfile fixtures are not on the class path: " + root);
         }
-        List<Source> sources = new ArrayList<Source>();
-        try (var stream = Files.list(Paths.get(root.toURI()))) {
-            for (Path directory : stream.filter(Files::isDirectory).sorted().toList()) {
-                sources.add(new FixtureSource(directory));
+        try {
+            if ("file".equals(root.getProtocol())) {
+                List<Source> sources = new ArrayList<Source>();
+                try (var stream = Files.list(Paths.get(root.toURI()))) {
+                    for (Path directory : stream.filter(Files::isDirectory).sorted().toList()) {
+                        sources.add(new FixtureSource(directory));
+                    }
+                }
+                return sources;
             }
+            if ("jar".equals(root.getProtocol())) {
+                Path archive = Paths.get(((JarURLConnection) root.openConnection()).getJarFileURL().toURI());
+                Map<String, List<String>> entriesByDirectory = new TreeMap<String, List<String>>();
+                try (ZipFile zip = new ZipFile(archive.toFile())) {
+                    for (Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements(); ) {
+                        String entryName = entries.nextElement().getName();
+                        if (!entryName.startsWith("classfile/") || !entryName.endsWith(".class")) {
+                            continue;
+                        }
+                        String relative = entryName.substring("classfile/".length());
+                        int slash = relative.indexOf('/');
+                        if (slash > 0 && slash + 1 < relative.length()) {
+                            entriesByDirectory.computeIfAbsent(relative.substring(0, slash),
+                                    key -> new ArrayList<String>()).add(entryName);
+                        }
+                    }
+                }
+                List<Source> sources = new ArrayList<Source>();
+                for (Map.Entry<String, List<String>> group : entriesByDirectory.entrySet()) {
+                    List<String> entryNames = group.getValue();
+                    Collections.sort(entryNames);
+                    sources.add(new FixtureSource(archive, group.getKey(), entryNames));
+                }
+                return sources;
+            }
+            throw new IllegalStateException("the classfile fixtures are not on the class path: " + root);
         } catch (IOException | java.net.URISyntaxException e) {
             throw new IllegalStateException("the classfile fixtures can not be listed: " + root, e);
         }
-        return sources;
     }
 
     private static final class FixtureSource implements Source {
+        private final String directoryName;
         private final Path directory;
+        private final Path archive;
+        private final List<String> entryNames;
         private List<CorpusFile> files;
 
         private FixtureSource(Path directory) {
+            this.directoryName = directory.getFileName().toString();
             this.directory = directory;
+            this.archive = null;
+            this.entryNames = List.of();
+        }
+
+        private FixtureSource(Path archive, String directoryName, List<String> entryNames) {
+            this.directoryName = directoryName;
+            this.directory = null;
+            this.archive = archive;
+            this.entryNames = entryNames;
         }
 
         @Override
         public String name() {
-            return "fixtures " + directory.getFileName();
+            return "fixtures " + directoryName;
         }
 
         @Override
         public synchronized List<CorpusFile> files() throws IOException {
             if (files == null) {
-                files = new ArrayList<CorpusFile>();
-                List<Path> classFiles;
-                try (var stream = Files.walk(directory)) {
-                    classFiles = stream.filter(p -> p.toString().endsWith(".class")).sorted().toList();
-                }
-                for (Path classFile : classFiles) {
-                    files.add(new CorpusFile(name(), directory.relativize(classFile).toString(),
-                            Files.readAllBytes(classFile)));
-                }
+                files = directory != null ? readDirectory() : readArchive();
             }
             return files;
+        }
+
+        private List<CorpusFile> readDirectory() throws IOException {
+            List<CorpusFile> read = new ArrayList<CorpusFile>();
+            List<Path> classFiles;
+            try (var stream = Files.walk(directory)) {
+                classFiles = stream.filter(p -> p.toString().endsWith(".class")).sorted().toList();
+            }
+            for (Path classFile : classFiles) {
+                read.add(new CorpusFile(name(), directory.relativize(classFile).toString(),
+                        Files.readAllBytes(classFile)));
+            }
+            return read;
+        }
+
+        private List<CorpusFile> readArchive() throws IOException {
+            List<CorpusFile> read = new ArrayList<CorpusFile>();
+            String prefix = "classfile/" + directoryName + "/";
+            try (ZipFile zip = new ZipFile(archive.toFile())) {
+                for (String entryName : entryNames) {
+                    ZipEntry entry = zip.getEntry(entryName);
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        read.add(new CorpusFile(name(), entryName.substring(prefix.length()), in.readAllBytes()));
+                    }
+                }
+            }
+            return read;
         }
     }
 }

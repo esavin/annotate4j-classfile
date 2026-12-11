@@ -29,6 +29,19 @@
         </dependency>
 
         <!--
+            The shared fixtures and the corpus (Corpus, ClassFileFixtures, JarFixtures,
+            SharedPoolFixtures, LoaderWarnings and the committed classfile resources)
+            live in the nested testkit/ project, built and installed separately so the
+            reactor has no cycle (testkit compiles against annotate4j-classfile).
+        -->
+        <dependency>
+            <groupId>annotate4j</groupId>
+            <artifactId>annotate4j-classfile-testkit</artifactId>
+            <version>1.0</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!--
             The class file corpus of plan task 4.1: real class files of the versions the
             running JDK can not compile. Every jar is read as bytes only (the tests open it
             as a zip); its classes are never loaded, so the test scope is only a way to
@@ -94,6 +107,18 @@
 
     <build>
         <plugins>
+            <!-- Pinned so that "compile jar:jar install:install" installs the model jar
+                 without test-compile on a clean repository before testkit is built. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.1</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-install-plugin</artifactId>
+                <version>3.1.2</version>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

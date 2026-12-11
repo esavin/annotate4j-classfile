@@ -133,7 +133,7 @@ organization changes.
 
 > **Source path style:** cite source files as paths **relative to the repository root**
 > — exactly as they appear in the repository (e.g. `src/main/java/...`,
-> `src/test/java/...`, `src/test/resources/classfile/...`). Never prefix paths with
+> `src/test/java/...`, `testkit/src/main/resources/classfile/...`). Never prefix paths with
 > `docs/` or with the name of the folder the repository clone lives in; such paths do
 > not resolve. Every identifier and signature must be copied **verbatim** from a source
 > file you have actually read — the repository is the only source of truth, not prior
@@ -277,5 +277,5 @@ knowledge of the project; forget `docs/README.md` navigation; use vague filename
 document bug fixes or formatting; fabricate changes that aren't in the code.
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-11*
 *Document: update-documents.md (annotate4j-classfile)*

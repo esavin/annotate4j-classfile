@@ -168,8 +168,8 @@ models and everything else as it was stored.
 - src/test/java/annotate4j/classfile/space/JarWriterFaultTest.java - TestNG test: a model that cannot be dumped, a lost disk, a failing move, the fallback without an atomic move, writing over the source, an unusable destination
 - src/test/java/annotate4j/classfile/space/JarWriterPreflightTest.java - TestNG test: two entries under one path, a path that would change the version of a class, a zip with one name twice
 - src/test/java/annotate4j/classfile/tests/corpus/JarWriterCorpusTest.java - TestNG test over the corpus: every artifact written back equal to itself
-- src/test/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
-- src/test/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level
+- testkit/src/main/java/annotate4j/classfile/JarFixtures.java - jars for the tests, entry by entry
+- testkit/src/main/java/annotate4j/classfile/JarComparison.java - the independent comparison of two jars at the promised level
 
 ### Related Functions
 - [Class File Loading and Dumping](./01-class-file-loading-and-dumping.md) - reads every class file of a source
@@ -237,5 +237,5 @@ public class WriteJarExample {
 ```
 
 ---
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-11*
 *Areas: annotate4j.classfile.space*
