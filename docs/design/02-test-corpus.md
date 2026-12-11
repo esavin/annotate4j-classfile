@@ -29,6 +29,16 @@ sources takes a few seconds and every test class of the package uses the same fi
   the `$assertionsDisabled` idiom of 48.0 (`lucene-core 2.9.4`), and the two multi-release
   jars: `jackson-core 2.18.3` (a 52.0 root and versioned entries for 9, 11, 17, 21 and
   22) and `snakeyaml 2.3` (a 51.0 root and versioned entries for 9).
+
+  **The seven versions are pinned and must not be upgraded** — neither by hand nor by an
+  automated dependency-update PR (Dependabot / Renovate). Changing a version changes the
+  corpus the oracles measure: a newer `lucene-core`, `guava`, `jsr305` or `commons-lang3`
+  drops the 48.0/49.0/50.0 files, another `kotlin-stdlib` loses the 61 116-byte
+  `CONSTANT_Utf8_info`, and another `jackson-core` or `snakeyaml` changes the multi-release
+  entries. Every jar is opened as a zip and its classes are never loaded into the JVM, so
+  known vulnerabilities in these old versions are not exploitable by the tests; the same
+  seven coordinates are listed under `ignore` in `.github/dependabot.yml` (for `/` and
+  `/testkit`), and any security alert for them is dismissed as test-only fixture data.
 - **Fixtures** — the committed directories of `testkit/src/main/resources/classfile`,
   packaged in the `annotate4j-classfile-testkit` jar and read from the jar (`jar:`) or
   from `target/classes` (`file:`): the 48.0

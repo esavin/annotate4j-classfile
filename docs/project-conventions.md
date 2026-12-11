@@ -90,6 +90,9 @@ Examples: `*Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*`,
   to deleted files.
 - The validator's rule table lives in the root `README.md` and in
   `docs/functions/03-validator.md`; both follow the code (see `update-documents.md`).
+- The seven corpus jars in `pom.xml`, `testkit/pom.xml` and `annotate4j-classfile-manipulator`
+  are pinned test fixtures read as bytes only: never upgrade their versions (including via
+  Dependabot — see `.github/dependabot.yml` and `docs/design/02-test-corpus.md`).
 
 ---
 *Last updated: 2026-12-11*

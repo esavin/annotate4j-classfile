@@ -1,0 +1,50 @@
+# Dependabot configuration: routine updates for Maven plugins, TestNG and GitHub Actions
+# stay enabled, but the seven class file corpus jars are pinned test fixtures — upgrading
+# any of them changes the corpus itself (docs/design/02-test-corpus.md).
+version: 2
+
+updates:
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "org.apache.lucene:lucene-core"
+        versions: ["*"]
+      - dependency-name: "com.google.guava:guava"
+        versions: ["*"]
+      - dependency-name: "com.google.code.findbugs:jsr305"
+        versions: ["*"]
+      - dependency-name: "org.apache.commons:commons-lang3"
+        versions: ["*"]
+      - dependency-name: "org.jetbrains.kotlin:kotlin-stdlib"
+        versions: ["*"]
+      - dependency-name: "com.fasterxml.jackson.core:jackson-core"
+        versions: ["*"]
+      - dependency-name: "org.yaml:snakeyaml"
+        versions: ["*"]
+
+  - package-ecosystem: maven
+    directory: "/testkit"
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "org.apache.lucene:lucene-core"
+        versions: ["*"]
+      - dependency-name: "com.google.guava:guava"
+        versions: ["*"]
+      - dependency-name: "com.google.code.findbugs:jsr305"
+        versions: ["*"]
+      - dependency-name: "org.apache.commons:commons-lang3"
+        versions: ["*"]
+      - dependency-name: "org.jetbrains.kotlin:kotlin-stdlib"
+        versions: ["*"]
+      - dependency-name: "com.fasterxml.jackson.core:jackson-core"
+        versions: ["*"]
+      - dependency-name: "org.yaml:snakeyaml"
+        versions: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

@@ -42,10 +42,14 @@
         </dependency>
 
         <!--
-            The class file corpus of plan task 4.1: real class files of the versions the
-            running JDK can not compile. Every jar is read as bytes only (the tests open it
-            as a zip); its classes are never loaded, so the test scope is only a way to
-            pin the artifacts. All are Apache-2.0; single-version unless the line says multi-release:
+            PINNED TEST CORPUS — DO NOT UPGRADE THESE SEVEN VERSIONS (not even by Dependabot).
+            Each version is part of the corpus contract: upgrading a jar changes the class
+            file versions, pool limits and multi-release entries the oracles assert on.
+            Every jar is read as zip bytes only and its classes are never loaded into the
+            JVM; dependency-update PRs for them are ignored in .github/dependabot.yml
+            (docs/design/02-test-corpus.md). Keep the identical versions in testkit/pom.xml
+            and in annotate4j-classfile-manipulator/pom.xml.
+            All are Apache-2.0; single-version unless the line says multi-release:
               lucene-core 2.9.4      48.0 - assert (the $assertionsDisabled idiom)
               guava r07              49.0 - every Java 5 feature: Signature, annotations,
                                             enums, varargs, bridge methods, EnclosingMethod

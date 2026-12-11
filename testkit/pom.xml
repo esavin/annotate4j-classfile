@@ -30,9 +30,12 @@
         </dependency>
 
         <!--
+            PINNED TEST CORPUS — DO NOT UPGRADE THESE SEVEN VERSIONS (not even by Dependabot).
             The seven artifacts of the corpus, located by Corpus.artifacts() through a
             marker class on the test class path. Optional and test-scoped so they never
             leak transitively to consumers: each consumer pins the same seven jars itself.
+            Their classes are read as zip bytes only, never loaded; see .github/dependabot.yml
+            and docs/design/02-test-corpus.md.
         -->
         <dependency>
             <groupId>org.apache.lucene</groupId>
