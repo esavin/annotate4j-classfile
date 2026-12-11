@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The class spaces of the corpus for the tests of the reference linker (plan tasks 3.1,
- * 3.2, 3.4 and 3.5), built once per JVM: every source of the corpus as a space, and the
- * seven artifacts as spaces. The linker changes nothing, so the tests of the linker share
- * one space per source instead of loading the corpus once per test class; a test that
- * changes a space must build a space of its own.
+ * The class spaces of the corpus for the read-only tests of the reference linker (plan
+ * tasks 3.1, 3.2, 3.4 and 3.5 — {@code LinkerCorpusTest}, {@code ResolutionCorpusTest},
+ * {@code UsageIndexCorpusTest} and {@code ResolverConcurrencyTest}), built once per JVM:
+ * every source of the corpus as a space, and the seven artifacts as spaces. The linker
+ * changes nothing, so these tests share one space per source instead of loading the corpus
+ * once per test class; a test that changes a space must build a space of its own (as
+ * {@code PoolEditorCorpusTest} does).
  *
  * @author Eugene Savin
  */

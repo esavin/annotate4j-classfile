@@ -10,6 +10,7 @@ import annotate4j.classfile.structure.operation.LookupswitchOperation;
 import annotate4j.classfile.structure.operation.Operation;
 import annotate4j.classfile.structure.operation.OperationList;
 import annotate4j.classfile.structure.operation.TableswitchOperation;
+import annotate4j.classfile.tests.corpus.LoaderWarnings;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -78,7 +79,7 @@ public class OperationListConcurrencyTest {
     @Test(timeOut = 180000)
     public void testEightThreadsReadTheSameInstructionLists() throws Exception {
         // the injection warnings of core (plan task 5.2) would take longer than the loads themselves
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             checkConcurrentLoads();
         }
     }

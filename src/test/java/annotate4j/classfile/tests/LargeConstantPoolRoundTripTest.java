@@ -10,6 +10,7 @@ import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.structure.operation.LdcWOperation;
 import annotate4j.classfile.structure.operation.Operation;
+import annotate4j.classfile.tests.corpus.LoaderWarnings;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -52,7 +53,7 @@ public class LargeConstantPoolRoundTripTest {
         Assert.assertTrue(poolCount > 32767, "the constant pool has " + poolCount + " entries, above the signed short range");
 
         ClassFile classFile;
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             classFile = (ClassFile) new EntrySizeSupportLoader(new ByteArrayInputStream(classBytes)).load();
         }
 

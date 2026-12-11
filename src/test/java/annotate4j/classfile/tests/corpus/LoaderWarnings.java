@@ -7,17 +7,19 @@ import java.util.logging.Logger;
 
 /**
  * Core logs one WARNING per nested instance that has no setter for an injected variable
- * (plan task 5.2) — thousands of lines per loaded class file, each formatted with a
- * timestamp. The corpus tests load thousands of files, so they silence that logger for
- * their duration:
+ * (plan task 5.2) — thousands of lines per loaded class file, on stderr, each formatted
+ * with a timestamp. The corpus tests load thousands of files, and the tests that measure
+ * a load, capture stderr or count log records silence that logger for their duration:
  * <pre>
  * try (LoaderWarnings ignored = LoaderWarnings.silence()) {
- *     ... load the corpus ...
+ *     ... load ...
  * }
  * </pre>
- * The same silencer as {@code annotate4j.classfile.tests.LoaderWarningSilencer}, which
- * is package-private and can not be reused from this package. This one is public since
- * the tests of the class space ({@code annotate4j.classfile.space}) load jars too.
+ * This is the single silencer of the test suite, shared by the corpus tests, the model
+ * tests and the tests of the class space and the manipulator in the other packages of
+ * the test tree.
+ *
+ * @author Eugene Savin
  */
 public final class LoaderWarnings implements AutoCloseable {
 

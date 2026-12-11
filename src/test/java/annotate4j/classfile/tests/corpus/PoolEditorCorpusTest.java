@@ -12,10 +12,13 @@ import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.NameAndTypeInfo;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
 import annotate4j.classfile.utils.ModifiedUtf8;
+import annotate4j.core.bin.exceptions.FieldReadException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -35,10 +38,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  * walk of the pool finds them, the file is written differently, and {@code undo()} gives
  * the source back.
  * <p>
- * The spaces are the ones the other tests of the linker share; this test changes a model
- * only under a {@code finally} that takes the change back, so a space is as it was after
- * every file. The method depends on the focused tests of the editor, the way TestNG 7.9
- * honours it.
+ * Every artifact is loaded into a space of its own rather than taken from the shared
+ * cache of {@link LinkerSpaces}: this test changes a model in place while the other
+ * corpus tests read those shared spaces concurrently, and an {@code undo()} under a
+ * {@code finally} can not keep a concurrent reader from seeing the intermediate text.
+ * The {@code finally} in {@code check} stays as local protection of the checks that
+ * follow the undo. The method depends on the focused tests of the editor, the way
+ * TestNG 7.9 honours it.
  *
  * @author Eugene Savin
  */
@@ -68,7 +74,7 @@ public class PoolEditorCorpusTest {
         List<String> failures = Collections.synchronizedList(new ArrayList<String>());
         Counts counts = new Counts();
         for (String artifact : ARTIFACTS) {
-            ClassSpace space = LinkerSpaces.of(artifact);
+            ClassSpace space = load(artifact);
             Linker linker = space.linker();
             for (ClassFileEntry entry : linker.files()) {
                 try {
@@ -91,6 +97,19 @@ public class PoolEditorCorpusTest {
                 + " already say, " + counts.otherTexts.get() + " texts refused for a change in place, " + counts.realEdits.get()
                 + " descriptors really changed with " + counts.rekeyedPairs.get() + " pairs found under the new one,"
                 + " every file written as its source before the change and after the undo");
+    }
+
+    /** Loads the artifact into a fresh space of its own, the way {@link LinkerSpaces} loads it, without caching. */
+    private static ClassSpace load(String artifact) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
+            Path jar = Corpus.artifacts().get(artifact);
+            if (jar == null) {
+                throw new IllegalArgumentException("the corpus has no artifact " + artifact);
+            }
+            return ClassSpace.load(jar);
+        } catch (IOException | FieldReadException e) {
+            throw new IllegalStateException("the artifact " + artifact + " can not become a space", e);
+        }
     }
 
     private static void check(ClassFileEntry entry, FileSites sites, Counts counts) throws Exception {
@@ -211,7 +230,7 @@ public class PoolEditorCorpusTest {
             counts.realEdits.incrementAndGet();
             counts.rekeyedPairs.addAndGet(pairsHoldingIt);
         } finally {
-            // the space is shared with the other tests of the linker: the model is given back whatever happened above
+            // the space is this test's own; the undo stays as local protection for the checks below
             editor.undo();
         }
 

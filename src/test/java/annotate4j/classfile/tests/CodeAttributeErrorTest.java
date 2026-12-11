@@ -7,6 +7,7 @@ import annotate4j.classfile.structure.Method;
 import annotate4j.classfile.structure.attribute.Attribute;
 import annotate4j.classfile.structure.attribute.CodeAttribute;
 import annotate4j.classfile.structure.operation.Operation;
+import annotate4j.classfile.tests.corpus.LoaderWarnings;
 import annotate4j.core.bin.exceptions.FieldReadException;
 import org.testng.Assert;
 import org.testng.SkipException;
@@ -63,7 +64,7 @@ public class CodeAttributeErrorTest {
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         PrintStream originalErr = System.err;
         System.setErr(new PrintStream(stderr, true, "UTF-8"));
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             classFile = load(brokenClass);
         } finally {
             System.setErr(originalErr);
@@ -111,7 +112,7 @@ public class CodeAttributeErrorTest {
         logger.addHandler(handler);
         logger.setLevel(Level.ALL);
         logger.setUseParentHandlers(false);
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             load(brokenClass);
         } finally {
             logger.removeHandler(handler);
@@ -136,7 +137,7 @@ public class CodeAttributeErrorTest {
         }
         byte[] original = compile();
         CodeAttribute code;
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             code = codeOfTheMethod(load(original), "answer");
         }
         byte[] codeBytes = code.getCode();

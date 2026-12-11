@@ -5,6 +5,7 @@ import annotate4j.classfile.loader.EntrySizeSupportLoader;
 import annotate4j.classfile.structure.ClassFile;
 import annotate4j.classfile.structure.constantpool.ConstantPoolItem;
 import annotate4j.classfile.structure.constantpool.Utf8Info;
+import annotate4j.classfile.tests.corpus.LoaderWarnings;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.Test;
@@ -40,7 +41,7 @@ public class LongUtf8RoundTripTest {
     public void testFortyThousandByteUtf8ConstantRoundTripsByteForByte() throws Exception {
         byte[] classBytes = compile();
         ClassFile classFile;
-        try (LoaderWarningSilencer ignored = LoaderWarningSilencer.silence()) {
+        try (LoaderWarnings ignored = LoaderWarnings.silence()) {
             classFile = (ClassFile) new EntrySizeSupportLoader(new ByteArrayInputStream(classBytes)).load();
         }
 
