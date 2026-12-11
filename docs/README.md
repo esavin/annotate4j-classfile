@@ -109,7 +109,7 @@ Java packages (all under the `annotate4j.classfile` root package):
 The class space and jar writer, the reference linker, the constant pool editor, the
 renaming mechanism, `RenameSweep` and the legacy `ClassHandler` / `JarHandler` /
 `StubGenerator` / `worker` classes live in the sibling repository
-`annotate4j-classfile-manipulator` (`annotate4j:annotate4j-classfile-manipulator:1.0`)
+[annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator) (`annotate4j:annotate4j-classfile-manipulator:1.0`)
 under `annotate4j.classfile.manipulator.{space,link,pool,rename,worker,handler}`; none of
 those packages belongs to this repository.
 
@@ -165,7 +165,7 @@ examples of `README.md` and `docs/functions/`.
 > (`classfile-rename-plan/stage-6-member-rename.md`), and the final form of the map, the
 > report of the tool and the CI job of the acceptance run with its seventh stage
 > (`classfile-rename-plan/stage-7-completion.md`). On 2026-12-11 the manipulator packages
-> and their seven documents moved to the sibling `annotate4j-classfile-manipulator`
+> and their seven documents moved to the sibling [annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator)
 > repository (`classfile-split-plan.md`). Since then the map is
 > maintained manually together with the code.
 

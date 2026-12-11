@@ -61,7 +61,7 @@ model covers, `dump(load(bytes))` reproduces the original bytes.
 The class space (`ClassSpace` and the jar writer), the reference linker, the constant
 pool editor, the renaming mechanism (`Renamer`), the `RenameSweep` acceptance tool and
 the older `ClassHandler` / `JarHandler` / `StubGenerator` / `worker` classes live in the
-sibling repository `annotate4j-classfile-manipulator`
+sibling repository [annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator)
 (`annotate4j:annotate4j-classfile-manipulator:1.0`, packages
 `annotate4j.classfile.manipulator.*`), which depends on this model jar.
 
@@ -214,7 +214,7 @@ The project documentation map lives in [docs/](docs/README.md):
 - Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md) and [Test Corpus](docs/design/02-test-corpus.md)
 
 The documentation of the class space, reference linker, pool editor, renaming mechanism
-and `RenameSweep` lives in the sibling `annotate4j-classfile-manipulator` repository.
+and `RenameSweep` lives in the sibling [annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator) repository.
 
 The documentation is maintained together with the code: if your change adds or alters a
 capability, update the docs in the same commit — see
