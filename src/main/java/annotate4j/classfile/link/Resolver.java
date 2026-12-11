@@ -6,7 +6,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The lookup of the JVM specification, section 5.4.3, and the selection of section 5.4.6,
@@ -284,8 +284,8 @@ final class Resolver implements OverrideContext {
     private final Linker linker;
     private final RuntimeView view;
     private final ExternalDeclarationProvider externals;
-    private final Map<String, Lookup> lookups = new HashMap<String, Lookup>();
-    private final Map<String, Type> types = new HashMap<String, Type>();
+    private final Map<String, Lookup> lookups = new ConcurrentHashMap<String, Lookup>();
+    private final Map<String, Type> types = new ConcurrentHashMap<String, Type>();
     private final Type unknown = new Unknown();
 
     Resolver(Linker linker, RuntimeView view) {

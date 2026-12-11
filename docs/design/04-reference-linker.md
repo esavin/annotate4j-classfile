@@ -109,7 +109,9 @@ public static void check()
 and answers what the renaming asks: for every class file of the space, its
 `FileSites`. The linker is created only when `SiteTable.check()` passes; it carries the
 `versionStamp()` of the space it was built for, and `ClassSpace.linker()` gives the
-linker of the current stamp.
+linker of the current stamp. One linker serves concurrent requests — the test classes of
+the suite run in parallel and share one linker per space, and a tool may ask one linker
+from several threads — so every cache it fills on demand is a `ConcurrentMap`.
 **Features:**
 - `files()` — every class file of the space, base files and versioned files alike, in
   the order of the entries of the space.
@@ -500,7 +502,10 @@ public Optional<Declaration> declaration(ClassFileEntry entry, String name, Stri
 **Purpose:** the lookup of a member reference by the rules of the JVM specification,
 section 5.4.3, in the hierarchy of one view: the files the view selects for the classes of
 the space and the classes the provider knows are walked as one hierarchy. A lookup of the
-same reference in a view is made once.
+same reference in a view is made once. The resolver keeps two caches of its own, the
+lookups of the references (`lookups`) and the types of the hierarchy (`types`); both are
+`ConcurrentHashMap`s, for the linker asks the same view's resolver from parallel requests
+(plan `core-loader-performance-plan.md`, task C.0).
 **Features:**
 - **Field** (5.4.3.2): the class itself, then its direct superinterfaces, recursively, then
   its superclass, recursively.
@@ -831,6 +836,14 @@ public List<RenameProblem> problems(ClassFileEntry entry)
 - **The files are walked on demand.** A linker over a space of a thousand classes is
   cheap to create; a class file is walked the first time its sites are asked for and the
   result is kept.
+- **Every cache is concurrent.** One linker is shared by the parallel callers of a space
+  (the test classes of the suite run with surefire `parallel=classes`), and its lazy maps
+  — `walked`, `infos`, `resolvers`, `resolutions`, `members`, `invocations` — and the two
+  maps of each `Resolver` (`lookups` and `types`) are filled by `computeIfAbsent` while the
+  requests run. Plain `HashMap`s in the resolver let two threads corrupt a resize and fail
+  with `ConcurrentModificationException`; `ConcurrentHashMap`s keep the answers identical
+  to a sequential run (`ResolverConcurrencyTest`, plan `core-loader-performance-plan.md`,
+  task C.0).
 
 ## Source Files
 
@@ -886,8 +899,9 @@ public List<RenameProblem> problems(ClassFileEntry entry)
 - src/test/java/annotate4j/classfile/tests/corpus/SiteOracle.java - the independent walk: every index field, structure by structure
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerCorpusTest.java - TestNG test over the corpus: the linker over every source, its sites against the oracle, the member names that are strings against the numbers of the audit
 - src/test/java/annotate4j/classfile/tests/corpus/LinkerSpaces.java - the class spaces of the corpus, built once per JVM
+- src/test/java/annotate4j/classfile/tests/corpus/ResolverConcurrencyTest.java - TestNG test: four threads ask one fresh linker for every file of a space in different orders, without exceptions and with the answers of a sequential run
 
 ---
 
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-11*
 *Areas: annotate4j.classfile.link, annotate4j.classfile.rename, annotate4j.classfile.space, annotate4j.classfile.validation*
