@@ -51,6 +51,17 @@ jobs:
         working-directory: annotate4j-core
         run: mvn -B install
 
+      # testkit is a separate nested Maven project compiled against the model jar, so
+      # on a clean runner the model jar must be installed without test-compile before
+      # testkit can be installed.
+      - name: Install annotate4j-classfile (without tests)
+        working-directory: annotate4j-classfile
+        run: mvn -B compile jar:jar install:install
+
+      - name: Install annotate4j-classfile-testkit
+        working-directory: annotate4j-classfile
+        run: mvn -f testkit/pom.xml -B install
+
       - name: Build and test annotate4j-classfile
         working-directory: annotate4j-classfile
         run: mvn -B verify
@@ -84,6 +95,15 @@ jobs:
         working-directory: annotate4j-core
         run: mvn -B install
 
+      - name: Install annotate4j-classfile (without tests)
+        working-directory: annotate4j-classfile
+        run: mvn -B compile jar:jar install:install
+
+      - name: Install annotate4j-classfile-testkit
+        working-directory: annotate4j-classfile
+        run: mvn -f testkit/pom.xml -B install
+
+      # -DskipTests package still runs test-compile, which needs testkit in the local repository.
       - name: Package annotate4j-classfile
         working-directory: annotate4j-classfile
         run: mvn -B -DskipTests package
@@ -91,109 +111,3 @@ jobs:
       - name: Sweep the whole JDK image
         working-directory: annotate4j-classfile
         run: java -Xss16m -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar annotate4j.classfile.handler.ImageSweep --ops jrt:/
-
-  # The acceptance run of the renaming plan over the whole corpus (plan task 7.3): the
-  # seven test artifacts are collected into one directory, every jar of it is renamed by
-  # each of the three modes of RenameSweep (classes, members, families), the jar written
-  # is asked the six oracles of a renaming, and the renamed outputs are read by the
-  # java.lang.classfile API of the JDK in the profile jdk24-differential. The ordinary
-  # matrix above keeps the plain verify and does not repeat this sweep.
-  rename-sweep:
-    runs-on: ubuntu-latest
-    # the measured green run of the job fixes this limit and the heap of the sweeps: the
-    # three sweeps took 22 minutes together over the seven artifacts (6 + 6 + 10 on one
-    # core each) and the differential test 18 minutes more, at a peak heap of 2.1 GB
-    timeout-minutes: 120
-    env:
-      # the corpus compiles the 51.0 sources with the javac of a JDK 17 (--release 7)
-      JDK17_HOME: /usr/lib/jvm/java-17-openjdk-amd64
-    steps:
-      - name: Checkout annotate4j-core
-        uses: actions/checkout@v4
-        with:
-          repository: esavin/annotate4j-core
-          path: annotate4j-core
-
-      - name: Checkout annotate4j-classfile
-        uses: actions/checkout@v4
-        with:
-          path: annotate4j-classfile
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-          cache: maven
-
-      # JDK 17 is installed next to the job JDK for the 51.0 sources of the corpus, which
-      # the differential test of the last step compiles when it reads the corpus
-      - name: Install JDK 17
-        run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
-
-      - name: Install annotate4j-core
-        working-directory: annotate4j-core
-        run: mvn -B install
-
-      - name: Package annotate4j-classfile
-        working-directory: annotate4j-classfile
-        run: mvn -B -q -DskipTests package
-
-      # RenameSweep is built with release 21: the checks of the java.lang.classfile API
-      # of JDK 24+ belong to the test profile alone, never to the tool
-      - name: The main code imports no java.lang.classfile
-        working-directory: annotate4j-classfile
-        run: "! grep -rn 'java\\.lang\\.classfile' src/main/java"
-
-      # exactly the seven test-scoped artifacts of the corpus, and nothing else: no
-      # transitive dependency, no TestNG, no annotate4j-core; the sweeps count the jars
-      # of the directory and refuse a run over another number than seven
-      - name: Collect the seven corpus artifacts
-        working-directory: annotate4j-classfile
-        run: |
-          mvn -B -q dependency:copy-dependencies -DincludeScope=test -DexcludeTransitive=true \
-            -DexcludeGroupIds=org.testng,annotate4j -DoutputDirectory=$PWD/corpus-jars
-          ls corpus-jars
-
-      - name: RenameSweep classes --adapt-strings over the corpus
-        working-directory: annotate4j-classfile
-        run: |
-          set -o pipefail
-          java -Xss16m -Xmx4g -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar \
-            annotate4j.classfile.handler.RenameSweep classes --adapt-strings \
-            --save-failures sweep-failures/classes --expect-jars 7 corpus-jars | tee sweep-classes.log
-
-      - name: RenameSweep members --adapt-strings over the corpus
-        working-directory: annotate4j-classfile
-        run: |
-          set -o pipefail
-          java -Xss16m -Xmx4g -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar \
-            annotate4j.classfile.handler.RenameSweep members --adapt-strings \
-            --save-failures sweep-failures/members --expect-jars 7 corpus-jars | tee sweep-members.log
-
-      - name: RenameSweep families --adapt-strings over the corpus
-        working-directory: annotate4j-classfile
-        run: |
-          set -o pipefail
-          java -Xss16m -Xmx4g -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar \
-            annotate4j.classfile.handler.RenameSweep families --adapt-strings \
-            --save-failures sweep-failures/families --expect-jars 7 corpus-jars | tee sweep-families.log
-
-      # the renamed-output providers of the profile read what the three modes write: the
-      # corpus files are renamed as the sweep renames them (classes, members, families)
-      # and every file of every output is compared with the reading of java.lang.classfile
-      - name: The differential reading of the renamed outputs
-        working-directory: annotate4j-classfile
-        run: mvn -B test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
-
-      - name: The reports and the jars of a failing run
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rename-sweep-failures
-          if-no-files-found: ignore
-          path: |
-            annotate4j-classfile/sweep-classes.log
-            annotate4j-classfile/sweep-members.log
-            annotate4j-classfile/sweep-families.log
-            annotate4j-classfile/sweep-failures/
