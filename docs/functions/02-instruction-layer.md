@@ -61,7 +61,6 @@ cannot decode costs the list, never the file.
 - src/main/java/annotate4j/classfile/utils/InstructionWalker.java - the independent decoder of `code[]`
 - src/main/java/annotate4j/classfile/handler/InstructionCheck.java - the `--ops` check of the sweep
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the round-trip sweep with `--ops`
-- src/main/java/annotate4j/classfile/worker/OpcodeWorker.java - prints the instructions of the methods
 - src/test/java/annotate4j/classfile/tests/OperationListLoaderTest.java - TestNG test: the state of the decode is in the root list
 - src/test/java/annotate4j/classfile/tests/SwitchAlignmentTest.java - TestNG test: the padding of both kinds of switch in every alignment
 - src/test/java/annotate4j/classfile/tests/OperationLengthTest.java - TestNG test: the length of every opcode through the real loader
@@ -153,5 +152,5 @@ walker of the model that follows the `@FieldOrder` fields never reaches them, an
 dumper never writes them.
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-11*
 *Areas: annotate4j.classfile.structure.operation, annotate4j.classfile.loader*

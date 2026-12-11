@@ -223,16 +223,12 @@ The function documents of this project are warranted by:
 
 - **The loader/dumper pair** — the public API an integrating project calls to read and
   write class files (`ClassFileDescriptor`, `EntrySizeSupportLoader`,
-  `EntrySizeDumpBuilder`, `ClassHandler`, `JarHandler`);
+  `EntrySizeDumpBuilder`);
 - **The instruction layer** — the derived representation of `code[]` and the independent
   walker it is checked against;
 - **The validator** — the rules of the JVM specification and the `ValidationRule`
   interface a new rule implements;
-- **The class space and jar writing** — loading a set of class files as one space and
-  writing it back;
-- **Renaming** — the mechanism that renames a class, a method or a field consistently
-  over a set of files;
-- **CLI tools** — `ImageSweep`, `RenameSweep`.
+- **CLI tools** — `ImageSweep`.
 
 A "function" is something a user or integrator would **name and look up**. An internal
 helper class is not a function (it belongs in a design doc, if anywhere).

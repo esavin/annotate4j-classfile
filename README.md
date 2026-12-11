@@ -46,7 +46,7 @@ pass: the loader stays lenient and reads what it can, the validator
 
 ## Loading and dumping
 
-`ClassFileDescriptor`, `ClassHandler` and `JarHandler` load with `EntrySizeSupportLoader` and dump with
+`ClassFileDescriptor` loads with `EntrySizeSupportLoader` and dumps with
 `EntrySizeDumpBuilder` (`src/main/java/annotate4j/classfile/loader/`, `src/main/java/annotate4j/classfile/dump/`).
 The pair is needed because of the constant pool: a `CONSTANT_Long_info` or `CONSTANT_Double_info` occupies two
 positions of the pool, so the loaded `constantPoolList` holds one element per position — the entry followed by a
@@ -55,143 +55,14 @@ positions of the pool, so the loaded `constantPoolList` holds one element per po
 (`OutputStreamBuilder.writeListElement`); the standard dump builder rejects every `null` element. For a class file the
 model covers, `dump(load(bytes))` reproduces the original bytes.
 
-## The class space and renaming
+## Manipulating class files and renaming
 
-The renaming mechanism loads a set of class files — a jar (multi-release included), a
-directory or a single `.class` file — into one **class space**, where every class sees
-every other, renames a class, a package, a method, a field, an element of an annotation
-or a component of a record with one request, consistently in every file of the set that
-names it, and writes the jar back. No instruction byte is rewritten and no index moves:
-the renaming edits the constant pool and the index fields of the loaded structures in
-place or through entries added at the end of a pool, and a file the renaming did not
-touch is written from its original bytes. The mechanism refuses a renaming it cannot
-make consistent and says why: the report lists every problem with a code, a severity, a
-message and an address in the format of the validator. An error blocks the application
-of the whole set of requests, a warning does not; `apply()` is all or nothing.
-
-```java
-import annotate4j.classfile.rename.RenameOptions;
-import annotate4j.classfile.rename.RenameReport;
-import annotate4j.classfile.rename.Renamer;
-import annotate4j.classfile.space.ClassSpace;
-
-import java.io.InputStream;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-public class RenameSpaceExample {
-
-    public static String greet() {
-        return "hello";
-    }
-
-    public static void main(String[] args) throws Exception {
-        // a directory with one class file: the class file of this example
-        Path work = Files.createTempDirectory("rename-space-example");
-        Path classes = Files.createDirectories(work.resolve("classes"));
-        try (InputStream in = RenameSpaceExample.class.getResourceAsStream("RenameSpaceExample.class")) {
-            Files.write(classes.resolve("RenameSpaceExample.class"), in.readAllBytes());
-        }
-
-        ClassSpace space = ClassSpace.load(classes);
-        Renamer renamer = new Renamer(space, RenameOptions.defaults());
-        renamer.renameClass("RenameSpaceExample", "moved/Renamed");          // a class, into another package
-        renamer.renameMethod("RenameSpaceExample", "greet", "()Ljava/lang/String;", "hello2");
-        RenameReport report = renamer.check();                               // changes nothing
-        if (report.hasErrors()) {
-            throw new AssertionError("the renaming is refused: " + report.problems());
-        }
-        report = renamer.apply();                                            // all of it or nothing
-        Path jar = work.resolve("out.jar");
-        space.write(jar);
-
-        // the renamed class with the renamed method is loaded from the jar, and from nowhere else
-        URL[] urls = {jar.toUri().toURL()};
-        try (URLClassLoader loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
-            Class<?> renamed = Class.forName("moved.Renamed", true, loader);
-            String greeted = (String) renamed.getMethod("hello2").invoke(null);
-            System.out.println(renamed.getName() + ".hello2() says " + greeted + "; "
-                    + report.renames().size() + " renamings applied");
-        }
-    }
-}
-```
-
-A non-private instance method is renamed with its **family**: every method that
-overrides it or that it overrides (§5.4.5), every method a virtual invocation of the
-space selects for it (§5.4.6), and the members of its candidate sets — the relations of
-the specification are relations of one name, so the family is renamed with one name. A
-`private` or `static` member is one declaration; a member of a multi-release class whose
-files declare it identically is one logical member renamed in every file, and a request
-may address one physical file of it (the `ClassFileEntry` overloads of `renameMethod`
-and `renameField`) when the versions diverge. The requests of a set are resolved against
-one snapshot of the space and do not cascade: a name that is taken stays taken, chains
-and cycles are refused, and the plan of the set is built and checked before the first
-byte changes. Before it changes anything, the plan is **rehearsed** on copies: the final
-state is linked and compared with the state the renaming expects, in **every runtime
-view** of a multi-release jar — an untouched reference resolves to the same declaration,
-a renamed one to the expected renamed declaration, a virtual invocation selects the same
-method for every runtime class — and any other outcome refuses the request
-(`E-RESOLUTION-CHANGED`, `E-AMBIGUOUS-RESOLUTION`, `E-SELECTION-CHANGED`).
-
-The jar write promises what the writer writes and nothing more: an entry the renaming
-did not touch keeps its path, its order, its unpacked content, its time and its comment
-(it is written from the original bytes); a class file the renaming changed keeps its
-path unless the class itself was renamed, and a class file is dumped into its own buffer
-first, so a failed dump leaves no partial entry. Signature files (`META-INF/*.SF`,
-`*.RSA`, `*.DSA`, `*.EC`) are not carried into a jar whose class files changed, with
-`W-SIGNATURES-REMOVED`: a signed jar with different content is not a sound signed jar.
-A run over a jar is checked by `RenameSweep`, the acceptance tool of the plan:
-
-```
-java -Xss16m -Xmx4g -cp target/classes:<core.jar> annotate4j.classfile.handler.RenameSweep classes --adapt-strings --expect-jars 7 <directory-of-jars>
-java -Xss16m -Xmx4g -cp target/classes:<core.jar> annotate4j.classfile.handler.RenameSweep members --adapt-strings --expect-jars 7 <directory-of-jars>
-java -Xss16m -Xmx4g -cp target/classes:<core.jar> annotate4j.classfile.handler.RenameSweep families --adapt-strings --expect-jars 7 <directory-of-jars>
-```
-
-Every mode renames what it can of every jar, writes the jar, asks the oracles of the
-renaming of it (the validator against its baseline, the bytes, the stale types, the
-references inside the jar, the expected state of the references, the classes the virtual
-machine cannot initialize) and ends with `RESULT: OK` or `RESULT: FAILURES=<n>`; the
-exit code is 0, 1 or 2 for a bad command line. What a renaming refuses is diagnosed with
-its code and left as it is, so the counters add up: `candidates = renamed + diagnosed
-rejected`. The CI job `rename-sweep` runs the three modes over the seven artifacts of
-the corpus on JDK 25.
-
-**What a renaming does not keep, and says so.** Nothing outside the class files is
-rewritten. A string constant that spells an old class name is data the format does not
-interpret: it stays, with `W-STRING-OLD-NAME`, unless `adaptClassStrings(true)` adapts
-the ordinary string constants — the name an enumeration gives its constant, the list of
-component names a record's bootstrap reads, and the string values of annotations are
-never adapted. The bytes of an attribute the specification does not define are opaque
-and are never rewritten (`W-OPAQUE-ATTRIBUTE`); a custom attribute of a changed file may
-keep anything inside it, and no guarantee is made about its contents. A native method is
-bound by the binary name of its class, a serialized stream and a `META-INF/services`
-file name their classes and fields, the manifest names its main class, `@kotlin.Metadata`
-and `.kotlin_module` name the classes of a Kotlin module, the headers of OSGi and any
-other resource may name a class by a literal — all of it is reported with the codes of
-[Renaming](docs/functions/06-renaming.md) and none of it is rewritten. A lookup by name
-at run time — `Class.forName`, reflection, the launcher — finds what it looks for only
-under the new name. The package directives of a module descriptor (`exports`, `opens`,
-`ModulePackages`) are not rewritten (`W-MODULE-DESCRIPTOR`; the class references of a
-descriptor — `uses`, `provides`, `ModuleMainClass` — are), and running from a module
-path is outside the guarantees of the first version. A constant of an enumeration is not
-renamed in this version (`E-RESERVED-NAME`): the name `Enum.name()` returns is spelled
-again in the initializer of the class. The accessor of a record component that belongs
-to an override or selection family is refused (`E-RECORD-COMPONENT-FAMILY`); the
-coordinated renaming is not of the first version. A class outside the space that
-inherits a renamed member, or that a renamed class inherits from, is not rewritten and
-is not known: what the provider of external declarations cannot read is
-`W-EXTERNAL-UNKNOWN`, and what a descendant of the space does after the renaming is not
-guaranteed by a green class-loading test.
-
-The details are in the documentation map: the requests, the families, the report codes
-and the limits in [Renaming](docs/functions/06-renaming.md); the space and the jar
-writer in [Class Space and Jar Writing](docs/functions/04-class-space-and-jar-writing.md);
-the acceptance tool in [Rename Sweep](docs/functions/05-rename-sweep.md); the design of
-the texts, the plan and the application in [docs/design/](docs/design/).
+The class space (`ClassSpace` and the jar writer), the reference linker, the constant
+pool editor, the renaming mechanism (`Renamer`), the `RenameSweep` acceptance tool and
+the older `ClassHandler` / `JarHandler` / `StubGenerator` / `worker` classes live in the
+sibling repository `annotate4j-classfile-manipulator`
+(`annotate4j:annotate4j-classfile-manipulator:1.0`, packages
+`annotate4j.classfile.manipulator.*`), which depends on this model jar.
 
 ## Running ImageSweep
 
@@ -336,10 +207,10 @@ The project documentation map lives in [docs/](docs/README.md):
 - [Class File Loading and Dumping](docs/functions/01-class-file-loading-and-dumping.md) — read a class file of versions 48.0–69.0 into the model and write it back byte for byte
 - [Instruction Layer](docs/functions/02-instruction-layer.md) — the derived instruction list of a `code[]` array, with the offset and the length of every instruction
 - [Validator](docs/functions/03-validator.md) — the 22 rules of the JVM specification over a loaded class file
-- [Class Space and Jar Writing](docs/functions/04-class-space-and-jar-writing.md) — a set of class files as one space of nodes and entries, written back as a jar
-- [Rename Sweep](docs/functions/05-rename-sweep.md) — the command line acceptance run of the renaming plan over jars: the round trip, and the renaming of every class with the oracles asked of the jar written
-- [Renaming](docs/functions/06-renaming.md) — rename a class, a package, a method, a field, an element of an annotation or a component of a record consistently over every class file of a space: the requests, the families, the check, the application that is all or nothing, the warnings, and what a renaming can not keep
-- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md), [Test Corpus](docs/design/02-test-corpus.md), [Class Space and Jar Writer](docs/design/03-class-space-and-jar-writer.md), [Reference Linker](docs/design/04-reference-linker.md), [Pool Editor](docs/design/05-pool-editor.md) and [Renaming](docs/design/06-renaming.md)
+- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md) and [Test Corpus](docs/design/02-test-corpus.md)
+
+The documentation of the class space, reference linker, pool editor, renaming mechanism
+and `RenameSweep` lives in the sibling `annotate4j-classfile-manipulator` repository.
 
 The documentation is maintained together with the code: if your change adds or alters a
 capability, update the docs in the same commit — see

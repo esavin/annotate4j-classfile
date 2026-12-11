@@ -118,14 +118,14 @@ reader of the JDK.
   split of fields of the same total width. The test uses an API newer than the release
   level of the project, so it lives in `src/test/java-jdk24` and compiles only in its
   profile, on a JDK 24 or newer:
-  `mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`.
+  `mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest`. The comparison of
+  the renamed outputs of the corpus lives in `annotate4j-classfile-manipulator`.
 - **The image of the JDK** (`ImageSweep`, the CI job `jdk-image`): the round trip over
   every class file of the running JDK — 27 000+ files — as a separate job, with
   `--ops` the instruction representation of every `Code` attribute as well.
-- **The oracles of a class renaming** (`RenameOracles`,
-  src/main/java/annotate4j/classfile/rename/RenameOracles.java — main code, since
-  `RenameSweep classes` asks the same questions as the corpus tests;
-  [Renaming](./06-renaming.md)): the corpus tests of the renaming rename every class of
+- **The oracles of a class renaming** (`RenameOracles` in `annotate4j-classfile-manipulator` —
+  main code there, since `RenameSweep classes` asks the same questions as the corpus
+  tests): the corpus tests of the renaming rename every class of
   an artifact and check the jar the renaming wrote:
   - *the validator*: the violations of every file before the renaming are the baseline,
     compared per file by `(rule, severity, address, message)` with the new names written
@@ -160,8 +160,8 @@ reader of the JDK.
   it — an owner that is an array type among them. The classes the virtual machine can not
   initialize are compared in both directions, in the order of the old names. The three
   artifacts run in parallel, and the method depends on the focused tests.
-- **The program of the renaming** (`RenameProgramTest`, the sources under
-  `src/test/resources/rename`): a program that spells everything the class file format
+- **The program of the renaming** (`RenameProgramTest` in `annotate4j-classfile-manipulator`,
+  with its `rename` test resources there): a program that spells everything the class file format
   has — inheritance and a call through the superclass, an interface with a default
   method, a static nested class, an inner class of a generic outer class, a local and an
   anonymous class, generics with a generic method and a wildcard, an anonymous
@@ -183,8 +183,8 @@ reader of the JDK.
   0 — before and after every class is renamed: a base caller with a versioned callee, the
   file of version 9 of one class with the file of version 17 of another, and a class
   that inherits the same method from one superclass up to 16 and from another from 17.
-- **The sweep of the class renaming** (`RenameSweep classes` in `RenameSweepCorpusTest`,
-  [Rename Sweep](../functions/05-rename-sweep.md)): the tool renames every ordinary class
+- **The sweep of the class renaming** (`RenameSweep classes` in `RenameSweepCorpusTest`
+  in `annotate4j-classfile-manipulator`, see `Rename Sweep` there): the tool renames every ordinary class
   of every one of the seven artifacts and asks the oracles of the jar it wrote; the run
   ends with `RESULT: OK`, every class of the base entries is a candidate and is
   renamed, every class file is written and read again, and the counters add up:
@@ -251,7 +251,7 @@ with it — and came back when the classes started to run concurrently;
 `-Dtest=FamilyRenameCorpusTest` still runs it on its own.)
 
 ### The fixtures
-**File:** testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, testkit/src/main/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, testkit/src/main/java/annotate4j/classfile/JarFixtures.java, testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java, src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java, testkit/src/main/java/annotate4j/classfile/JarComparison.java
+**File:** testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java, src/test/java/annotate4j/classfile/handler/MinimalClassFile.java, testkit/src/main/java/annotate4j/classfile/tests/corpus/LoaderWarnings.java, testkit/src/main/java/annotate4j/classfile/JarFixtures.java, testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java, testkit/src/main/java/annotate4j/classfile/JarComparison.java
 **Purpose:** class files and jars for the tests, in the shape a test needs. The model
 reads any version, so a copy of a correct file whose bytes 4–7 are replaced is loaded
 like any other file — "a file of another version".
@@ -288,9 +288,10 @@ like any other file — "a file of another version".
 - `JarComparison.differences(Path, Path)` compares two jars at the level the jar writer
   promises — names and their order, content, time to the second, comment, directories —
   with `ZipFile` alone.
-- `CorpusSpaces.spaceOf(Source)` and `CorpusSpaces.entryOf(CorpusFile)` bring the sources
-  of the corpus that have no source root into a class space through a jar built from
-  their files: the public API of the space only.
+- `CorpusSpaces.spaceOf(Source)` and `CorpusSpaces.entryOf(CorpusFile)` (test helper of
+  `annotate4j-classfile-manipulator`) bring the sources of the corpus that have no source
+  root into a class space through a jar built from their files: the public API of the
+  space only.
 
 **API / Interface:**
 ```java
@@ -412,15 +413,11 @@ normal build.
 - src/test/java/annotate4j/classfile/tests/corpus/CorruptionResilienceTest.java - the resilience to corruption
 - src/test/java-jdk24/annotate4j/classfile/tests/corpus/JdkClassFileDifferentialTest.java - the differential test against `java.lang.classfile`
 - src/main/java/annotate4j/classfile/handler/ImageSweep.java - the sweep over the image of the JDK
-- src/main/java/annotate4j/classfile/rename/RenameOracles.java - the oracles of a class renaming: the validator, the stale types, the references inside the jar, the bytes, the virtual machine, the state of the references
-- src/test/java/annotate4j/classfile/rename/RenameOraclesTest.java - TestNG test: every oracle finds nothing after a sound renaming, and sees a reference left behind
-- src/test/java/annotate4j/classfile/tests/corpus/ClassRenameCorpusTest.java
-- src/test/java/annotate4j/classfile/tests/corpus/MemberRenameCorpusTest.java
-- src/test/java/annotate4j/classfile/tests/corpus/FamilyRenameCorpusTest.java - TestNG test over the corpus: every class of three artifacts is renamed and every oracle is green
-- src/test/java/annotate4j/classfile/tests/rename/RenameProgramTest.java - TestNG test: the program of the renaming says the same after every class is renamed, for the releases 8, 11, 17 and 21
-- src/test/resources/rename - the sources of the program of the renaming and of its records
-- src/test/java/annotate4j/classfile/rename/MultiReleaseRenameTest.java - TestNG test: every runtime of a multi-release jar reads the same version of every class before and after the renaming
-- src/test/java/annotate4j/classfile/tests/corpus/RenameSweepCorpusTest.java - TestNG test over the corpus: `RESULT: OK` of the sweep tool on every artifact
+
+The oracles of the class, member and family renaming (`RenameOracles`, `RenameOraclesTest`,
+`ClassRenameCorpusTest`, `MemberRenameCorpusTest`, `FamilyRenameCorpusTest`,
+`RenameProgramTest` with its `rename` test resources, `MultiReleaseRenameTest` and
+`RenameSweepCorpusTest`) live in the sibling `annotate4j-classfile-manipulator` repository.
 
 ### The fixtures
 - testkit/src/main/java/annotate4j/classfile/ClassFileFixtures.java - compiled sources, versions, the loader, the validator, the class file builder
@@ -430,8 +427,6 @@ normal build.
 - testkit/src/test/java/annotate4j/classfile/JarFixturesTest.java - TestNG test: what a described jar keeps, what the helpers build, the fixtures read from a jar
 - testkit/src/main/java/annotate4j/classfile/SharedPoolFixtures.java - four class files with one pool entry shared by two roles
 - testkit/src/test/java/annotate4j/classfile/SharedPoolFixturesTest.java - TestNG test: the preconditions of the shared entries
-- src/test/java/annotate4j/classfile/tests/corpus/CorpusSpaces.java - the sources of the corpus as class spaces
-- src/test/java/annotate4j/classfile/tests/corpus/CorpusFixturesTest.java - TestNG test: the seven artifacts, the corpus as class spaces
 - testkit/src/main/java/annotate4j/classfile/JarComparison.java - the comparison of two jars at the promised level
 
 ### The build

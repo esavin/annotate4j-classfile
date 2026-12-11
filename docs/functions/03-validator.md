@@ -50,7 +50,7 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
   from several threads.
 - **The addresses for other tools.** `ValidationContext.of(ClassFile)` gives the context
   that builds the addresses to a tool that is not a rule: the reference linker of the
-  renaming mechanism ([Reference Linker](../design/04-reference-linker.md)) addresses
+  renaming mechanism (`Reference Linker` in `annotate4j-classfile-manipulator`) addresses
   every index of a class file the way the validator addresses a violation, so that a
   report of the one and a report of the other name the same place the same way.
 - **The five attribute tables.** `AttributeSite` names the tables an attribute can be
@@ -71,7 +71,7 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
   does not say so: `catch_type` of an exception table row, the reference and the
   arguments of a bootstrap method, and the `classes` lists of `NestMembers` and of
   `PermittedSubclasses`. The two lists were missing from the table until the audit of the
-  renaming mechanism ([Reference Linker](../design/04-reference-linker.md)) found that the
+  renaming mechanism (`Reference Linker` in `annotate4j-classfile-manipulator`) found that the
   heuristic skipped them; an index that leads nowhere in them is reported like any other.
 - **S-06 does not look through the pool by the reference of a structure.** Every
   structure that reads an index — the class file, an entry, a field, a method, an
@@ -83,7 +83,7 @@ version is validated the same way. Bytecode verification (chapter 4, sections 4.
   it read the pool once per entry, per field, per method, per attribute and per
   instruction — the square of the size of the pool: 160 seconds on a file whose pool
   is full (65 534 entries), which the sweep of the class renaming
-  ([Rename Sweep](./05-rename-sweep.md)) met; the rule takes a tenth of a second on
+  (`RenameSweep` in `annotate4j-classfile-manipulator`) met; the rule takes a tenth of a second on
   that file now, and its time grows with the size of the file
   (`src/test/java/annotate4j/classfile/validation/rule/PoolIndexRuleTest.java`).
 
@@ -233,5 +233,5 @@ public String instructionLocation(String ownerLocation, int offset)
 ```
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-11*
 *Areas: annotate4j.classfile.validation*

@@ -92,63 +92,9 @@ Java packages (all under the `annotate4j.classfile` root package):
   length table of §6.5), `ConstantPoolUtils`, and `TypeDecoder` / `TypeListIterator`
   (heuristics for printing types).
   Files: `src/main/java/annotate4j/classfile/utils/`.
-- `annotate4j.classfile.space` — the class space: `ClassSpace`, `ClassNode`,
-  `ClassFileEntry`, `StoredEntry`; the jar writer of a space; `MultiReleaseManifest`
-  (whether the manifest makes the jar multi-release).
-  Files: `src/main/java/annotate4j/classfile/space/`.
-- `annotate4j.classfile.link` — the reference linker of the renaming mechanism: `Linker`
-  (built over a class space, changes nothing), `SiteKind` and `SiteTable` (the
-  classification of every index field of the model, checked against its type graph),
-  `InstanceWalker` (the walk over a loaded model), `ReferenceSite` and `SiteAddress`
-  (a place where an index is stored, and its address), `FileSites` (what the walk found
-  in one class file: the sites, the roles of every `Utf8` entry, the consumers of a
-  `NameAndType`, the uses of a `String`, the opaque attributes),
-  `ExternalDeclarationProvider` with `PlatformExternalDeclarationProvider`,
-  `ExternalClass`, `ExternalMember` and `AccessFlags` (the classes the space does not
-  hold, read from the platform of the running virtual machine), `RuntimeView` (the files a
-  virtual machine may run a multi-release jar with), `Resolver` with `Resolution`,
-  `RefKind`, `Invocation` and `Selection` (the lookup of section 5.4.3 and the selection of
-  section 5.4.6 in a view), `EntryInfo` with `Supertypes` (what a file declares),
-  `MemberKey`, `Declaration` and `LogicalMember` (a member, the file that declares it, and
-  a member across the versions of its class), `OverrideRules` with `OverrideContext` (the
-  one rule of section 5.4.5, asked of the resolver and of the worlds of a renaming),
-  `UsageIndex` with `Usage` and `UsageKind`
-  (where a class is named and where a member is used), `LinkSnapshot` with `SiteRef`,
-  `ResolutionState`, `SelectionState` and `UsageState` (the state of every reference, to
-  compare before and after a renaming).
-  Files: `src/main/java/annotate4j/classfile/link/`.
-- `annotate4j.classfile.pool` — the editor of the constant pool of one class file:
-  `PoolEditor`, the one place where an entry of a pool is changed or added and where an
-  index of the model is pointed at another entry, with the invariants of section 4.5 of the
-  renaming plan, its indexes of the texts and of the pairs, and its undo log.
-  Files: `src/main/java/annotate4j/classfile/pool/`.
-- `annotate4j.classfile.rename` — the renaming mechanism itself: `Renamer` (the requests
-  `renameClass`/`renamePackage`, `check()` and `apply()`), `RenameOptions`,
-  `RenameReport` with `RenameChange`, `RenameProblem` (a problem of the renaming: code,
-  severity, message, location), and behind them `Request`/`Requests`/`ClassRenames` (the
-  set of requests resolved into the final names), `BinaryNames` and `LookedUpByName` (the
-  rules of a new name), `EditPlan`, `FilePlan`, `Texts`, `InnerNames` and `VirtualPool`
-  (the plan of a set over the files), `Hierarchy` with `PackageChange` (the relations
-  that depend on packages, before and after), `Rehearsal` (the final state linked on
-  copies before the first change), `StringConstants` (the constants that spell an old
-  name) and `ResourceWarnings` (what is left outside the class files), and
-  `RenameOracles` (the oracles of a renaming over the jar written: the validator, the
-  stale types, the references inside the jar, the bytes, the virtual machine, the state of
-  the references), and — for the members — `Members`/`MemberRenames` (the resolution of
-  the member requests into the final names and the checks of the plan),
-  `Families` (the closure of the override and of the selection of the specification),
-  `Lambdas` (the bootstrap methods of the lambdas and of the records) and the member
-  requests `renameMethod`/`renameField`/`renameRecordComponent` on the `Renamer`.
-  Files: `src/main/java/annotate4j/classfile/rename/`.
-- `annotate4j.classfile.handler` — the command line tools: `ImageSweep` (the round-trip
-  sweep of the acceptance run over class files) with `InstructionCheck`, `RenameSweep`
-  (the acceptance run of the renaming plan over jars) and `ProblemKinds`, `ClassHandler`,
-  `JarHandler`, `StubGenerator`.
+- `annotate4j.classfile.handler` — the command line round-trip tool: `ImageSweep` (the
+  round-trip sweep over class files) with `InstructionCheck` and `ProblemKinds`.
   Files: `src/main/java/annotate4j/classfile/handler/`.
-- `annotate4j.classfile.worker` — `Worker<ClassFile, ...>` implementations that print a
-  loaded model (`PrintMethodSignatureWorker`, `OpcodeWorker`, ...), applied by
-  `ClassHandler` and `JarHandler`.
-  Files: `src/main/java/annotate4j/classfile/worker/`.
 
 **Entry points:**
 
@@ -159,43 +105,22 @@ Java packages (all under the `annotate4j.classfile` root package):
   rules of the JVM specification over a loaded model, as a list of `Violation`.
 - `annotate4j.classfile.handler.ImageSweep` — the command line round-trip sweep over the
   image of the running JDK, a directory or an archive (see `README.md`).
-- `annotate4j.classfile.space.ClassSpace.load(Path)` — a jar, a directory or a class file
-  as one space of nodes and entries, where the classes see each other.
-- `annotate4j.classfile.handler.RenameSweep roundtrip` — the command line acceptance run
-  of the renaming plan: load, write, compare, over any set of jars;
-  `RenameSweep classes [--adapt-strings]` renames every ordinary class of every jar,
-  writes the jar and asks the oracles of the renaming of it; `RenameSweep members
-  [--adapt-strings]` and `RenameSweep families [--adapt-strings]` rename the members and
-  the families of every jar the same way.
-- `annotate4j.classfile.pool.PoolEditor(ClassFile, FileSites)` — the editor of the constant
-  pool of one class file, created with what the linker found in the file.
-- `annotate4j.classfile.rename.Renamer` — `new Renamer(space, options)`, the requests
-  `renameClass`/`renamePackage`/`renameMethod`/`renameField`/`renameRecordComponent`,
-  then `check()` (nothing changes) and `apply()` (all or nothing): the renaming mechanism
-  over a class space; `families()` says what the space holds as the families of the
-  specification, and `expectedState()` the state of every reference a renaming expects.
-- `annotate4j.classfile.rename.RenameOracles` — what is asked of the jar a renaming wrote:
-  `baseline` and `state` with `newViolations`, `staleTypes`, `referencesOutside`,
-  `redumpDifferences`, `initializationFailures`, `expectedState` with
-  `postLinkDifferences`.
+
+The class space and jar writer (`space`), the reference linker (`link`), the constant
+pool editor (`pool`), the renaming mechanism (`rename`), `RenameSweep` and the legacy
+`ClassHandler` / `JarHandler` / `StubGenerator` / `worker` classes live in the sibling
+repository `annotate4j-classfile-manipulator` under `annotate4j.classfile.manipulator.*`.
 
 ## Function Documentation
 
 - [Class File Loading and Dumping](./functions/01-class-file-loading-and-dumping.md) - read a class file of versions 48.0–69.0 into the model and write it back byte for byte
 - [Instruction Layer](./functions/02-instruction-layer.md) - the derived instruction list of a `code[]` array, with the offset and the length of every instruction
 - [Validator](./functions/03-validator.md) - the 22 rules of the JVM specification over a loaded class file, with the address of every violation
-- [Class Space and Jar Writing](./functions/04-class-space-and-jar-writing.md) - a set of class files as one space of nodes and entries, and the space written back as a jar
-- [Rename Sweep](./functions/05-rename-sweep.md) - the command line acceptance run of the renaming plan: modes, summary, exit codes
-- [Renaming](./functions/06-renaming.md) - rename a class, a package, a method, a field, an element of an annotation or a component of a record consistently over every class file of a space: the requests, the families, the check, the application that is all or nothing
 
 ## Technical Design Documents
 
 - [One Model for Every Version](./design/01-one-model-for-every-version.md) - the model-superset, the `@Since` metadata, the lenient loader and the separate validator
 - [Test Corpus](./design/02-test-corpus.md) - the sources of the corpus, the oracles that check the model and how they run in CI
-- [Class Space and Jar Writer](./design/03-class-space-and-jar-writer.md) - nodes and entries over the model, the all-or-nothing loading
-- [Renaming](./design/06-renaming.md) - the renaming mechanism: the texts it rewrites (the modified UTF-8 of the constant pool, where a class name stands in a descriptor and in a signature), the `Renamer` with its requests, and the edit plan that is built before the first mutation and applied all or nothing
-- [Reference Linker](./design/04-reference-linker.md) - the layer of the renaming mechanism that knows where every name is written and what every reference means: the classification of the index fields of the model, the sites of a class file, the roles of the entries of its pool, the external declarations of the platform, the resolution of a member reference and the selection of an invocation in the runtime views of a multi-release jar, the index of the uses and the snapshot the renaming compares
-- [Pool Editor](./design/05-pool-editor.md) - the layer of the renaming mechanism that changes a constant pool: the operations of `PoolEditor`, the invariants it keeps after every one, the roles and the indexes it follows, the limit of 65 534 positions, and the undo log that makes a sequence of edits all or nothing
 
 ---
 

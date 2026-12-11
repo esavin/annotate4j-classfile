@@ -66,15 +66,10 @@ core that walks them.
   every version from 48.0 to 69.0 and of the preview releases — the dump of the load is
   equal to the original bytes, and the sweep of the whole image of the running JDK
   (27 000+ class files, the CI job `jdk-image`) gives the same result.
-- **Reading a file by name and the two handlers.** `ClassFileLoader(String fileName)` is
-  a `Loader` over a file. `ClassHandler.processFile(String inputFileName, String
-  outputFileName)` reads one file, prints the signature of every method through
-  `PrintMethodSignatureWorker` and writes the file back. `JarHandler.processJar(String
-  inputJar, String outputJar)` goes through the entries of a jar in their order: a class
-  file is loaded, passed through the workers added with `addWorker(Worker)` and dumped
-  again, any other entry is copied; the output entries are written as new
-  `ZipEntry(name)`s, so the time, the comment and the extra fields of the input entries
-  are not carried over.
+- **Reading a file by name.** `ClassFileLoader(String fileName)` is a `Loader` over a
+  file. The older `ClassHandler` and `JarHandler` built on this pair live in the sibling
+  `annotate4j-classfile-manipulator` repository
+  (`annotate4j.classfile.manipulator.handler`).
 
 ## Related Documentation
 
@@ -96,9 +91,6 @@ core that walks them.
 - src/main/java/annotate4j/classfile/structure/constantpool/ConstantPoolItem.java - the base of the pool entries; the masked access to the pool
 - src/main/java/annotate4j/classfile/structure/constantpool/Utf8Info.java - a `CONSTANT_Utf8_info`: raw bytes and the decoded string
 - src/main/java/annotate4j/classfile/utils/ModifiedUtf8.java - the decoding of modified UTF-8 (section 4.4.7)
-- src/main/java/annotate4j/classfile/handler/ClassHandler.java - one file in, the signatures printed, the file written back
-- src/main/java/annotate4j/classfile/handler/JarHandler.java - a jar through the workers
-- src/main/java/annotate4j/classfile/worker/PrintMethodSignatureWorker.java - prints the signature of every method
 - src/test/java/annotate4j/classfile/tests/corpus/RoundTripTest.java - TestNG test: every file of the corpus round-trips byte for byte
 - src/test/java/annotate4j/classfile/dump/EntrySizeDumpBuilderTest.java - TestNG test: when a `null` of the pool is a placeholder
 - src/test/java/annotate4j/classfile/loader/AttributeBoundaryTest.java - TestNG test: an attribute that does not occupy `attribute_length` bytes fails the load with a managed exception
@@ -181,5 +173,5 @@ file: a constant pool index of 32768 and above is negative as a `short`, and
 with `& 0xFFFF`.
 
 ---
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-11*
 *Areas: annotate4j.classfile.loader, annotate4j.classfile.dump*

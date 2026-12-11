@@ -38,9 +38,9 @@ import java.util.Map;
  * <pre>
  * mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
  * </pre>
- * The test runs twice: over the files of the corpus, and over the files the renaming of
- * every class of the corpus writes ({@link RenamedCorpus}, plan task 5.7) — the JDK parser
- * reads the files the renaming wrote, a pool entry the renaming added among them.
+ * The test runs over the files of the original corpus — the JDK parser reads every
+ * class file the model loads. The renamed outputs of the renaming corpus
+ * (annotate4j-classfile-manipulator) are compared in the manipulator repository.
  *
  * @author Eugene Savin
  */
@@ -52,21 +52,6 @@ public class JdkClassFileDifferentialTest {
     @Test
     public void theModelAgreesWithTheJdkParserOnEveryCorpusFile() throws Exception {
         compareAll("corpus", Corpus.files());
-    }
-
-    @Test
-    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedCorpus() throws Exception {
-        compareAll("renamed", RenamedCorpus.files());
-    }
-
-    @Test
-    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedMembers() throws Exception {
-        compareAll("renamed members", RenamedCorpus.memberFiles());
-    }
-
-    @Test
-    public void theModelAgreesWithTheJdkParserOnEveryFileOfTheRenamedFamilies() throws Exception {
-        compareAll("renamed families", RenamedCorpus.familyFiles());
     }
 
     private static void compareAll(String what, List<Corpus.CorpusFile> corpus) {
