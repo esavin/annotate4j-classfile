@@ -8,14 +8,14 @@
 - **Project name:** annotate4j-classfile
 - **Default branch:** master
 - **Language:** Java
-- **Layout:** Maven jar `pom.xml` (`annotate4j:annotate4j-classfile`), plus the nested
-  `testkit/` Maven project (`testkit/pom.xml`, `annotate4j:annotate4j-classfile-testkit:1.0`)
+- **Layout:** Maven jar `pom.xml` (`io.github.esavin:annotate4j-classfile`), plus the nested
+  `testkit/` Maven project (`testkit/pom.xml`, `io.github.esavin:annotate4j-classfile-testkit:1.0`)
   holding the shared corpus fixtures and the committed `classfile` resources, built and
   installed separately (not a reactor `<module>`).
-- **Sibling dependency:** annotate4j-core (`annotate4j:annotate4j-core:1.0`), a separate
+- **Sibling dependency:** annotate4j-core (`io.github.esavin:annotate4j-core:1.0`), a separate
   repository with its own documentation map; the two maps do not include each other.
 - **Sibling consumer:** `annotate4j-classfile-manipulator`
-  (`annotate4j:annotate4j-classfile-manipulator:1.0`), a separate repository that depends
+  (`io.github.esavin:annotate4j-classfile-manipulator:1.0`), a separate repository that depends
   on this model jar (and on `annotate4j-classfile-testkit` in test scope) for the class
   space, reference linker, pool editor, renaming and `RenameSweep`. Its packages live
   under `annotate4j.classfile.manipulator.*` and are outside this repository's map.
@@ -25,8 +25,8 @@
   test of the optional `jdk24-differential` profile under `src/test/java-jdk24`, the
   shared fixtures under `testkit/src/main/java` and their tests under
   `testkit/src/test/java`; `.java` files).
-- **Build:** Maven (`pom.xml` and `testkit/pom.xml`), jar `annotate4j:annotate4j-classfile`
-  and test-scoped jar `annotate4j:annotate4j-classfile-testkit`; tests
+- **Build:** Maven (`pom.xml` and `testkit/pom.xml`), jar `io.github.esavin:annotate4j-classfile`
+  and test-scoped jar `io.github.esavin:annotate4j-classfile-testkit`; tests
   use TestNG. Code under `src/` and `testkit/src/` compiles with `--release 21`; an API of
   a newer JDK belongs to the `jdk24-differential` profile.
 - **What the library is:** the Java class file format described with the annotations of

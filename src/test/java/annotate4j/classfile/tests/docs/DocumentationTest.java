@@ -32,22 +32,24 @@ import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 /**
- * Documentation test of plan task 1.0: the rules of {@code docs/update-documents.md}
- * are checked, not only written down (decision D24). Modeled after
+ * Documentation test of the documentation contract: the rules of
+ * {@code docs/update-documents.md} are checked, not only written down. Modeled after
  * {@code ReadmeQuickstartTest} of annotate4j-core.
  * <ul>
- * <li>(a) the docs root holds exactly the declared entries, and the documents of
- * {@code functions/} and {@code design/} are named {@code <number>-<name>.md} with unique
- * numbers;</li>
+ * <li>(a) the docs root holds exactly the declared entries, and the module layout of
+ * {@code functions/} and {@code design/} is well formed: module indexes
+ * {@code <module>.md} next to module directories {@code <module>/} whose documents are
+ * named {@code <number>-<name>.md} with unique numbers;</li>
  * <li>(b) every relative link of the root {@code README.md} and of every document under
  * {@code docs/} resolves;</li>
  * <li>(c) every cited {@code src/...} path exists in the tree;</li>
- * <li>(d) every document of {@code functions/} and {@code design/} is linked from
- * {@code docs/README.md}, and the hub keeps its two navigation sections;</li>
+ * <li>(d) the hub {@code docs/PROJECT.md} keeps its two navigation sections and links
+ * every module index, and every module index links each document of its module;</li>
  * <li>(e) every {@code id()} of the rules of {@link RuleBasedClassFileValidator} is named in
- * {@code functions/03-validator.md} with the same level and the same paragraphs of the
- * specification as in the rule table of the root {@code README.md} — the level is compared
- * with {@code severity()} of the rule and the paragraphs with the Javadoc of the rule;</li>
+ * the rule tables of the validator documents with the same rule class, the same level and
+ * the same paragraphs of the specification as in the rule table of the root
+ * {@code README.md} — the level is compared with {@code severity()} of the rule and the
+ * paragraphs with the Javadoc of the rule;</li>
  * <li>(f) every fenced {@code java} block that declares a {@code public class}, in the root
  * {@code README.md} and in {@code docs/functions/}, compiles against the current API and
  * runs its {@code main}.</li>
@@ -59,10 +61,14 @@ public class DocumentationTest {
 
     /** What the docs root may hold: nothing else belongs there. */
     private static final Set<String> DOCS_ROOT_ENTRIES =
-            Set.of("README.md", "update-documents.md", "project-conventions.md", "functions", "design");
+            Set.of("README.md", "PROJECT.md", "update-documents.md", "maintaining.md",
+                    "project-conventions.md", "functions", "design");
 
     /** {@code 01-class-file-loading-and-dumping.md}: a number, a hyphen, lower-case words. */
     private static final Pattern DOC_NAME = Pattern.compile("\\d+-[a-z0-9]+(?:-[a-z0-9]+)*\\.md");
+
+    /** {@code classfile-validation.md}: a module index, lower-case words, no number. */
+    private static final Pattern MODULE_NAME = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*\\.md");
 
     /** A markdown link; an image ({@code ![...]}) is not a navigation link. */
     private static final Pattern LINK = Pattern.compile("(?!!)\\[[^]]*]\\(\\s*([^)\\s]+)\\s*(?:\"[^\"]*\")?\\s*\\)");
@@ -74,42 +80,75 @@ public class DocumentationTest {
 
     private static final Pattern PUBLIC_CLASS = Pattern.compile("public\\s+(?:final\\s+)?class\\s+(\\w+)");
 
-    /** A row of a rule table: {@code | V-01 | warning | §4.1 | ... |}. */
-    private static final Pattern RULE_ROW = Pattern.compile("^\\|\\s*([VS]-\\d\\d)\\s*\\|\\s*(\\w+)\\s*\\|\\s*([^|]*?)\\s*\\|");
+    /** A row of a rule table of the validator documents: {@code | `V-01` | `SomeRule` | warning | §4.1 | ... |}. */
+    private static final Pattern RULE_ROW = Pattern.compile(
+            "^\\|\\s*`([VS]-\\d\\d)`\\s*\\|\\s*`(\\w+)`\\s*\\|\\s*(\\w+)\\s*\\|\\s*([^|]*?)\\s*\\|");
+
+    /** A row of the compact rule table of the root README: {@code | V-01 | warning | §4.1 | ... |}. */
+    private static final Pattern README_RULE_ROW = Pattern.compile(
+            "^\\|\\s*([VS]-\\d\\d)\\s*\\|\\s*(\\w+)\\s*\\|\\s*([^|]*?)\\s*\\|");
 
     /** A section or table of the specification as the rule tables cite it: {@code 4.7.29}, {@code 4.4-C}. */
     private static final Pattern SPEC_REFERENCE = Pattern.compile("\\d+(?:\\.\\d+)+(?:-[A-Z])?");
 
-    private static final String HUB = "docs/README.md";
-    private static final String VALIDATOR_DOC = "functions/03-validator.md";
+    private static final String HUB = "docs/PROJECT.md";
+
+    /** The documents that hold the rule tables of the validator, one per rule group. */
+    private static final List<String> VALIDATOR_DOCS = List.of(
+            "functions/classfile-validation/04-version-rules.md",
+            "functions/classfile-validation/05-structural-rules.md");
 
     @Test
     public void testTheDocsRootHoldsExactlyTheDeclaredEntries() throws IOException {
         Path docs = basedir().resolve("docs");
-        Assert.assertTrue(Files.isDirectory(docs), "the documentation skeleton of plan task 1.0 is missing: " + docs
+        Assert.assertTrue(Files.isDirectory(docs), "the documentation skeleton is missing: " + docs
                 + " does not exist");
         Set<String> root = new TreeSet<>();
         try (Stream<Path> children = Files.list(docs)) {
-            children.forEach(child -> root.add(child.getFileName().toString()));
+            children.forEach(child -> {
+                if (!child.getFileName().toString().startsWith(".")) {
+                    root.add(child.getFileName().toString());
+                }
+            });
         }
         Assert.assertEquals(root, DOCS_ROOT_ENTRIES, "the docs root must hold exactly " + DOCS_ROOT_ENTRIES + ": " + docs);
 
         for (String directory : List.of("functions", "design")) {
-            Set<Integer> numbers = new TreeSet<>();
-            List<Path> documents;
+            List<Path> entries;
             try (Stream<Path> children = Files.list(docs.resolve(directory))) {
-                documents = children.sorted().toList();
+                entries = children.sorted().toList();
             }
-            Assert.assertFalse(documents.isEmpty(), "docs/" + directory + " holds no document");
-            for (Path document : documents) {
-                String name = document.getFileName().toString();
-                Assert.assertTrue(Files.isRegularFile(document),
-                        "docs/" + directory + " holds documents only, no subfolder: " + name);
-                Assert.assertTrue(DOC_NAME.matcher(name).matches(),
-                        "the name of docs/" + directory + "/" + name + " must be <number>-<name>.md, lower-case words");
-                int number = Integer.parseInt(name.substring(0, name.indexOf('-')));
-                Assert.assertTrue(numbers.add(number),
-                        "the number " + number + " is used twice in docs/" + directory + ": " + name);
+            Assert.assertFalse(entries.isEmpty(), "docs/" + directory + " holds no document");
+            for (Path entry : entries) {
+                String name = entry.getFileName().toString();
+                if (Files.isDirectory(entry)) {
+                    Assert.assertTrue(MODULE_NAME.matcher(name + ".md").matches(),
+                            "the module directory docs/" + directory + "/" + name + " must be named <module>, lower-case words");
+                    Path index = docs.resolve(directory).resolve(name + ".md");
+                    Assert.assertTrue(Files.isRegularFile(index),
+                            "the module docs/" + directory + "/" + name + " has no index next to it: " + shown(index));
+                    Set<Integer> numbers = new TreeSet<>();
+                    List<Path> leaves;
+                    try (Stream<Path> children = Files.list(entry)) {
+                        leaves = children.sorted().toList();
+                    }
+                    Assert.assertFalse(leaves.isEmpty(),
+                            "the module directory docs/" + directory + "/" + name + " holds no document");
+                    for (Path leaf : leaves) {
+                        String leafName = leaf.getFileName().toString();
+                        Assert.assertTrue(Files.isRegularFile(leaf),
+                                "docs/" + directory + "/" + name + " holds documents only, no subfolder: " + leafName);
+                        Assert.assertTrue(DOC_NAME.matcher(leafName).matches(),
+                                "the name of docs/" + directory + "/" + name + "/" + leafName
+                                        + " must be <number>-<name>.md, lower-case words");
+                        int number = Integer.parseInt(leafName.substring(0, leafName.indexOf('-')));
+                        Assert.assertTrue(numbers.add(number),
+                                "the number " + number + " is used twice in docs/" + directory + "/" + name + ": " + leafName);
+                    }
+                } else {
+                    Assert.assertTrue(MODULE_NAME.matcher(name).matches(),
+                            "the name of docs/" + directory + "/" + name + " must be <module>.md, lower-case words");
+                }
             }
         }
     }
@@ -156,7 +195,7 @@ public class DocumentationTest {
     @Test
     public void testEveryDocumentIsLinkedFromTheHub() throws IOException {
         Path docs = basedir().resolve("docs");
-        Path hubDocument = docs.resolve("README.md");
+        Path hubDocument = docs.resolve("PROJECT.md");
         Assert.assertTrue(Files.isRegularFile(hubDocument),
                 "the navigation hub of the documentation is missing: " + shown(hubDocument));
         String hub = read(hubDocument);
@@ -174,9 +213,34 @@ public class DocumentationTest {
         }
         for (String directory : List.of("functions", "design")) {
             try (Stream<Path> children = Files.list(docs.resolve(directory))) {
-                for (Path document : children.sorted().toList()) {
-                    Assert.assertTrue(linked.contains(document.getFileName().toString()),
-                            HUB + " must link the document docs/" + directory + "/" + document.getFileName());
+                for (Path entry : children.sorted().toList()) {
+                    String name = entry.getFileName().toString();
+                    if (Files.isDirectory(entry)) {
+                        Path index = docs.resolve(directory).resolve(name + ".md");
+                        Assert.assertTrue(Files.isRegularFile(index),
+                                "the module docs/" + directory + "/" + name + " has no index next to it: " + shown(index));
+                        Assert.assertTrue(linked.contains(name + ".md"),
+                                HUB + " must link the module index docs/" + directory + "/" + name + ".md");
+                        Set<String> indexLinked = new TreeSet<>();
+                        Matcher indexMatcher = LINK.matcher(read(index));
+                        while (indexMatcher.find()) {
+                            String target = indexMatcher.group(1);
+                            if (!target.startsWith("http://") && !target.startsWith("https://")) {
+                                indexLinked.add(index.getParent().resolve(target).normalize()
+                                        .getFileName().toString());
+                            }
+                        }
+                        try (Stream<Path> leaves = Files.list(entry)) {
+                            for (Path leaf : leaves.sorted().toList()) {
+                                Assert.assertTrue(indexLinked.contains(leaf.getFileName().toString()),
+                                        shown(index) + " must link its document " + directory + "/" + name + "/"
+                                                + leaf.getFileName());
+                            }
+                        }
+                    } else {
+                        Assert.assertTrue(linked.contains(name),
+                                HUB + " must link the document docs/" + directory + "/" + name);
+                    }
                 }
             }
         }
@@ -184,38 +248,56 @@ public class DocumentationTest {
 
     @Test
     public void testEveryRuleOfTheValidatorIsDocumentedWithItsLevelAndItsParagraphs() throws IOException {
-        Map<String, Row> readme = ruleRows(basedir().resolve("README.md"));
-        Map<String, Row> documented = ruleRows(basedir().resolve("docs").resolve(VALIDATOR_DOC));
+        Map<String, Row> readme = ruleRows(basedir().resolve("README.md"), true);
+        Map<String, Row> documented = new TreeMap<>();
+        Map<String, Path> origin = new LinkedHashMap<>();
+        for (String validatorDoc : VALIDATOR_DOCS) {
+            Path document = basedir().resolve("docs").resolve(validatorDoc);
+            for (Map.Entry<String, Row> entry : ruleRows(document, false).entrySet()) {
+                Assert.assertFalse(documented.containsKey(entry.getKey()),
+                        document + " names rule " + entry.getKey() + " twice across the rule tables " + VALIDATOR_DOCS);
+                documented.put(entry.getKey(), entry.getValue());
+                origin.put(entry.getKey(), document);
+            }
+        }
         List<ValidationRule> rules = new RuleBasedClassFileValidator().rules();
         Assert.assertEquals(rules.size(), 22, "the validator holds the 22 rules V-01..V-16 and S-01..S-06");
 
         Map<String, Row> expected = new LinkedHashMap<>();
         for (ValidationRule rule : rules) {
             String id = rule.id();
+            Path document = origin.get(id);
+            String where = document == null ? String.join(" and ", VALIDATOR_DOCS) : shown(document);
             Row inReadme = readme.get(id);
             Assert.assertNotNull(inReadme, "the rule table of README.md must name rule " + id);
             Row inDoc = documented.get(id);
-            Assert.assertNotNull(inDoc, "docs/" + VALIDATOR_DOC + " must name rule " + id + " in its rule table");
+            Assert.assertNotNull(inDoc, where + " must name rule " + id + " in its rule table");
             String level = rule.severity() == Violation.Severity.ERROR ? "error" : "warning";
-            Assert.assertEquals(inDoc.level, level, "docs/" + VALIDATOR_DOC + " gives rule " + id + " another level than severity()");
+            String ruleClass = rule.getClass().getSimpleName();
+            Assert.assertEquals(inDoc.ruleClass, ruleClass,
+                    where + " names another rule class for " + id + " than the validator holds");
+            Assert.assertEquals(inDoc.level, level, where + " gives rule " + id + " another level than severity()");
             Assert.assertEquals(inReadme.level, inDoc.level,
-                    "README.md and docs/" + VALIDATOR_DOC + " give rule " + id + " different levels");
-            Assert.assertEquals(inReadme.spec, inDoc.spec, "README.md and docs/" + VALIDATOR_DOC
+                    "README.md and " + where + " give rule " + id + " different levels");
+            Assert.assertEquals(inReadme.spec, inDoc.spec, "README.md and " + where
                     + " cite different paragraphs of the specification for rule " + id);
-            assertParagraphsAreInTheRule(id, rule, inDoc.spec);
+            assertParagraphsAreInTheRule(id, rule, inDoc.spec, document);
             expected.put(id, inDoc);
         }
         Assert.assertEquals(readme.keySet(), expected.keySet(), "the rule table of README.md names other rules than the validator");
         Assert.assertEquals(documented.keySet(), expected.keySet(),
-                "docs/" + VALIDATOR_DOC + " names other rules than the validator");
+                "the rule tables " + VALIDATOR_DOCS + " name other rules than the validator");
     }
 
     @Test
     public void testJavaExamplesCompileAndRunAgainstTheCurrentApi() throws Exception {
         List<Path> documents = new ArrayList<>();
         documents.add(basedir().resolve("README.md"));
-        try (Stream<Path> functions = Files.list(basedir().resolve("docs").resolve("functions"))) {
-            documents.addAll(functions.filter(Files::isRegularFile).sorted().toList());
+        Path functions = basedir().resolve("docs").resolve("functions");
+        try (Stream<Path> files = Files.walk(functions)) {
+            files.filter(Files::isRegularFile)
+                    .filter(path -> !path.getFileName().toString().startsWith("."))
+                    .sorted().forEach(documents::add);
         }
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         Assert.assertNotNull(compiler, "the documentation test needs a JDK (javax.tools.JavaCompiler)");
@@ -244,27 +326,30 @@ public class DocumentationTest {
 
     // ---- the rules of the validator ----
 
-    /** A row of a rule table: the level as the table writes it and the paragraphs of the specification it cites. */
-    private record Row(String level, String spec) {
+    /** A row of a rule table: the rule class, the level as the table writes it and the paragraphs of the specification it cites. */
+    private record Row(String ruleClass, String level, String spec) {
     }
 
     /** The rows of the rule table of a document, by rule id. */
-    private static Map<String, Row> ruleRows(Path document) throws IOException {
+    private static Map<String, Row> ruleRows(Path document, boolean readmeFormat) throws IOException {
         Assert.assertTrue(Files.isRegularFile(document), "the rule table is missing: " + document);
         Map<String, Row> rows = new TreeMap<>();
         for (String line : read(document).split("\\R")) {
-            Matcher matcher = RULE_ROW.matcher(line);
+            Matcher matcher = (readmeFormat ? README_RULE_ROW : RULE_ROW).matcher(line);
             if (matcher.lookingAt()) {
                 String id = matcher.group(1);
+                String ruleClass = readmeFormat ? null : matcher.group(2);
+                String level = readmeFormat ? matcher.group(2) : matcher.group(3);
+                String spec = readmeFormat ? matcher.group(3) : matcher.group(4);
                 Assert.assertFalse(rows.containsKey(id), document + " names rule " + id + " twice in its rule table");
-                rows.put(id, new Row(matcher.group(2).toLowerCase(Locale.ROOT), matcher.group(3).trim()));
+                rows.put(id, new Row(ruleClass, level.toLowerCase(Locale.ROOT), spec.trim()));
             }
         }
         return rows;
     }
 
     /** Every section and table the rule tables cite for a rule is cited by the Javadoc of the rule's source too. */
-    private static void assertParagraphsAreInTheRule(String id, ValidationRule rule, String spec) throws IOException {
+    private static void assertParagraphsAreInTheRule(String id, ValidationRule rule, String spec, Path document) throws IOException {
         Path source = basedir().resolve("src/main/java/annotate4j/classfile/validation/rule")
                 .resolve(rule.getClass().getSimpleName() + ".java");
         Assert.assertTrue(Files.isRegularFile(source), "the source of rule " + id + " is not where the test expects it: " + source);
@@ -272,7 +357,7 @@ public class DocumentationTest {
         Matcher matcher = SPEC_REFERENCE.matcher(spec);
         while (matcher.find()) {
             String reference = matcher.group();
-            Assert.assertTrue(javadoc.contains(reference), "docs/" + VALIDATOR_DOC + " cites " + reference + " for rule " + id
+            Assert.assertTrue(javadoc.contains(reference), shown(document) + " cites " + reference + " for rule " + id
                     + ", but the Javadoc of " + source.getFileName() + " does not: the rule table must follow the rule");
         }
     }
@@ -287,7 +372,9 @@ public class DocumentationTest {
         List<Path> documents = new ArrayList<>();
         documents.add(basedir().resolve("README.md"));
         try (Stream<Path> files = Files.walk(docs)) {
-            files.filter(Files::isRegularFile).sorted().forEach(documents::add);
+            files.filter(Files::isRegularFile)
+                    .filter(path -> !path.getFileName().toString().startsWith("."))
+                    .sorted().forEach(documents::add);
         }
         return documents;
     }

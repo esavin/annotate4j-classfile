@@ -15,7 +15,7 @@ preview class files of these releases (minor version 65535); files below 48.0 ar
 without guarantee. The coverage is verified by the tests:
 
 - **The corpus** (packaged with the shared fixtures in the
-  `annotate4j:annotate4j-classfile-testkit:1.0` jar, built from `testkit/`) holds 2600+
+  `io.github.esavin:annotate4j-classfile-testkit:1.0` jar, built from `testkit/`) holds 2600+
   class files of every version from 48.0 to 69.0
   and of 69.65535, from four kinds of sources:
   seven Maven Central artifacts used as test-scoped dependencies (lucene-core 2.9.4,
@@ -62,7 +62,7 @@ The class space (`ClassSpace` and the jar writer), the reference linker, the con
 pool editor, the renaming mechanism (`Renamer`), the `RenameSweep` acceptance tool and
 the older `ClassHandler` / `JarHandler` / `StubGenerator` / `worker` classes live in the
 sibling repository [annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator)
-(`annotate4j:annotate4j-classfile-manipulator:1.0`, packages
+(`io.github.esavin:annotate4j-classfile-manipulator:1.0`, packages
 `annotate4j.classfile.manipulator.*`), which depends on this model jar.
 
 ## Running ImageSweep
@@ -180,7 +180,7 @@ API:
 The project depends on annotate4j-core as a sibling repository: build and install it first (`mvn install` in
 annotate4j-core), the CI workflow does the same. The shared fixtures and the corpus (`Corpus`, `ClassFileFixtures`,
 `JarFixtures`, `SharedPoolFixtures`, `LoaderWarnings` and the committed `classfile` resources) live in the nested
-`testkit/` project and are packaged in the `annotate4j:annotate4j-classfile-testkit:1.0` jar. Install the model
+`testkit/` project and are packaged in the `io.github.esavin:annotate4j-classfile-testkit:1.0` jar. Install the model
 jar without compiling its tests, then `testkit`, then run the model build:
 
 ```
@@ -206,12 +206,12 @@ mvn test -Djdk24-differential -Dtest=JdkClassFileDifferentialTest
 
 ## Documentation
 
-The project documentation map lives in [docs/](docs/README.md):
+The project documentation map lives in [docs/PROJECT.md](docs/PROJECT.md):
 
-- [Class File Loading and Dumping](docs/functions/01-class-file-loading-and-dumping.md) — read a class file of versions 48.0–69.0 into the model and write it back byte for byte
-- [Instruction Layer](docs/functions/02-instruction-layer.md) — the derived instruction list of a `code[]` array, with the offset and the length of every instruction
-- [Validator](docs/functions/03-validator.md) — the 22 rules of the JVM specification over a loaded class file
-- Technical design documents — in [docs/design/](docs/design/): [One Model for Every Version](docs/design/01-one-model-for-every-version.md) and [Test Corpus](docs/design/02-test-corpus.md)
+- [Class File Loading and Dumping](docs/functions/src/01-class-file-loading-and-dumping.md) — read a class file of versions 48.0–69.0 into the model and write it back byte for byte
+- [Instruction Layer](docs/functions/classfile-operations/02-instruction-list-decoding.md) — the derived instruction list of a `code[]` array, with the offset and the length of every instruction
+- [Validator](docs/functions/classfile-validation.md) — the 22 rules of the JVM specification over a loaded class file
+- Technical design documents — in [docs/design/](docs/design/testkit.md): [Loader and Dumper Architecture](docs/design/src/01-loader-and-dumper-architecture.md), [Instruction Model](docs/design/classfile-operations/01-instruction-model-architecture.md) and [Fixture and Corpus Architecture](docs/design/testkit/01-fixture-and-corpus-architecture.md)
 
 The documentation of the class space, reference linker, pool editor, renaming mechanism
 and `RenameSweep` lives in the sibling [annotate4j-classfile-manipulator](https://github.com/esavin/annotate4j-classfile-manipulator) repository.

@@ -1,0 +1,37 @@
+name: docs-validate
+
+# Structural validation of the vibedocing documentation map: layout, navigation,
+# link resolution, cited repository paths and doc numbering. Warnings (style,
+# size, identifiers) are reported in the log but do not fail the job.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  docs-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the project
+        uses: actions/checkout@v6
+        with:
+          path: project
+      - name: Checkout vibedocing
+        uses: actions/checkout@v6
+        with:
+          repository: esavin/vibedocing
+          path: vibedocing
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - name: Validate the documentation map
+        run: |
+          vibedocing/validate.sh \
+            --docs project/docs \
+            --tree project \
+            --hub PROJECT.md \
+            --style-check warn \
+            --size-check warn \
+            --identifier-check warn \
+            --format github
