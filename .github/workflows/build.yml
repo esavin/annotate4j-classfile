@@ -22,8 +22,10 @@ jobs:
       JDK17_HOME: /usr/lib/jvm/java-17-openjdk-amd64
     steps:
       # annotate4j-classfile depends on annotate4j-core, which is a separate
-      # repository and is not published to a remote repository: check it out
-      # as a sibling directory and install it into the local Maven repository.
+      # repository with its own release cycle (Maven Central under the
+      # io.github.esavin group): check it out as a sibling directory and install
+      # it into the local Maven repository, so the build exercises the exact
+      # current state of the dependency.
       - name: Checkout annotate4j-core
         uses: actions/checkout@v6
         with:
@@ -110,4 +112,4 @@ jobs:
 
       - name: Sweep the whole JDK image
         working-directory: annotate4j-classfile
-        run: java -Xss16m -cp target/classes:$HOME/.m2/repository/annotate4j/annotate4j-core/1.0/annotate4j-core-1.0.jar annotate4j.classfile.handler.ImageSweep --ops jrt:/
+        run: java -Xss16m -cp target/classes:$HOME/.m2/repository/io/github/esavin/annotate4j-core/1.0.0/annotate4j-core-1.0.0.jar annotate4j.classfile.handler.ImageSweep --ops jrt:/

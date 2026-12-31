@@ -9,7 +9,7 @@ import java.lang.annotation.Target;
  * If annotated element is container entry, this annotation describes that the <code>value</code>
  * of entries will be created in container, the current element will be placed in <code>index</code>
  * entry and others entries will be <code>null</code>
- * <p/>
+ * <p>
  * Read JSR-202, The class File Format documentation, section 4.4.5 (The CONSTANT_Long_info and CONSTANT_Double_info Structures)
  *
  * @author Eugene Savin

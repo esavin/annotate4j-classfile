@@ -4,21 +4,57 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>annotate4j</groupId>
+    <groupId>io.github.esavin</groupId>
     <artifactId>annotate4j-classfile</artifactId>
-    <version>1.0</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
+
+    <name>annotate4j-classfile</name>
+    <description>The Java class file format described with the annotations of
+        annotate4j-core: one object model for the class file versions 48.0-69.0
+        and preview, a byte-exact loader and dumper pair, the instruction layer
+        and a validator of the rules of the JVM specification.</description>
+    <url>https://github.com/esavin/annotate4j-classfile</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <!-- The developer information is a Maven Central requirement (as are name,
+         description, url, licenses and scm). -->
+    <developers>
+        <developer>
+            <id>esavin</id>
+            <name>Eugene Savin</name>
+            <email>eugene.savin@gmail.com</email>
+            <url>https://github.com/esavin</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/esavin/annotate4j-classfile.git</connection>
+        <developerConnection>scm:git:https://github.com/esavin/annotate4j-classfile.git</developerConnection>
+        <url>https://github.com/esavin/annotate4j-classfile</url>
+    </scm>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Byte-reproducible archives (the same rule as annotate4j-core issue 34):
+             a fixed timestamp for all archive entries of the main jar and of the
+             sources and javadoc jars. -->
+        <project.build.outputTimestamp>2026-12-16T00:00:00Z</project.build.outputTimestamp>
     </properties>
 
     <dependencies>
         <dependency>
-            <groupId>annotate4j</groupId>
+            <groupId>io.github.esavin</groupId>
             <artifactId>annotate4j-core</artifactId>
-            <version>1.0</version>
+            <version>1.0.0</version>
         </dependency>
 
         <dependency>
@@ -35,9 +71,9 @@
             reactor has no cycle (testkit compiles against annotate4j-classfile).
         -->
         <dependency>
-            <groupId>annotate4j</groupId>
+            <groupId>io.github.esavin</groupId>
             <artifactId>annotate4j-classfile-testkit</artifactId>
-            <version>1.0</version>
+            <version>1.0.0</version>
             <scope>test</scope>
         </dependency>
 
@@ -110,6 +146,19 @@
     </dependencies>
 
     <build>
+        <!-- Package the root LICENSE and NOTICE files into META-INF/ of the JAR
+             (the same rule as annotate4j-core issue 32). -->
+        <resources>
+            <resource>
+                <directory>${project.basedir}</directory>
+                <targetPath>META-INF</targetPath>
+                <filtering>false</filtering>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>NOTICE</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <!-- Pinned so that "compile jar:jar install:install" installs the model jar
                  without test-compile on a clean repository before testkit is built. -->
@@ -117,6 +166,54 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <version>3.4.1</version>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <!-- No module-info yet; the automatic module name gives
+                                 JPMS users a stable name until then. -->
+                            <Automatic-Module-Name>annotate4j.classfile</Automatic-Module-Name>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+            <plugin>
+                <!-- The sources jar is a Maven Central requirement; attached at
+                     package, so every build validates it. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>3.4.0</version>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!-- The javadoc jar is a Maven Central requirement; attached at
+                     package, so every build keeps it green. The doclint level is
+                     the one of annotate4j-core (issue 31): all strict checks,
+                     except the 'missing' category. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.11.2</version>
+                <configuration>
+                    <additionalOptions>
+                        <additionalOption>-Xdoclint:all,-missing</additionalOption>
+                    </additionalOptions>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-javadocs</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -188,6 +285,48 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testRelease>24</testRelease>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!--
+            The Maven Central publication profile (activating it is part of the release
+            workflow, `mvn -Pcentral deploy`): the GPG signature of every attached
+            artifact (jar, sources jar, javadoc jar and the pom itself) and the upload
+            to the Sonatype Central Portal. Kept out of the ordinary build so `mvn
+            verify` never demands a signing key, and `mvn install` never touches a
+            remote repository. The secrets the release workflow supplies (server id
+            `central`, the user token of the Central Portal; the GPG secret key and its
+            passphrase) are described in the same block of annotate4j-core.
+        -->
+        <profile>
+            <id>central</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>validated</waitUntil>
                         </configuration>
                     </plugin>
                 </plugins>

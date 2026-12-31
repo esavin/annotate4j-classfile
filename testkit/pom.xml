@@ -4,22 +4,59 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>annotate4j</groupId>
+    <groupId>io.github.esavin</groupId>
     <artifactId>annotate4j-classfile-testkit</artifactId>
-    <version>1.0</version>
+    <version>1.0.0</version>
     <packaging>jar</packaging>
+
+    <name>annotate4j-classfile-testkit</name>
+    <description>The shared test fixtures and the class file corpus of
+        annotate4j-classfile (Corpus, ClassFileFixtures, JarFixtures,
+        SharedPoolFixtures, LoaderWarnings and the committed class file fixtures):
+        a test support jar; its corpus dependencies are optional and test-scoped,
+        so they never leak to consumers.</description>
+    <url>https://github.com/esavin/annotate4j-classfile</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <!-- The developer information is a Maven Central requirement (as are name,
+         description, url, licenses and scm). -->
+    <developers>
+        <developer>
+            <id>esavin</id>
+            <name>Eugene Savin</name>
+            <email>eugene.savin@gmail.com</email>
+            <url>https://github.com/esavin</url>
+        </developer>
+    </developers>
+
+    <!-- The testkit lives in the same repository as annotate4j-classfile, in
+         the nested testkit/ directory. -->
+    <scm>
+        <connection>scm:git:https://github.com/esavin/annotate4j-classfile.git</connection>
+        <developerConnection>scm:git:https://github.com/esavin/annotate4j-classfile.git</developerConnection>
+        <url>https://github.com/esavin/annotate4j-classfile</url>
+    </scm>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Byte-reproducible archives (the same rule as annotate4j-core issue 34). -->
+        <project.build.outputTimestamp>2026-12-16T00:00:00Z</project.build.outputTimestamp>
     </properties>
 
     <dependencies>
         <!-- Needed by ClassFileFixtures.load/validate and SharedPoolFixtures; installed first. -->
         <dependency>
-            <groupId>annotate4j</groupId>
+            <groupId>io.github.esavin</groupId>
             <artifactId>annotate4j-classfile</artifactId>
-            <version>1.0</version>
+            <version>1.0.0</version>
         </dependency>
 
         <dependency>
@@ -90,7 +127,80 @@
     </dependencies>
 
     <build>
+        <!-- Package the LICENSE and NOTICE files of the repository root into
+             META-INF/ of the JAR (the same rule as annotate4j-core issue 32);
+             the testkit holds no copies of its own. Declaring the resources
+             element replaces the Maven default, so the default src/main/resources
+             (the committed classfile fixtures the Corpus reads from the class
+             path) is re-declared here explicitly. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/..</directory>
+                <targetPath>META-INF</targetPath>
+                <filtering>false</filtering>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>NOTICE</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.5.1</version>
+                <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <!-- No module-info yet; the automatic module name gives
+                                 JPMS users a stable name until then. -->
+                            <Automatic-Module-Name>annotate4j.classfile.testkit</Automatic-Module-Name>
+                        </manifestEntries>
+                    </archive>
+                </configuration>
+            </plugin>
+            <!-- The sources jar is a Maven Central requirement; attached at
+                 package, so every build validates it. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>3.4.0</version>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- The javadoc jar is a Maven Central requirement; attached at
+                 package, so every build keeps it green. The doclint level is
+                 the one of annotate4j-core (issue 31): all strict checks,
+                 except the 'missing' category. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.11.2</version>
+                <configuration>
+                    <additionalOptions>
+                        <additionalOption>-Xdoclint:all,-missing</additionalOption>
+                    </additionalOptions>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-javadocs</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

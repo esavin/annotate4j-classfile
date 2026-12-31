@@ -1,0 +1,102 @@
+name: release
+
+# The Maven Central release of annotate4j-classfile (the second link of the
+# release chain: core -> classfile -> manipulator). The testkit is installed
+# from source only and stays out of Maven Central. Release annotate4j-core
+# first; push a version tag here to run it:
+#   git tag v1.0.0 && git push origin v1.0.0
+#
+# Required repository secrets (the same set annotate4j-core uses):
+#   CENTRAL_USERNAME / CENTRAL_TOKEN - the user token of the Sonatype Central
+#       Portal (central.sonatype.com); the io.github.esavin namespace must be
+#       verified there first.
+#   GPG_PRIVATE_KEY - the ASCII-armored private key used for signing; its
+#       public part must be distributed to a keyserver (keyserver.ubuntu.com).
+#   GPG_PASSPHRASE  - the passphrase of that key.
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      # The corpus compiles the 51.0 sources with the javac of a JDK 17
+      # (--release 7); the tests read the home from this variable.
+      JDK17_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+    steps:
+      # The release bootstraps the sibling dependency from source, the same
+      # order the CI verify job uses, so the deployed artifact is tested
+      # against the current state of annotate4j-core.
+      - name: Checkout annotate4j-core
+        uses: actions/checkout@v6
+        with:
+          repository: esavin/annotate4j-core
+          path: annotate4j-core
+
+      - name: Checkout annotate4j-classfile
+        uses: actions/checkout@v6
+        with:
+          path: annotate4j-classfile
+
+      # The Central artifacts are immutable and the tag is the pointer the scm
+      # coordinates of the poms are expected to resolve to: refuse a release
+      # whose tag disagrees with the versions the poms declare (the model and
+      # the testkit share one version by contract).
+      - name: Check the tag matches the pom versions
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          for pom in annotate4j-classfile/pom.xml annotate4j-classfile/testkit/pom.xml; do
+            version=$(sed -n 's/.*<version>\(.*\)<\/version>.*/\1/p' "$pom" | head -1)
+            if [ "$tag" != "$version" ]; then
+              echo "the tag v$tag does not match the version $version of $pom" >&2
+              exit 1
+            fi
+          done
+
+      - name: Set up JDK 25 with the publication credentials
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: GPG_PASSPHRASE
+        env:
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+      # JDK 17 is installed next to the release JDK for the 51.0 sources of the
+      # corpus: its javac is the last one that accepts --release 7.
+      - name: Install JDK 17
+        run: sudo apt-get update && sudo apt-get install -y openjdk-17-jdk-headless
+
+      - name: Install annotate4j-core
+        working-directory: annotate4j-core
+        run: mvn -B install
+
+      # testkit is a separate nested Maven project compiled against the model jar,
+      # so on a clean runner the model jar must be installed without test-compile
+      # before testkit can be installed.
+      - name: Install annotate4j-classfile (without tests)
+        working-directory: annotate4j-classfile
+        run: mvn -B compile jar:jar install:install
+
+      - name: Install annotate4j-classfile-testkit
+        working-directory: annotate4j-classfile
+        run: mvn -f testkit/pom.xml -B install
+
+      # deploy runs the full lifecycle (the corpus suite with its quality gates,
+      # the attached sources and javadoc jars), signs everything at verify
+      # (-Pcentral) and uploads the bundle to the Sonatype Central Portal,
+      # waiting for the portal validation before the job ends.
+      - name: Publish annotate4j-classfile to Maven Central
+        working-directory: annotate4j-classfile
+        run: mvn -B -Pcentral deploy
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_TOKEN }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}

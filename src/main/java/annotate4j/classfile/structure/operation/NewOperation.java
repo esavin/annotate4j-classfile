@@ -5,7 +5,7 @@ import annotate4j.core.bin.annotation.FieldOrder;
 /**
  * The unsigned indexbyte1 and indexbyte2 are used to construct an
  * index into the run-time constant pool of the current class (§2.6),
- * where the value of the index is (indexbyte1 << 8) | indexbyte2.
+ * where the value of the index is {@code (indexbyte1 << 8) | indexbyte2}.
  * The run-time constant pool entry at the index must be a symbolic
  * reference to a class or interface type. The named class or interface
  * type is resolved (§5.4.3.1) and should result in a class type.
